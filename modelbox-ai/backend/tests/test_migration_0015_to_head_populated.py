@@ -555,13 +555,43 @@ async def _check_0032_checks(dsn: str) -> None:
         dsn, "SELECT conname FROM pg_constraint WHERE contype = 'c' AND conrelid::regclass::text = ANY(:t)",
         t=list(_DECISION_TABLES))}
     assert declared == {name for _, name, _, _ in CHECKS_0032}, "every CHECK of 0032 has a case, and no other"
-    for table, name, base, change in CHECKS_0032:
-        await _execute(dsn, _insert(table, base), **params)  # control: the valid row is accepted
-        broken = _insert(table, {**base, **change})
-        with pytest.raises(sa.exc.IntegrityError, match=name):
-            await _execute(dsn, broken, **params)
-        await _execute(dsn, f"ALTER TABLE {table} DROP CONSTRAINT {name}")
-        await _execute(dsn, broken, **params)  # without the CHECK, the same row gets in
+    failures = [f"{name}: {problem}" for table, name, base, change in CHECKS_0032
+                if (problem := await _check_one_check(dsn, params, table, name, base, change))]
+    assert not failures, "\n".join(failures)
+
+
+async def _check_one_check(dsn: str, params: dict[str, object], table: str, name: str,
+                           base: dict[str, str], change: dict[str, str]) -> str | None:
+    """One case in its own transaction, rolled back, so every case meets all 19
+    CHECKs: the drop removes only this one, and the broken row getting in then
+    shows it breaks no other. Returns what went wrong, or None."""
+    broken = sa.text(_insert(table, {**base, **change}))
+    engine = create_async_engine(dsn)
+    try:
+        async with engine.connect() as conn:
+            outer = await conn.begin()
+            try:
+                await conn.execute(sa.text(_insert(table, base)), params)  # control: the valid row is accepted
+                refused = await conn.begin_nested()
+                try:
+                    await conn.execute(broken, params)
+                    return "the broken row was accepted with the CHECK in place"
+                except sa.exc.IntegrityError as error:
+                    await refused.rollback()
+                    if name not in str(error.orig):
+                        return f"refused by another constraint: {error.orig}"
+                await conn.execute(sa.text(f"ALTER TABLE {table} DROP CONSTRAINT {name}"))
+                admitted = await conn.begin_nested()
+                try:
+                    await conn.execute(broken, params)  # without the CHECK, the same row gets in
+                except sa.exc.DBAPIError as error:
+                    await admitted.rollback()
+                    return f"still refused once dropped, so it breaks another CHECK too: {error.orig}"
+                return None
+            finally:
+                await outer.rollback()
+    finally:
+        await engine.dispose()
 
 
 def test_0032_portal_self_refuses_a_named_actor_the_literal_wording_would_admit(server: str) -> None:

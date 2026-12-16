@@ -138,9 +138,12 @@ def _create_decisions() -> None:
         sa.CheckConstraint("confidence IS NULL OR (confidence >= 0 AND confidence <= 1)",
                            name="ck_decisions_confidence"),
         sa.CheckConstraint("origin IN ('person', 'ai')", name="ck_decisions_origin"),
+        # Decided names its event; open and proposed have none; superseded
+        # may have either. No status list here, so an unknown status is
+        # refused by ck_decisions_status alone and each CHECK does work the
+        # other does not.
         sa.CheckConstraint(
-            "(status = 'decided' AND decided_event_id IS NOT NULL) "
-            "OR (status IN ('open', 'proposed') AND decided_event_id IS NULL) OR status = 'superseded'",
+            "status = 'superseded' OR (status = 'decided') = (decided_event_id IS NOT NULL)",
             name="ck_decisions_human_decides"),
         sa.CheckConstraint("(status = 'superseded') = (superseded_by IS NOT NULL)", name="ck_decisions_superseded"),
     )

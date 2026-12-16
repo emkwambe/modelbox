@@ -1445,9 +1445,9 @@ class Decision(Base):
         CheckConstraint(_in("status", DECISION_STATUSES), name="ck_decisions_status"),
         CheckConstraint("confidence IS NULL OR (confidence >= 0 AND confidence <= 1)", name="ck_decisions_confidence"),
         CheckConstraint(_in("origin", DECISION_ORIGINS), name="ck_decisions_origin"),
+        # No status list here: an unknown status is ck_decisions_status's alone.
         CheckConstraint(
-            "(status = 'decided' AND decided_event_id IS NOT NULL) "
-            "OR (status IN ('open', 'proposed') AND decided_event_id IS NULL) OR status = 'superseded'",
+            "status = 'superseded' OR (status = 'decided') = (decided_event_id IS NOT NULL)",
             name="ck_decisions_human_decides"),
         CheckConstraint("(status = 'superseded') = (superseded_by IS NOT NULL)", name="ck_decisions_superseded"),
     )
