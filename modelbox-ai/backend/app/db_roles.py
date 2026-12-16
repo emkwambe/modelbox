@@ -24,9 +24,11 @@ APP_ROLE = "modelbox_app"
 # create their triggers, so it never grows: a later ledger is added below.
 LEDGERS = ("audit_event", "egress_audit")
 # Ledgers created by later migrations, each of which creates its own triggers
-# (0030: mapping_decisions, Sprint 9 Step 3). Their REVOKE is guarded on the
-# table existing, because 0022 runs these statements before the table does.
-LATER_LEDGERS = ("mapping_decisions",)
+# (0030: mapping_decisions, Sprint 9 Step 3; 0032: the decision ledger's
+# events, evidence and separation exceptions, Sprint 10a Step 2). Their REVOKE
+# is guarded on the table existing, because 0022 runs these statements before
+# the table does.
+LATER_LEDGERS = ("mapping_decisions", "decision_events", "decision_evidence", "separation_exceptions")
 ALL_LEDGERS = (*LEDGERS, *LATER_LEDGERS)
 
 
