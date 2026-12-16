@@ -9,8 +9,9 @@ without it unless MODELBOX_MIGRATION_STRICT=1, where it fails instead.
   rotates it, and re-running it after the role has been dropped (the state of
   a dump restored into a fresh cluster) recreates the role with its grants.
 * **As `modelbox_app`, through raw SQL:** INSERT into a ledger works; UPDATE and
-  DELETE on both ledgers are refused; `SET session_replication_role`, the usual
-  way to switch triggers off, is refused.
+  DELETE on both ledgers are refused, and on migration 0032's ledgers TRUNCATE
+  too; `SET session_replication_role`, the usual way to switch triggers off,
+  is refused.
 * **As the owner:** the trigger refuses UPDATE, DELETE and TRUNCATE.
 * **Grants drift:** `modelbox_app` has full DML on every non-ledger table,
   SELECT and INSERT only on the ledgers, SELECT only on `alembic_version`, and
@@ -45,7 +46,8 @@ from tests.test_migration_0013_populated import DOCKER, _need_docker
 
 BACKEND = Path(__file__).resolve().parents[1]
 APP_ROLE = "modelbox_app"
-LEDGERS = ("audit_event", "egress_audit", "mapping_decisions")  # the last since 0030
+LEDGERS = ("audit_event", "egress_audit", "mapping_decisions",  # since 0030
+           "decision_events", "decision_evidence", "separation_exceptions")  # since 0032
 FULL = ("SELECT", "INSERT", "UPDATE", "DELETE")
 FIRST_PASSWORD = "a1" * 32
 SECOND_PASSWORD = "b2" * 32
@@ -122,7 +124,7 @@ async def test_the_migrate_service_succeeds_and_prints_no_password(database) -> 
         version = await owner.fetchval("SELECT version_num FROM alembic_version")
     finally:
         await owner.close()
-    assert version == "0031_suggestions"
+    assert version == "0032_decision_ledger"
 
 
 async def test_the_role_is_not_privileged(database) -> None:
@@ -203,6 +205,88 @@ async def test_the_mapping_decisions_ledger_is_append_only_for_everyone(database
             await owner.execute(_DECISION.replace("gen_random_uuid(), 'p@example.com'", "NULL, 'p@example.com'"))
     finally:
         await owner.close()
+
+
+_DECISION_LEDGER_ROWS = {
+    "decision_events": (
+        ("INSERT INTO decision_events (workspace_id, decision_id, kind, actor_kind, actor_user_id, actor_email, "
+         "recorder_user_id, recorder_email, credential, channel, payload) VALUES (gen_random_uuid(), "
+         "gen_random_uuid(), 'commented', 'person', '00000000-0000-0000-0000-000000000001', 'p@example.com', "
+         "'00000000-0000-0000-0000-000000000001', 'p@example.com', 'bearer', 'portal', '{}') RETURNING event_id"),
+        "event_id", "kind = 'opened'"),
+    "decision_evidence": (
+        ("INSERT INTO decision_evidence (workspace_id, decision_id, kind, ref_text, added_by_user_id, "
+         "added_by_email) VALUES (gen_random_uuid(), gen_random_uuid(), 'note', 'n', gen_random_uuid(), "
+         "'p@example.com') RETURNING evidence_id"),
+        "evidence_id", "ref_text = 'rewritten'"),
+    "separation_exceptions": (
+        ("INSERT INTO separation_exceptions (workspace_id, subject_kind, subject_id, approval_ref, "
+         "approver_user_id, approver_email, excluded, eligible_count, members_snapshot) VALUES "
+         "(gen_random_uuid(), 'decision', gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), "
+         "'p@example.com', '{}', 0, '{}') RETURNING exception_id"),
+        "exception_id", "approver_email = 'someone-else@example.com'"),
+}
+
+
+@pytest.mark.parametrize("ledger", sorted(_DECISION_LEDGER_ROWS))
+async def test_the_decision_ledgers_are_append_only_for_everyone(database, ledger: str) -> None:
+    """Migration 0032's ledgers, by raw SQL: as modelbox_app, INSERT works and
+    UPDATE, DELETE and TRUNCATE are refused by the grants; as the owner, the
+    trigger refuses all three. Each refused statement names a row that
+    exists, so a refusal cannot be a statement that matched nothing."""
+    insert, key, change = _DECISION_LEDGER_ROWS[ledger]
+    app = await asyncpg.connect(database["app"])
+    try:
+        row_id = await app.fetchval(insert)
+        assert await app.fetchval(f"SELECT count(*) FROM {ledger} WHERE {key} = $1", row_id) == 1
+        for sql in (f"UPDATE {ledger} SET {change} WHERE {key} = '{row_id}'",
+                    f"DELETE FROM {ledger} WHERE {key} = '{row_id}'",
+                    f"TRUNCATE {ledger}"):
+            # The grant refuses first ("permission denied"); the trigger raises
+            # the same SQLSTATE with "append-only", so the message tells them apart.
+            with pytest.raises(asyncpg.exceptions.InsufficientPrivilegeError, match="permission denied"):
+                await app.execute(sql)
+        assert await app.fetchval(f"SELECT count(*) FROM {ledger} WHERE {key} = $1", row_id) == 1
+    finally:
+        await app.close()
+    owner = await asyncpg.connect(database["owner"])
+    try:
+        for sql in (f"UPDATE {ledger} SET {change} WHERE {key} = '{row_id}'",
+                    f"DELETE FROM {ledger} WHERE {key} = '{row_id}'",
+                    f"TRUNCATE {ledger}"):
+            with pytest.raises(asyncpg.exceptions.PostgresError, match="append-only"):
+                await owner.execute(sql)
+        assert await owner.fetchval(f"SELECT count(*) FROM {ledger} WHERE {key} = $1", row_id) == 1
+    finally:
+        await owner.close()
+
+
+async def test_negative_control_without_the_revoke_or_the_trigger_a_decision_event_is_rewritten(database) -> None:
+    """The refusals above come from the grant and the trigger, not from the
+    statements: with UPDATE granted back the app role's UPDATE reaches the
+    trigger instead of the grant, and with the trigger dropped the owner's
+    UPDATE succeeds. Both are restored before the test ends."""
+    insert, key, change = _DECISION_LEDGER_ROWS["decision_events"]
+    owner = await asyncpg.connect(database["owner"])
+    app = await asyncpg.connect(database["app"])
+    try:
+        row_id = await app.fetchval(insert)
+        await owner.execute(f"GRANT UPDATE ON decision_events TO {APP_ROLE}")
+        try:
+            with pytest.raises(asyncpg.exceptions.PostgresError, match="append-only"):
+                await app.execute(f"UPDATE decision_events SET {change} WHERE {key} = '{row_id}'")
+        finally:
+            await owner.execute(f"REVOKE UPDATE ON decision_events FROM {APP_ROLE}")
+        await owner.execute("DROP TRIGGER decision_events_append_only ON decision_events")
+        try:
+            assert await owner.execute(f"UPDATE decision_events SET {change} WHERE {key} = '{row_id}'") == "UPDATE 1"
+        finally:
+            await owner.execute("CREATE TRIGGER decision_events_append_only BEFORE UPDATE OR DELETE ON "
+                                "decision_events FOR EACH ROW EXECUTE FUNCTION modelbox_decision_ledger_append_only()")
+    finally:
+        await app.close()
+        await owner.close()
+    await _check_grants(database["owner"])  # restored: the grants are as declared again
 
 
 async def test_the_app_role_cannot_switch_triggers_off(database) -> None:

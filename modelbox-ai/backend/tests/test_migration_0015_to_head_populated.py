@@ -20,6 +20,11 @@ SQL, never through the ORM (register standard 1):
 
 0026 is also taken down to 0025 and up again on a database of its own.
 
+0032 (the decision ledger): a populated downgrade keeps all five tables and a
+re-upgrade adopts them, rows unchanged; a table of another shape is refused
+before anything is created; and every CHECK refuses its case and admits it
+once dropped (each one's negative control).
+
 After it: every model and ledger row is still there, ``scope`` was backfilled
 from ``workspace_id``, the key was backfilled to ``VIEWER``, no existing user
 became the appliance owner, and both ledgers refuse rewrites.
@@ -367,7 +372,219 @@ async def test_0025_converts_the_seeded_gold_models_with_nothing_to_list(upgrade
 
 async def test_the_database_reached_head(upgraded) -> None:
     rows = await _fetch(upgraded["dsn"], "SELECT version_num FROM alembic_version")
-    assert rows == [{"version_num": "0031_suggestions"}]
+    assert rows == [{"version_num": "0032_decision_ledger"}]
+
+
+async def test_0032_records_no_decision_by_itself(upgraded) -> None:
+    """0032 creates the ledger and writes no row: a decision is a person's act."""
+    for table in _DECISION_TABLES:
+        assert await _fetch(upgraded["dsn"], f"SELECT count(*) AS n FROM {table}") == [{"n": 0}], table
+
+
+# --- 0032: the decision ledger ----------------------------------------------------
+
+_DECISION_TABLES = ("decisions", "decision_elements", "decision_events", "decision_evidence",
+                    "separation_exceptions")
+_DECISION_LEDGERS = ("decision_events", "decision_evidence", "separation_exceptions")
+
+
+async def _seed_decisions(dsn: str) -> dict[str, uuid.UUID]:
+    """One decided, signed-off decision with an element, evidence and a
+    single-operator exception, written by raw SQL as the store would write it."""
+    ids = {k: uuid.uuid4() for k in ("ws", "model", "user", "decision", "proposed", "decided", "signed",
+                                     "evidence", "exception")}
+    await _execute(dsn, "INSERT INTO workspaces (workspace_id, name) VALUES (:w, 'W')", w=ids["ws"])
+    await _execute(dsn, "INSERT INTO users (user_id, email, hashed_password) VALUES (:u, 'm@example.com', 'x')",
+                   u=ids["user"])
+    await _execute(dsn, "INSERT INTO data_models (model_id, workspace_id, title) VALUES (:m, :w, 'T')",
+                   m=ids["model"], w=ids["ws"])
+    event = ("INSERT INTO decision_events (event_id, workspace_id, decision_id, kind, refers_to_event_id, actor_kind, "
+             "actor_user_id, actor_email, recorder_user_id, recorder_email, credential, channel, attestation_status, "
+             "payload) VALUES (:e, :w, :d, :k, :r, 'person', :u, 'm@example.com', :u, 'm@example.com', 'bearer', "
+             "'portal', :a, CAST(:p AS JSON))")
+    await _execute(dsn, event, e=ids["proposed"], w=ids["ws"], d=ids["decision"], k="proposed", r=None, u=ids["user"],
+                   a=None, p='{"hypothesis": "one row per order line", "seq": 1}')
+    await _execute(dsn, event, e=ids["decided"], w=ids["ws"], d=ids["decision"], k="decided", r=ids["proposed"],
+                   u=ids["user"], a="attested", p='{"hypothesis": "one row per order line", "seq": 2}')
+    await _execute(dsn, event, e=ids["signed"], w=ids["ws"], d=ids["decision"], k="signed_off", r=ids["decided"],
+                   u=ids["user"], a=None, p='{"single_operator_exception": true, "seq": 3}')
+    await _execute(dsn, "INSERT INTO decisions (decision_id, workspace_id, question, status, blocking, hypothesis, "
+                        "decided_event_id, assignee_user_id, created_by_user_id, created_by_email) VALUES (:d, :w, "
+                        "'What is the grain?', 'decided', TRUE, 'one row per order line', :e, :u, :u, "
+                        "'m@example.com')", d=ids["decision"], w=ids["ws"], e=ids["decided"], u=ids["user"])
+    await _execute(dsn, "INSERT INTO decision_elements (decision_id, model_id, entity_name) VALUES (:d, :m, "
+                        "'fact_sales')", d=ids["decision"], m=ids["model"])
+    await _execute(dsn, "INSERT INTO decision_evidence (evidence_id, workspace_id, decision_id, kind, ref_text, "
+                        "added_by_user_id, added_by_email) VALUES (:v, :w, :d, 'note', 'Finance reports by line', "
+                        ":u, 'm@example.com')", v=ids["evidence"], w=ids["ws"], d=ids["decision"], u=ids["user"])
+    await _execute(dsn, "INSERT INTO separation_exceptions (exception_id, workspace_id, subject_kind, subject_id, "
+                        "approval_ref, approver_user_id, approver_email, excluded, eligible_count, members_snapshot) "
+                        "VALUES (:x, :w, 'decision', :d, :s, :u, 'm@example.com', CAST('{}' AS JSON), 0, "
+                        "CAST('{}' AS JSON))", x=ids["exception"], w=ids["ws"], d=ids["decision"], s=ids["signed"],
+                   u=ids["user"])
+    return ids
+
+
+async def _decision_rows(dsn: str) -> dict[str, list[dict]]:
+    """Every row of the five tables, JSON as text, in a stable order."""
+    rows = {}
+    for table in _DECISION_TABLES:
+        columns = [r["column_name"] for r in await _fetch(
+            dsn, "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = :t "
+                 "ORDER BY column_name", t=table)]
+        select_list = ", ".join(f"CAST({c} AS TEXT) AS {c}" for c in columns)
+        order = ", ".join(str(i) for i in range(1, len(columns) + 1))
+        rows[table] = await _fetch(dsn, f"SELECT {select_list} FROM {table} ORDER BY {order}")
+    return rows
+
+
+def test_0032_downgrade_keeps_every_table_and_a_re_upgrade_adopts_them(server: str) -> None:
+    """Owner, H3 decision 2: a downgrade keeps all five tables, rows intact; the
+    audit vocabulary stays wide; upgrading again adopts them unchanged, and the
+    ledgers are still append-only."""
+    asyncio.run(_check_0032_round_trip(_database(server, "downgrade_0032")))
+
+
+async def _check_0032_round_trip(dsn: str) -> None:
+    _upgrade_to(BACKEND, dsn, "head")
+    ids = await _seed_decisions(dsn)
+    await _execute(dsn, "INSERT INTO audit_event (audit_id, action, outcome, scope, workspace_id) "
+                        "VALUES (:a, 'DECISION_SIGNED_OFF', 'SUCCESS', 'workspace', :w)", a=uuid.uuid4(), w=ids["ws"])
+    before = await _decision_rows(dsn)
+    assert all(before[t] for t in _DECISION_TABLES), "fixture sanity: every table holds a row"
+
+    result = _alembic(BACKEND, dsn, "downgrade", "0031_suggestions")
+    assert result.returncode == 0, result.stderr[-3000:]
+    assert await _fetch(dsn, "SELECT version_num FROM alembic_version") == [{"version_num": "0031_suggestions"}]
+    assert set(_DECISION_TABLES) <= await _tables(dsn)
+    assert await _decision_rows(dsn) == before, "a downgrade lost or changed a decision row"
+    # The audit vocabulary stays wide: audit rows are never deleted.
+    await _execute(dsn, "INSERT INTO audit_event (audit_id, action, outcome, scope, workspace_id) "
+                        "VALUES (:a, 'DECISION_OPENED', 'SUCCESS', 'workspace', :w)", a=uuid.uuid4(), w=ids["ws"])
+    for ledger in _DECISION_LEDGERS:
+        with pytest.raises(sa.exc.DBAPIError, match="append-only"):
+            await _execute(dsn, f"DELETE FROM {ledger}")
+
+    _upgrade_to(BACKEND, dsn, "head")
+    assert await _decision_rows(dsn) == before, "a re-upgrade lost or changed a decision row"
+    for ledger in _DECISION_LEDGERS:
+        with pytest.raises(sa.exc.DBAPIError, match="append-only"):
+            await _execute(dsn, f"UPDATE {ledger} SET workspace_id = workspace_id")
+    # Still a working ledger after adoption: a new event is accepted.
+    await _execute(dsn, "INSERT INTO decision_events (workspace_id, decision_id, kind, actor_kind, actor_user_id, "
+                        "actor_email, recorder_user_id, recorder_email, credential, channel, payload) VALUES (:w, :d, "
+                        "'commented', 'person', :u, 'm@example.com', :u, 'm@example.com', 'bearer', 'portal', "
+                        "CAST('{}' AS JSON))", w=ids["ws"], d=ids["decision"], u=ids["user"])
+
+
+def test_0032_refuses_to_adopt_a_table_it_does_not_define(server: str) -> None:
+    """Negative control: a decision_events of another shape stops the upgrade
+    before anything is created, rather than being taken for the ledger."""
+    asyncio.run(_check_0032_refuses(_database(server, "refuse_0032")))
+
+
+async def _check_0032_refuses(dsn: str) -> None:
+    _upgrade_to(BACKEND, dsn, "0031_suggestions")
+    await _execute(dsn, "CREATE TABLE decision_events (event_id uuid PRIMARY KEY, note text)")
+    result = _alembic(BACKEND, dsn, "upgrade", "head")
+    assert result.returncode != 0
+    assert "decision_events exists with columns" in result.stdout + result.stderr
+    assert "refusing to adopt" in result.stdout + result.stderr
+    assert await _fetch(dsn, "SELECT version_num FROM alembic_version") == [{"version_num": "0031_suggestions"}]
+    assert not {"decisions", "decision_elements", "decision_evidence", "separation_exceptions"} & await _tables(dsn), \
+        "a table was created before the mismatch was found"
+
+
+# Each CHECK: (table, constraint, a valid row's columns, the change that breaks
+# only this CHECK). The valid row is inserted first, as the control that the
+# baseline is accepted; the broken row must be refused naming this CHECK, and
+# accepted once the CHECK is dropped.
+_EVENT_BASE = {"kind": "'commented'", "actor_kind": "'person'", "actor_user_id": ":u", "actor_email": "'m@example.com'",
+               "actor_name": "NULL", "recorder_user_id": ":u", "recorder_email": "'m@example.com'",
+               "credential": "'bearer'", "api_key_id": "NULL", "channel": "'portal'", "attestation_status": "NULL",
+               "refers_to_event_id": "NULL", "workspace_id": ":w", "decision_id": ":d", "payload": "CAST('{}' AS JSON)"}
+_DECISION_BASE = {"workspace_id": ":w", "question": "'Q'", "status": "'open'", "confidence": "NULL",
+                  "origin": "'person'", "decided_event_id": "NULL", "superseded_by": "NULL",
+                  "created_by_user_id": ":u", "created_by_email": "'m@example.com'"}
+_ELEMENT_BASE = {"decision_id": ":d", "model_id": ":m", "entity_name": "NULL", "column_name": "NULL"}
+_EVIDENCE_BASE = {"workspace_id": ":w", "decision_id": ":d", "kind": "'note'", "ref_id": "NULL", "ref_text": "'n'",
+                  "snapshot": "NULL", "added_by_user_id": ":u", "added_by_email": "'m@example.com'"}
+_EXCEPTION_BASE = {"workspace_id": ":w", "subject_kind": "'decision'", "subject_id": ":d", "approval_ref": ":d",
+                   "approver_user_id": ":u", "approver_email": "'m@example.com'", "excluded": "CAST('{}' AS JSON)",
+                   "eligible_count": "0", "members_snapshot": "CAST('{}' AS JSON)"}
+_OTHER = "'00000000-0000-0000-0000-0000000000aa'"
+CHECKS_0032: list[tuple[str, str, dict[str, str], dict[str, str]]] = [
+    ("decisions", "ck_decisions_status", _DECISION_BASE, {"status": "'maybe'"}),
+    ("decisions", "ck_decisions_confidence", _DECISION_BASE, {"confidence": "1.5"}),
+    ("decisions", "ck_decisions_origin", _DECISION_BASE, {"origin": "'robot'"}),
+    ("decisions", "ck_decisions_human_decides", _DECISION_BASE, {"status": "'decided'"}),
+    ("decisions", "ck_decisions_superseded", _DECISION_BASE, {"status": "'superseded'"}),
+    ("decision_elements", "ck_decision_elements_column", _ELEMENT_BASE, {"column_name": "'c'"}),
+    ("decision_events", "ck_decision_events_kind", _EVENT_BASE, {"kind": "'voted'"}),
+    ("decision_events", "ck_decision_events_channel", _EVENT_BASE, {"channel": "'fax'"}),
+    ("decision_events", "ck_decision_events_credential", _EVENT_BASE, {"credential": "'token'"}),
+    ("decision_events", "ck_decision_events_actor", _EVENT_BASE,
+     {"actor_kind": "'named'", "actor_user_id": "NULL", "actor_email": "NULL", "channel": "'workshop'"}),
+    ("decision_events", "ck_decision_events_ai_proposes", _EVENT_BASE,
+     {"actor_kind": "'ai'", "actor_user_id": "NULL", "actor_email": "NULL", "kind": "'signed_off'"}),
+    ("decision_events", "ck_decision_events_attestation", _EVENT_BASE, {"kind": "'decided'"}),
+    ("decision_events", "ck_decision_events_api_key", _EVENT_BASE, {"credential": "'api_key'"}),
+    ("decision_events", "ck_decision_events_portal_self", _EVENT_BASE, {"recorder_user_id": _OTHER}),
+    ("decision_evidence", "ck_decision_evidence_kind", _EVIDENCE_BASE, {"kind": "'rumour'", "ref_id": ":d"}),
+    ("decision_evidence", "ck_decision_evidence_ref", _EVIDENCE_BASE, {"ref_text": "NULL"}),
+    ("decision_evidence", "ck_decision_evidence_snapshot", _EVIDENCE_BASE,
+     {"kind": "'model_element'", "ref_id": ":m"}),
+    ("separation_exceptions", "ck_separation_exceptions_subject", _EXCEPTION_BASE, {"subject_kind": "'model'"}),
+    ("separation_exceptions", "ck_separation_exceptions_none_eligible", _EXCEPTION_BASE, {"eligible_count": "1"}),
+]
+
+
+def _insert(table: str, values: dict[str, str]) -> str:
+    return f"INSERT INTO {table} ({', '.join(values)}) VALUES ({', '.join(values.values())})"
+
+
+def test_0032_every_check_refuses_its_case_and_accepts_it_once_dropped(server: str) -> None:
+    asyncio.run(_check_0032_checks(_database(server, "checks_0032")))
+
+
+async def _check_0032_checks(dsn: str) -> None:
+    _upgrade_to(BACKEND, dsn, "head")
+    ids = await _seed_decisions(dsn)
+    params = {"w": ids["ws"], "u": ids["user"], "d": ids["decision"], "m": ids["model"]}
+    declared = {r["conname"] for r in await _fetch(
+        dsn, "SELECT conname FROM pg_constraint WHERE contype = 'c' AND conrelid::regclass::text = ANY(:t)",
+        t=list(_DECISION_TABLES))}
+    assert declared == {name for _, name, _, _ in CHECKS_0032}, "every CHECK of 0032 has a case, and no other"
+    for table, name, base, change in CHECKS_0032:
+        await _execute(dsn, _insert(table, base), **params)  # control: the valid row is accepted
+        broken = _insert(table, {**base, **change})
+        with pytest.raises(sa.exc.IntegrityError, match=name):
+            await _execute(dsn, broken, **params)
+        await _execute(dsn, f"ALTER TABLE {table} DROP CONSTRAINT {name}")
+        await _execute(dsn, broken, **params)  # without the CHECK, the same row gets in
+
+
+def test_0032_portal_self_refuses_a_named_actor_the_literal_wording_would_admit(server: str) -> None:
+    """'portal' means the actor entered it themself, so a named actor (no
+    account) recorded through 'portal' is refused. Without the IS NOT NULL,
+    the comparison of a NULL user id is NULL, which a CHECK lets through:
+    shown here by putting that wording in place and seeing the same row
+    accepted."""
+    asyncio.run(_check_portal_self(_database(server, "portal_0032")))
+
+
+async def _check_portal_self(dsn: str) -> None:
+    _upgrade_to(BACKEND, dsn, "head")
+    ids = await _seed_decisions(dsn)
+    params = {"w": ids["ws"], "u": ids["user"], "d": ids["decision"], "m": ids["model"]}
+    named_portal = _insert("decision_events", {**_EVENT_BASE, "actor_kind": "'named'", "actor_user_id": "NULL",
+                                               "actor_email": "NULL", "actor_name": "'J. Ortiz'"})
+    with pytest.raises(sa.exc.IntegrityError, match="ck_decision_events_portal_self"):
+        await _execute(dsn, named_portal, **params)
+    await _execute(dsn, "ALTER TABLE decision_events DROP CONSTRAINT ck_decision_events_portal_self")
+    await _execute(dsn, "ALTER TABLE decision_events ADD CONSTRAINT ck_decision_events_portal_self CHECK "
+                        "(channel <> 'portal' OR actor_kind = 'ai' OR actor_user_id = recorder_user_id)")
+    await _execute(dsn, named_portal, **params)
 
 
 async def test_0031_suggests_nothing_by_itself(upgraded) -> None:

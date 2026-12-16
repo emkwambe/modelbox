@@ -1036,6 +1036,18 @@ AUDIT_ACTIONS: tuple[str, ...] = (
     "MAPPING_DECIDED",
     # A person accepting or rejecting a suggestion (Sprint 9 Step 4, migration 0031).
     "SUGGESTION_DECIDED",
+    # The decision ledger (Sprint 10a Step 2, migration 0032), one per kind of
+    # act; DECISION_CHANGED carries which change in its detail.
+    "DECISION_OPENED",
+    "DECISION_PROPOSED",
+    "DECISION_COMMENTED",
+    "DECISION_RECORDED",
+    "DECISION_ATTESTED",
+    "DECISION_ATTESTATION_REJECTED",
+    "DECISION_SIGNED_OFF",
+    "DECISION_CHANGED",
+    "DECISION_SUPERSEDED",
+    "SEPARATION_EXCEPTION_RECORDED",
 )
 
 #: Outcomes. `DENIED` is separate from `FAILURE` on purpose: a refused
@@ -1393,20 +1405,253 @@ class ModelSuggestion(Base):
         DateTime(timezone=True), server_default=func.current_timestamp(), nullable=False)
 
 
+# ---------------------------------------------------------------------------
+# The decision ledger (Sprint 10a Step 2, migration 0032; owner, H3, 2026-12-16)
+# ---------------------------------------------------------------------------
+DECISION_STATUSES = ("open", "proposed", "decided", "superseded")
+DECISION_ORIGINS = ("person", "ai")
+DECISION_EVENT_KINDS = (
+    "opened", "proposed", "commented", "decided", "attested", "attestation_rejected", "signed_off",
+    "blocking_changed", "assignee_changed", "elements_changed", "evidence_added", "evidence_withdrawn",
+    "change_linked", "superseded",
+)
+#: What an ``ai`` actor may do: open, propose and comment, nothing else.
+AI_EVENT_KINDS = ("opened", "proposed", "commented")
+DECISION_ACTOR_KINDS = ("person", "named", "ai")
+DECISION_CHANNELS = ("portal", "workshop", "email", "imported_document")
+DECISION_CREDENTIALS = ("bearer", "api_key")
+ATTESTATION_STATES = ("recorded", "attested", "rejected")
+EVIDENCE_KINDS = ("mapping_decision", "audit_event", "model_suggestion", "model_element", "document", "note")
+SEPARATION_SUBJECTS = ("decision", "mapping_document")
+
+
+def _in(column: str, values: tuple[str, ...]) -> str:
+    return f"{column} IN (" + ", ".join(f"'{v}'" for v in values) + ")"
+
+
+class Decision(Base):
+    """A decision's current state: a projection of its ``decision_events``.
+
+    Written only by ``app.services.decision_store``, which appends the event
+    that justifies every change in the same transaction, so the history is
+    the ledger and this row can always be re-derived from it. There is no
+    delete: a decision is superseded, never removed. A decided row must name
+    the event that decided it, and that event's actor is a person
+    (``ck_decisions_human_decides`` with ``ck_decision_events_ai_proposes``).
+    """
+
+    __tablename__ = "decisions"
+    __table_args__ = (
+        CheckConstraint(_in("status", DECISION_STATUSES), name="ck_decisions_status"),
+        CheckConstraint("confidence IS NULL OR (confidence >= 0 AND confidence <= 1)", name="ck_decisions_confidence"),
+        CheckConstraint(_in("origin", DECISION_ORIGINS), name="ck_decisions_origin"),
+        CheckConstraint(
+            "(status = 'decided' AND decided_event_id IS NOT NULL) "
+            "OR (status IN ('open', 'proposed') AND decided_event_id IS NULL) OR status = 'superseded'",
+            name="ck_decisions_human_decides"),
+        CheckConstraint("(status = 'superseded') = (superseded_by IS NOT NULL)", name="ck_decisions_superseded"),
+    )
+
+    decision_id: Mapped[uuid.UUID] = _uuid_pk()
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("workspaces.workspace_id", ondelete="CASCADE"), nullable=False, index=True)
+    question: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="open", server_default=text("'open'"))
+    blocking: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    hypothesis: Mapped[str | None] = mapped_column(Text, nullable=True)
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    origin: Mapped[str] = mapped_column(String(16), nullable=False, default="person",
+                                        server_default=text("'person'"))
+    assignee_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True)
+    domain_owner: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    decided_event_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    superseded_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("decisions.decision_id"), nullable=True)
+    created_by_user_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    created_by_email: Mapped[str] = mapped_column(String(320), nullable=False)
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.current_timestamp(), nullable=False)
+    updated_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.current_timestamp(), nullable=False)
+
+
+class DecisionElement(Base):
+    """A model element a decision governs, by name and stable id.
+
+    A row with only ``model_id`` governs the whole model. Never a foreign key
+    to ``entity_columns``, so a graph save cannot cascade a governed element
+    away; an element that no longer exists is reported on read. The list as
+    it stood when decided is also in the decided event.
+    """
+
+    __tablename__ = "decision_elements"
+    __table_args__ = (
+        CheckConstraint("column_name IS NULL OR entity_name IS NOT NULL", name="ck_decision_elements_column"),
+    )
+
+    element_id: Mapped[uuid.UUID] = _uuid_pk()
+    decision_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("decisions.decision_id", ondelete="CASCADE"), nullable=False, index=True)
+    model_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("data_models.model_id", ondelete="CASCADE"), nullable=False, index=True)
+    entity_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    column_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    column_stable_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    relationship_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+
+#: 'portal' means the actor entered it themself (owner decision). The IS NOT
+#: NULL is needed because a named actor has no user id, `NULL = x` is NULL,
+#: and a CHECK passes on NULL.
+_PORTAL_SELF = ("channel <> 'portal' OR actor_kind = 'ai' "
+                "OR (actor_user_id IS NOT NULL AND actor_user_id = recorder_user_id)")
+
+
+class DecisionEvent(Base):
+    """Every change to a decision: append-only, and the decision's one history.
+
+    One of ``app.db_roles.ALL_LEDGERS``. No foreign keys: the record outlives
+    the decision row, the workspace, and a downgrade. ``recorder_*`` is always
+    the authenticated caller; ``actor_*`` is who said it (a person with an
+    account, a person named in text, or the AI). ``credential`` and
+    ``api_key_id`` record which credential entered it, and separation of
+    duties never compares them: it compares ``actor_user_id`` and
+    ``recorder_user_id``, which every credential resolves to.
+    """
+
+    __tablename__ = "decision_events"
+    __table_args__ = (
+        CheckConstraint(_in("kind", DECISION_EVENT_KINDS), name="ck_decision_events_kind"),
+        CheckConstraint(_in("channel", DECISION_CHANNELS), name="ck_decision_events_channel"),
+        CheckConstraint(_in("credential", DECISION_CREDENTIALS), name="ck_decision_events_credential"),
+        CheckConstraint(
+            "(actor_kind = 'person' AND actor_user_id IS NOT NULL AND actor_email IS NOT NULL AND actor_name IS NULL) "
+            "OR (actor_kind = 'named' AND actor_name IS NOT NULL AND actor_user_id IS NULL AND actor_email IS NULL) "
+            "OR (actor_kind = 'ai' AND actor_user_id IS NULL AND actor_email IS NULL AND actor_name IS NULL)",
+            name="ck_decision_events_actor"),
+        CheckConstraint("actor_kind <> 'ai' OR " + _in("kind", AI_EVENT_KINDS), name="ck_decision_events_ai_proposes"),
+        CheckConstraint(
+            "(kind IN ('decided', 'attested', 'attestation_rejected')) = (attestation_status IS NOT NULL) "
+            "AND (kind <> 'decided' OR attestation_status IN ('recorded', 'attested')) "
+            "AND (kind <> 'attested' OR attestation_status = 'attested') "
+            "AND (kind <> 'attestation_rejected' OR attestation_status = 'rejected') "
+            "AND (kind NOT IN ('attested', 'attestation_rejected') "
+            "     OR (actor_kind = 'person' AND refers_to_event_id IS NOT NULL))",
+            name="ck_decision_events_attestation"),
+        CheckConstraint("(credential = 'api_key') = (api_key_id IS NOT NULL)", name="ck_decision_events_api_key"),
+        CheckConstraint(_PORTAL_SELF, name="ck_decision_events_portal_self"),
+    )
+
+    event_id: Mapped[uuid.UUID] = _uuid_pk()
+    workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    decision_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    refers_to_event_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    actor_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    actor_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    actor_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    recorder_user_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    recorder_email: Mapped[str] = mapped_column(String(320), nullable=False)
+    credential: Mapped[str] = mapped_column(String(16), nullable=False)
+    api_key_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    channel: Mapped[str] = mapped_column(String(24), nullable=False)
+    attestation_status: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    recorded_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.current_timestamp(), nullable=False)
+    occurred_on: Mapped[datetime.date | None] = mapped_column(nullable=True)
+    payload: Mapped[dict] = mapped_column(JSON, nullable=False)
+
+
+class DecisionEvidence(Base):
+    """What a decision rests on: append-only; a withdrawal is an event.
+
+    An immutable row (a mapping decision, an audit event) is cited by id; a
+    mutable one (a suggestion, a model element) by id with a snapshot of what
+    was shown; a document or note by its text.
+    """
+
+    __tablename__ = "decision_evidence"
+    __table_args__ = (
+        CheckConstraint(_in("kind", EVIDENCE_KINDS), name="ck_decision_evidence_kind"),
+        CheckConstraint(
+            "(kind IN ('document', 'note') AND ref_text IS NOT NULL) "
+            "OR (kind NOT IN ('document', 'note') AND ref_id IS NOT NULL)",
+            name="ck_decision_evidence_ref"),
+        CheckConstraint("(kind IN ('model_suggestion', 'model_element')) = (snapshot IS NOT NULL)",
+                        name="ck_decision_evidence_snapshot"),
+    )
+
+    evidence_id: Mapped[uuid.UUID] = _uuid_pk()
+    workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    decision_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    ref_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    ref_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # none_as_null: without it, Python None is stored as the JSON value
+    # 'null', which IS NOT NULL, and ck_decision_evidence_snapshot refuses
+    # every document and note.
+    snapshot: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    added_by_user_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    added_by_email: Mapped[str] = mapped_column(String(320), nullable=False)
+    added_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.current_timestamp(), nullable=False)
+
+
+class SeparationException(Base):
+    """A recorded single-operator exception: append-only.
+
+    For a decision's sign-off or a mapping document's approval, when nobody
+    outside the excluded set was eligible. ``members_snapshot`` proves why;
+    the CHECK refuses an exception recorded while someone else was eligible.
+    """
+
+    __tablename__ = "separation_exceptions"
+    __table_args__ = (
+        CheckConstraint(_in("subject_kind", SEPARATION_SUBJECTS), name="ck_separation_exceptions_subject"),
+        CheckConstraint("eligible_count = 0", name="ck_separation_exceptions_none_eligible"),
+        Index("ix_separation_exceptions_subject", "subject_id"),
+    )
+
+    exception_id: Mapped[uuid.UUID] = _uuid_pk()
+    workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    subject_kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    subject_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    approval_ref: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    approver_user_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    approver_email: Mapped[str] = mapped_column(String(320), nullable=False)
+    excluded: Mapped[dict] = mapped_column(JSON, nullable=False)
+    eligible_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    members_snapshot: Mapped[dict] = mapped_column(JSON, nullable=False)
+    recorded_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.current_timestamp(), nullable=False)
+
+
 __all__ = [
+    "AI_EVENT_KINDS",
+    "ATTESTATION_STATES",
     "ATTESTATION_STATUSES",
     "AUDIT_ACTIONS",
     "AUDIT_OUTCOMES",
     "CARDINALITIES",
     "CONNECTION_ENGINES",
+    "DECISION_ACTOR_KINDS",
+    "DECISION_CHANNELS",
+    "DECISION_CREDENTIALS",
+    "DECISION_EVENT_KINDS",
+    "DECISION_ORIGINS",
+    "DECISION_STATUSES",
     "DEFAULT_CLASSIFICATION_LEVELS",
     "EGRESS_ATTEMPT",
     "EGRESS_EVENTS",
     "EGRESS_FAILURE",
     "EGRESS_SUCCESS",
+    "EVIDENCE_KINDS",
     "JOB_STATUSES",
     "PARADIGMS",
     "PROVENANCE_KINDS",
+    "SEPARATION_SUBJECTS",
     "SUGGESTION_KINDS",
     "SUGGESTION_STATUSES",
     "VERIFIABLE_PROVENANCE",
@@ -1418,6 +1663,10 @@ __all__ = [
     "ClassificationScale",
     "DataModel",
     "DatabaseConnection",
+    "Decision",
+    "DecisionElement",
+    "DecisionEvent",
+    "DecisionEvidence",
     "EgressAudit",
     "EntityColumn",
     "EntityRelationship",
@@ -1430,6 +1679,7 @@ __all__ = [
     "MappingProposal",
     "ModelEntity",
     "ModelSuggestion",
+    "SeparationException",
     "SynthesisJob",
     "TrainerAssignment",
     "TrainerSubmission",
