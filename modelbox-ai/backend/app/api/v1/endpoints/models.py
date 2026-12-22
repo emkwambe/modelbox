@@ -268,9 +268,11 @@ async def approve_model(
     longer current.
 
     Deliberately not a workflow. There is no pending state, no request-changes,
-    no second approver — those are product decisions nobody has made, and
-    inventing them here would ship a governance process by accident. What is
-    claimed is exactly what is recorded: this person, this model, this moment.
+    and model sign-off itself has no second-person rule. Modelling decisions
+    are recorded separately, in the decision ledger (``/decisions``), with
+    their own proposals, decisions and attestations; this route records a
+    model's sign-off and nothing more. What is claimed is exactly what is
+    recorded: this person, this model, this moment.
     """
     await audit_log.record(
         action="MODEL_APPROVED",

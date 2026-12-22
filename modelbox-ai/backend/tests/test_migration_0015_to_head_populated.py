@@ -439,9 +439,15 @@ async def _decision_rows(dsn: str) -> dict[str, list[dict]]:
 
 
 def test_0032_downgrade_keeps_every_table_and_a_re_upgrade_adopts_them(server: str) -> None:
-    """Owner, H3 decision 2: a downgrade keeps all five tables, rows intact; the
-    audit vocabulary stays wide; upgrading again adopts them unchanged, and the
-    ledgers are still append-only."""
+    """A downgrade below 0032 keeps all five tables, rows intact, so a rollback
+    to the previous release loses no decision history (that release never
+    reads them); the audit vocabulary stays wide; upgrading again adopts them
+    unchanged, and the ledgers are still append-only.
+
+    Rollback to a released version is what this proves, and what must work. A
+    full downgrade to an empty schema does not work: the kept tables' foreign
+    keys to ``workspaces``, ``users`` and ``data_models`` stop the earlier
+    migrations from dropping those tables. That is a known limit, accepted."""
     asyncio.run(_check_0032_round_trip(_database(server, "downgrade_0032")))
 
 
@@ -707,8 +713,10 @@ async def _tables(dsn: str) -> set[str]:
 
 
 def test_0030_downgrade_keeps_the_decisions_and_a_re_upgrade_adopts_them(server: str) -> None:
-    """Owner, H3: a downgrade loses every mapping and keeps mapping_decisions;
-    upgrading again adopts that table, rows intact and still append-only."""
+    """A downgrade below 0030 loses every mapping but keeps mapping_decisions,
+    so the record of who decided what survives a rollback (the previous release
+    never reads it); upgrading again adopts that table, rows intact and still
+    append-only."""
     asyncio.run(_check_0030_round_trip(_database(server, "downgrade_0030")))
 
 

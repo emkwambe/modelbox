@@ -133,4 +133,22 @@ ROUTE_POLICY: dict[tuple[str, str], str] = {
     ("POST", f"{_V1}/model/{{model_id}}/suggestions"): "MEMBER",
     ("POST", f"{_V1}/model/{{model_id}}/suggestions/{{suggestion_id}}/accept"): "MEMBER",
     ("POST", f"{_V1}/model/{{model_id}}/suggestions/{{suggestion_id}}/reject"): "MEMBER",
+    # --- the decision ledger. Recording is MEMBER. Attesting and rejecting are
+    # VIEWER: only the person recorded as deciding may do either, the store
+    # refuses anyone else, and that person may hold no more than VIEWER. The
+    # acts that settle a record also refuse an API key (a dependency, so
+    # `test_decisions_api.py` can see which routes carry it).
+    ("GET", f"{_V1}/workspaces/{{workspace_id}}/decisions"): "VIEWER",
+    ("POST", f"{_V1}/workspaces/{{workspace_id}}/decisions"): "MEMBER",
+    ("GET", f"{_V1}/decisions/{{decision_id}}"): "VIEWER",
+    ("POST", f"{_V1}/decisions/{{decision_id}}/proposals"): "MEMBER",
+    ("POST", f"{_V1}/decisions/{{decision_id}}/comments"): "MEMBER",
+    ("POST", f"{_V1}/decisions/{{decision_id}}/evidence"): "MEMBER",
+    ("POST", f"{_V1}/decisions/{{decision_id}}/decide"): "MEMBER",
+    ("POST", f"{_V1}/decisions/{{decision_id}}/attest"): "VIEWER",
+    ("POST", f"{_V1}/decisions/{{decision_id}}/reject"): "VIEWER",
+    ("POST", f"{_V1}/decisions/{{decision_id}}/supersede"): "MEMBER",
+    ("POST", f"{_V1}/decisions/{{decision_id}}/evidence/{{evidence_id}}/withdraw"): "MEMBER",
+    ("PUT", f"{_V1}/decisions/{{decision_id}}/assignee"): "MEMBER",
+    ("POST", f"{_V1}/decisions/{{decision_id}}/changes"): "MEMBER",
 }

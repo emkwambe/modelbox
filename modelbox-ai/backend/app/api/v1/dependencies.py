@@ -98,6 +98,8 @@ class Principal:
     user: User
     key_workspace_id: uuid.UUID | None = None
     key_role_cap: str | None = None
+    #: The key itself, so a record made through it can say which key.
+    key_id: uuid.UUID | None = None
 
     @property
     def is_api_key(self) -> bool:
@@ -159,7 +161,8 @@ async def get_current_user(
         if user is None or not user.is_active:
             raise unauthorized
         request.state.principal = Principal(
-            user=user, key_workspace_id=record.workspace_id, key_role_cap=record.role_cap
+            user=user, key_workspace_id=record.workspace_id, key_role_cap=record.role_cap,
+            key_id=record.api_key_id,
         )
         return user
 
@@ -240,7 +243,9 @@ async def resolve_user_workspace(
         )
     )
     await session.flush()
-    # A membership grant, even an implicit one, is recorded (owner decision).
+    # Creating a personal workspace makes the user its OWNER, a grant of access
+    # like any other, so it is recorded as MEMBER_ADDED: the audit log then
+    # accounts for every membership, not only those made through the members API.
     from app.services import audit_log
 
     await audit_log.record(
@@ -333,6 +338,26 @@ async def _authorize(
     if _ROLE_LEVEL.get(role, 0) < _ROLE_LEVEL.get(min_role, 0):
         raise _forbidden(f"Action requires minimum role of {min_role}.")
     return member
+
+
+def require_person_signed_in(request: Request, user: CurrentUserDep) -> None:
+    """Refuse an API key: the act needs a person, not an automation acting as one.
+
+    For acts that settle what a record says (deciding, attesting, superseding,
+    withdrawing evidence, reassigning). A key still reaches the acts that add
+    to a record without settling it: opening, proposing, commenting and
+    citing evidence. A dependency, not a handler check, so a test can see
+    which routes carry it.
+
+    It takes ``user`` so the caller is resolved, and the principal recorded,
+    before it looks: a route's own ``dependencies`` run before its parameters'
+    dependencies, so without it the principal is not set yet and every key
+    would pass.
+    """
+    del user  # resolved for its side effect: request.state.principal
+    principal = principal_of(request)
+    if principal is not None and principal.is_api_key:
+        raise _forbidden("This needs a person signed in; an API key cannot do it.")
 
 
 def forbid_api_key_principal(request: Request) -> None:

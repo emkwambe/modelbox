@@ -1,7 +1,7 @@
 """The decision ledger's store: every change an event, and the row re-derivable from them.
 
-Sprint 10a Step 2 (migration 0032). Runs on SQLite by default and on
-PostgreSQL in the Backend Pytest (Postgres) job.
+Migration 0032's tables. Runs on SQLite by default and on PostgreSQL in the
+Backend Pytest (Postgres) job.
 
 * **One history.** Each decision's ``decisions`` row equals what
   :func:`decision_store.project` folds out of its ``decision_events`` alone,

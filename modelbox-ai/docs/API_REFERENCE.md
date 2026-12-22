@@ -728,6 +728,115 @@ the model is not changed.
 
 ---
 
+## Decisions
+
+A decision is a modelling question and its answer, kept as a history: every
+change is an event, and the decision's current state (`status` `open`,
+`proposed`, `decided` or `superseded`) is what its events add up to. Nothing is
+edited or deleted; a decision is replaced by superseding it, and cited
+evidence is withdrawn by marking it so.
+
+**Who entered it, and who said it.** The person who entered an event is always
+the signed-in caller; no request body can name them (`422`). A body may name
+who *said* it, in `actor`, as a workspace member (`user_id`) or as a person by
+`name`, and must then name the `channel` they used: `workshop`, `email` or
+`imported_document`. Omit both to record it as your own. A decision recorded
+for someone else has `attestation_status` `recorded` until that person attests
+it, and `attested` at once when it is your own.
+
+**Roles.** Reading is VIEWER. Opening, proposing, commenting, deciding, citing
+evidence, reassigning, linking a change and superseding are MEMBER. Attesting
+and rejecting are VIEWER, and only the person recorded as deciding may do
+either (`409` for anyone else).
+
+**API keys** may open, propose, comment and cite evidence; each event records
+that a key was used, and which. Deciding, attesting, rejecting, superseding,
+withdrawing evidence, reassigning and linking a change need a person signed in
+(`403` with a key).
+
+**Not yet available:** signing a decision off, turning `blocking` off,
+superseding a blocking decision, and changing a decision's elements or domain
+owner after it is opened. Superseding a blocking decision is refused (`409`).
+
+### `GET /api/v1/workspaces/{workspace_id}/decisions`
+
+The workspace's decisions, newest first (VIEWER+).
+
+### `POST /api/v1/workspaces/{workspace_id}/decisions`
+
+Open a decision (MEMBER+). Body: `question`, and optionally `blocking`,
+`elements` (each a `model_id`, optionally narrowed by `entity_name`,
+`column_name`, `column_stable_id` or `relationship_ref`), `assignee_user_id`
+(a member), `domain_owner`, and `actor` with `channel`. **Responses:** `201`
+with the decision and its history, `403`, `409` (a model in another
+workspace, or an assignee who is not a member), `422`.
+
+### `GET /api/v1/decisions/{decision_id}`
+
+The decision with every event, in order, and its evidence, each marked
+`withdrawn` or not (VIEWER+).
+
+### `POST /api/v1/decisions/{decision_id}/proposals`
+
+Propose an answer (MEMBER+): `hypothesis`, optionally `confidence` (0 to 1),
+and `actor` with `channel`. A proposal decides nothing. **Responses:** `200`,
+`409` (superseded, or already decided).
+
+### `POST /api/v1/decisions/{decision_id}/comments`
+
+Comment (MEMBER+): `text`, optionally `actor` with `channel`.
+
+### `POST /api/v1/decisions/{decision_id}/evidence`
+
+Cite evidence (MEMBER+): `kind` and either `ref_id` (`mapping_decision`,
+`audit_event`, `model_suggestion`, `model_element`) or `ref_text` (`document`,
+`note`). A `model_suggestion` or `model_element` also needs `snapshot`, what
+was shown, because the row can change after it is cited. **Responses:** `200`,
+`404` (a row this workspace does not have), `409`.
+
+### `POST /api/v1/decisions/{decision_id}/decide`
+
+Record a decision (MEMBER+, a person): `accepts`, the id of one of this
+decision's `proposed` events, and optionally `actor` with `channel` and
+`occurred_on`. **Responses:** `200`, `403` (an API key), `404`, `409` (not
+proposed, superseded, or an actor who is not a member), `422`.
+
+### `POST /api/v1/decisions/{decision_id}/attest`
+
+Confirm that a decision recorded for you is what you decided (VIEWER+, a
+person, and only the person recorded as deciding). **Responses:** `200`, `403`,
+`409`.
+
+### `POST /api/v1/decisions/{decision_id}/reject`
+
+Say that a decision recorded for you is not what you decided, optionally with a
+`reason` (VIEWER+, a person, and only the person recorded as deciding). The
+decision returns to `proposed`. **Responses:** `200`, `403`, `409`.
+
+### `POST /api/v1/decisions/{decision_id}/supersede`
+
+Replace a non-blocking decision with a new open one (MEMBER+, a person):
+`question`, and optionally `elements` (otherwise it governs what the old one
+did). The replacement keeps the assignee and domain owner. **Responses:** `201`
+with the replacement, `403`, `409` (blocking, or already superseded).
+
+### `POST /api/v1/decisions/{decision_id}/evidence/{evidence_id}/withdraw`
+
+Mark cited evidence withdrawn (MEMBER+, a person). It stays in the record.
+**Responses:** `200`, `403`, `404`, `409` (already withdrawn).
+
+### `PUT /api/v1/decisions/{decision_id}/assignee`
+
+Assign the decision to a member, or to nobody with `null` (MEMBER+, a person).
+**Responses:** `200`, `403`, `409`.
+
+### `POST /api/v1/decisions/{decision_id}/changes`
+
+Record the model version a decided change landed in (MEMBER+, a person):
+`model_id` and `version`. **Responses:** `200`, `403`, `409`.
+
+---
+
 ## ModelBox Trainer
 
 ### `GET /api/v1/trainer/assignments`

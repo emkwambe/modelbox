@@ -14,6 +14,7 @@ from app.api.v1.endpoints import (
     classification,
     connectors,
     ddl_import,
+    decisions,
     egress,
     export_status,
     jobs,
@@ -44,5 +45,6 @@ api_router.include_router(export_status.router)
 api_router.include_router(ddl_import.router)
 api_router.include_router(mappings.router)
 api_router.include_router(suggestions.router)
+api_router.include_router(decisions.router)
 
 __all__ = ["api_router"]
