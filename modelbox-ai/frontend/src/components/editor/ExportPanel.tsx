@@ -616,8 +616,8 @@ const approvalBanner = (final: boolean): React.CSSProperties => ({
   background: surface.panel,
   border: `1px solid ${final ? color.neutral[700] : semantic.preview.onDark}`,
   color: final ? color.neutral[200] : semantic.preview.onDark,
-  fontSize: 12,
-  lineHeight: 1.45,
+  fontSize: type.caption.size,
+  lineHeight: type.caption.lineHeight,
 });
 
 const selectStyle: React.CSSProperties = {
