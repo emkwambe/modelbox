@@ -152,4 +152,11 @@ ROUTE_POLICY: dict[tuple[str, str], str] = {
     ("PUT", f"{_V1}/decisions/{{decision_id}}/assignee"): "MEMBER",
     ("PUT", f"{_V1}/decisions/{{decision_id}}/domain-owner"): "MEMBER",
     ("POST", f"{_V1}/decisions/{{decision_id}}/changes"): "MEMBER",
+    # Settling a decision is APPROVER and refuses an API key. The role is the
+    # floor only: the store refuses whoever shaped the decision, whatever
+    # their role, because separation of duties is not the role ladder.
+    ("POST", f"{_V1}/decisions/{{decision_id}}/sign-off"): "APPROVER",
+    ("POST", f"{_V1}/decisions/{{decision_id}}/unblock"): "APPROVER",
+    ("POST", f"{_V1}/decisions/{{decision_id}}/supersede-blocking"): "APPROVER",
+    ("POST", f"{_V1}/decisions/{{decision_id}}/elements/remove"): "APPROVER",
 }

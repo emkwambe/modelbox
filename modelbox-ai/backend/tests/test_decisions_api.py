@@ -60,6 +60,10 @@ PERSON_ONLY = {
     ("PUT", f"{_V1}/decisions/{{decision_id}}/assignee"),
     ("PUT", f"{_V1}/decisions/{{decision_id}}/domain-owner"),
     ("POST", f"{_V1}/decisions/{{decision_id}}/changes"),
+    ("POST", f"{_V1}/decisions/{{decision_id}}/sign-off"),
+    ("POST", f"{_V1}/decisions/{{decision_id}}/unblock"),
+    ("POST", f"{_V1}/decisions/{{decision_id}}/supersede-blocking"),
+    ("POST", f"{_V1}/decisions/{{decision_id}}/elements/remove"),
 }
 
 

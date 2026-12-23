@@ -746,18 +746,36 @@ it, and `attested` at once when it is your own.
 
 **Roles.** Reading is VIEWER. Opening, proposing, commenting, deciding, citing
 evidence, reassigning, naming the domain owner, linking a change and
-superseding are MEMBER. Attesting
+superseding a non-blocking decision are MEMBER. Attesting
 and rejecting are VIEWER, and only the person recorded as deciding may do
-either (`409` for anyone else).
+either (`409` for anyone else). Settling a decision is APPROVER: signing it
+off, turning `blocking` off, superseding a blocking decision, and removing
+elements.
 
 **API keys** may open, propose, comment and cite evidence; each event records
-that a key was used, and which. Deciding, attesting, rejecting, superseding,
-withdrawing evidence, reassigning, naming the domain owner and linking a change
-need a person signed in (`403` with a key).
+that a key was used, and which. Every other write needs a person signed in
+(`403` with a key).
 
-**Not yet available:** signing a decision off, turning `blocking` off,
-superseding a blocking decision, and changing a decision's elements after it is
-opened. Superseding a blocking decision is refused (`409`).
+**Separation of duties.** Whoever shaped a decision cannot settle it, whatever
+their role, an OWNER included (`403`, naming why, and how many other people
+could). For a decided decision that is whoever proposed or recorded the answer
+decided, and whoever recorded the decision; for one not yet decided, whoever
+opened it or proposed an answer, or recorded either. People are compared by
+account, so an API key counts as the person who created it. Each decision
+shows `settled_by`: `sign_off` (by someone outside that set), `attestation`
+(the person recorded as deciding confirmed it, and did not also shape it),
+`single_operator_exception`, or `null`. A decision you entered as your own is
+`attested` but not settled until someone else signs it off.
+
+**The single-operator exception.** When nobody else in the workspace is an
+active APPROVER, ADMIN or OWNER outside that set, a settling request may ask
+for it with `"single_operator_exception": true`. It is refused (`409`, with
+the count) while anyone else could settle the decision, or when you need no
+exception. When granted, the act and a separation exception are both recorded,
+with who was excluded and the workspace's members at the time; it never
+becomes an ordinary sign-off, and anyone eligible later may still sign off.
+
+**Not yet available:** adding elements to a decision after it is opened.
 
 ### `GET /api/v1/workspaces/{workspace_id}/decisions`
 
@@ -819,7 +837,37 @@ decision returns to `proposed`. **Responses:** `200`, `403`, `409`.
 Replace a non-blocking decision with a new open one (MEMBER+, a person):
 `question`, and optionally `elements` (otherwise it governs what the old one
 did). The replacement keeps the assignee and domain owner. **Responses:** `201`
-with the replacement, `403`, `409` (blocking, or already superseded).
+with the replacement, `403`, `409` (blocking: use `supersede-blocking`, or
+already superseded).
+
+### `POST /api/v1/decisions/{decision_id}/sign-off`
+
+Sign off a decided decision (APPROVER+, a person, outside its excluded set).
+Optional body: `single_operator_exception`. A decided answer is signed off
+once; a sign-off under the exception may be followed by an ordinary one.
+**Responses:** `200`, `403` (an API key, below APPROVER, or you shaped it),
+`409` (not decided, already signed off, or an exception refused).
+
+### `POST /api/v1/decisions/{decision_id}/unblock`
+
+Turn `blocking` off (APPROVER+, a person, outside its excluded set). Optional
+body: `single_operator_exception`. **Responses:** `200`, `403`, `409` (not
+blocking, superseded, or an exception refused).
+
+### `POST /api/v1/decisions/{decision_id}/supersede-blocking`
+
+Replace a blocking decision with a new open one, itself blocking (APPROVER+, a
+person, outside its excluded set): `question`, optionally `elements` and
+`single_operator_exception`. **Responses:** `201` with the replacement, `403`,
+`409` (not blocking: use `supersede`, superseded, or an exception refused).
+
+### `POST /api/v1/decisions/{decision_id}/elements/remove`
+
+Stop governing some of a decision's elements (APPROVER+, a person): `elements`,
+each as listed on the decision, and optionally `single_operator_exception`. On
+a blocking decision this settles part of it, so the excluded set is refused.
+**Responses:** `200`, `403`, `409` (an element it does not govern, superseded,
+or an exception refused).
 
 ### `POST /api/v1/decisions/{decision_id}/evidence/{evidence_id}/withdraw`
 
