@@ -275,11 +275,38 @@ export interface TransformParadigmResponse {
 // ---------------------------------------------------------------------------
 // Validation report (graph engine output — FR-2.3)
 // ---------------------------------------------------------------------------
+/** A decision as an export names it. */
+export interface ExportDecision {
+  decision_id: string;
+  title: string;
+  /** `open`, `proposed`, `decided, awaiting sign-off`, or `settled`. */
+  state: string;
+  /** `single_operator_exception` for one settled that way; null while open. */
+  settled_by: string | null;
+}
+
+/**
+ * An export's standing: final, or draft and why. Every export response carries
+ * it, including formats whose files cannot (CSV data, Avro's decision titles),
+ * so the panel shows it whatever was downloaded.
+ */
+export interface ExportApproval {
+  label: string;
+  final: boolean;
+  approved: boolean;
+  version: number;
+  open_blocking_decisions: ExportDecision[];
+  single_operator_decisions: ExportDecision[];
+  note: string | null;
+  lines: string[];
+}
+
 export interface ExportResponse {
   model_id: string;
   format: ExportFormat;
   dialect?: string | null;
   files: Record<string, string>;
+  approval?: ExportApproval | null;
 }
 
 export interface WorkspaceInfo {
@@ -603,24 +630,28 @@ export interface SyntheticSeedResponse {
   row_count_per_entity: number;
   generation_order: string[];
   files: Record<string, string>;
+  approval?: ExportApproval | null;
 }
 
 export interface ContractExportResponse {
   model_id: string;
   format: ContractFormat;
   files: Record<string, string>;
+  approval?: ExportApproval | null;
 }
 
 export interface SemanticExportResponse {
   model_id: string;
   engine: SemanticEngine;
   files: Record<string, string>;
+  approval?: ExportApproval | null;
 }
 
 export interface DictionaryExportResponse {
   model_id: string;
   format: DictionaryFormat;
   files: Record<string, string>;
+  approval?: ExportApproval | null;
 }
 
 // ---------------------------------------------------------------------------

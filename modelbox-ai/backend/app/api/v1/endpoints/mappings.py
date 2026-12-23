@@ -21,6 +21,7 @@ from app.api.v1.dependencies import (
     require_resource_role,
 )
 from app.models.metadata_store import AuditEvent, DataModel, MappingDocument, User
+from app.schemas.data_model import ExportApprovalView
 from app.schemas.mapping import (
     AcceptProposalRequest,
     AuthorEntryRequest,
@@ -39,8 +40,10 @@ from app.schemas.mapping import (
     ProposalView,
     RowView,
 )
+from app.services import approval as approval_service
 from app.services import mapping as rules
 from app.services import mapping_store as store
+from app.services.export_label import ExportApproval
 
 router = APIRouter(tags=["mappings"])
 
@@ -262,8 +265,9 @@ async def remove_entry(mapping_key: str, request: Request, session: SessionDep, 
 async def export_mapping(session: SessionDep, user: CurrentUserDep, document: DocumentViewerDep,
                          export_format: str = Query("csv", alias="format")) -> MappingExportResponse:
     loaded = await store.load(session, document)
+    approval = await _mapping_approval(session, document, loaded.target_row)
     try:
-        content = await store.export(session, loaded, export_format)
+        content = await store.export(session, loaded, export_format, approval.as_dict())
     except rules.MappingError as exc:
         raise _refused(exc) from exc
     session.add(AuditEvent(action="ARTIFACT_GENERATED", outcome="SUCCESS", scope="workspace",
@@ -272,7 +276,19 @@ async def export_mapping(session: SessionDep, user: CurrentUserDep, document: Do
                            detail={"artifact": "mapping", "format": export_format}))
     return MappingExportResponse(document_id=document.document_id, format=export_format,
                                  filename=f"mapping_{document.document_id}.{_CONTENT_TYPES[export_format]}",
-                                 content=content)
+                                 content=content, approval=ExportApprovalView.model_validate(approval.as_dict()))
+
+
+async def _mapping_approval(session: SessionDep, document: MappingDocument, target: DataModel) -> ExportApproval:
+    """A mapping export's standing: final only when the document is approved
+    and its target model has no open blocking decision.
+
+    No route approves a mapping document yet, so until one does, every mapping
+    export is draft; the target model's open blocking decisions are named.
+    """
+    open_blocking, single_operator = await approval_service.governing_decisions(session, target.model_id)
+    return ExportApproval(approved=False, version=document.version, open_blocking=open_blocking,
+                          single_operator=single_operator, subject="mapping document")
 
 
 @router.get("/mappings/{document_id}/lineage", response_model=LineageResponse,

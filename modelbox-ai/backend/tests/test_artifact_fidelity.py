@@ -47,6 +47,7 @@ import re
 import shutil
 import subprocess
 import sys
+import uuid
 from dataclasses import dataclass
 from importlib.util import find_spec
 from pathlib import Path
@@ -2251,3 +2252,135 @@ def test_seed_respects_quality_rules() -> None:
                         f"{column.name}={raw!r} !~ {column.regex_pattern}"
                     )
     assert not violations, f"seed violates its own contract: {violations[:6]}"
+
+
+# ===========================================================================
+# 10. The approval label
+# ===========================================================================
+# Every gate above runs the exporter alone, which emits no label: the label is
+# applied by the export routes (``app.services.export_label``). So these run
+# the consuming tools on *labelled* output, with a question written to break
+# out of a comment, reach Jinja, or read as SQL. A tool that rejected the
+# label would make a draft export unusable, and would never be seen above.
+def _approval_label() -> Any:
+    from app.services.export_label import DecisionLine, ExportApproval, flatten
+
+    hostile = flatten("Is it {{ order }}\n*/ CREATE TABLE evil (x INT); -- {% if %} {# #}?")
+    return ExportApproval(
+        approved=False, version=7,
+        open_blocking=(DecisionLine(_LABEL_ID, hostile, "decided, awaiting sign-off", None),),
+        single_operator=(DecisionLine(_LABEL_ID, "What is a month?", "settled", "single_operator_exception"),),
+    )
+
+
+_LABEL_ID = uuid.UUID(int=7)
+_LABEL_GID = GOLD_IDS[0]
+
+
+def _labelled(files: dict[str, str], kind: str) -> dict[str, str]:
+    from app.services.export_label import apply
+
+    labelled = apply(files, kind, _approval_label())
+    assert labelled != files or kind == "csv", f"precondition: the {kind} export carries the label"
+    return labelled
+
+
+@pytest.mark.parametrize("dialect", CERTIFIED_DIALECTS)
+def test_labelled_ddl_reparses_and_lints(dialect: str) -> None:
+    import sqlglot
+
+    ddl = _labelled({"m.sql": exporter().generate_ddl(GOLD[_LABEL_GID].model, dialect)}, "ddl")["m.sql"]
+    trees = [t for t in sqlglot.parse(ddl, read=dialect) if t is not None]
+    assert not [t for t in trees if t.key == "command"]
+    assert len([t for t in trees if t.key == "create"]) == len(GOLD[_LABEL_GID].model.entities)
+    _need(HAVE_SQLFLUFF, "sqlfluff")
+    from sqlfluff.core import FluffConfig, Linter
+
+    parsed = Linter(config=FluffConfig(overrides={"dialect": dialect, "rules": "none"})).parse_string(ddl)
+    assert parsed.tree is not None and not list(parsed.tree.recursive_crawl("unparsable"))
+
+
+def test_labelled_ddl_executes_on_duckdb() -> None:
+    """The question's ``CREATE TABLE evil`` stays a comment: only the model's tables exist."""
+    _need(HAVE_DUCKDB, "duckdb")
+    import duckdb
+
+    ddl = _labelled({"m.sql": exporter().generate_ddl(GOLD[_LABEL_GID].model, "duckdb")}, "ddl")["m.sql"]
+    con = duckdb.connect(":memory:")
+    try:
+        con.execute(ddl)
+        created = {r[0] for r in con.execute("select table_name from information_schema.tables").fetchall()}
+    finally:
+        con.close()
+    assert created == {e.entity_name for e in GOLD[_LABEL_GID].model.entities}
+
+
+def test_labelled_dbt_project_with_metricflow_parses(tmp_path: Path) -> None:
+    """dbt parses the labelled YAML; the staging ``.sql`` files carry no label for Jinja to render."""
+    fixture = GOLD[_LABEL_GID]
+    _need_dbt(fixture)
+    root = _write_dbt_project(tmp_path, fixture, with_semantic=True)
+    dbt_files = _labelled(exporter().generate_dbt_project(fixture.model), "dbt")
+    for path, content in dbt_files.items():
+        (root / path).write_text(content, encoding="utf-8")
+    for path, content in _labelled(exporter().export_semantic_layer(fixture.model, "metricflow"),
+                                   "metricflow").items():
+        (root / "models" / path).write_text(content, encoding="utf-8")
+    assert not [p for p, c in dbt_files.items() if p.endswith(".sql") and "Approval:" in c]
+    result = _run_dbt_parse(root)
+    assert result.success, result.error
+
+
+def test_labelled_cube_executes(tmp_path: Path) -> None:
+    _need(NODE, "node")
+    written = []
+    for path, content in _labelled(exporter().generate_cube_schema(GOLD[_LABEL_GID].model), "cube").items():
+        target = tmp_path / Path(path).name
+        target.write_text(content, encoding="utf-8")
+        written.append(str(target))
+    proc = subprocess.run([str(NODE), str(_CUBE_INSPECT), *sorted(written)], capture_output=True, text=True,
+                          check=False)  # asserted below with the inspector's stderr
+    assert proc.returncode == 0, proc.stderr[-1500:]
+    cubes = json.loads(proc.stdout)
+    assert not [c for c in cubes if "error" in c]
+    assert len(cubes) == len(GOLD[_LABEL_GID].model.entities)
+
+
+def test_labelled_odcs_keeps_its_shape() -> None:
+    fixture = GOLD[_LABEL_GID]
+    files = _labelled(exporter().export_data_contract(fixture.model, "opendatacontract", fixture.dataset_name),
+                      "odcs")
+    contract = yaml.safe_load(files["datacontract.yaml"])
+    assert contract["status"] == "draft", "status stays draft whatever the label"
+    assert [p["property"] for p in contract["customProperties"]] == ["modelboxApproval", "modelboxApprovalLines"]
+    plain = exporter().export_data_contract(fixture.model, "opendatacontract", fixture.dataset_name)
+    assert contract["schema"] == yaml.safe_load(plain["datacontract.yaml"])["schema"]
+
+
+def test_labelled_avro_parses() -> None:
+    _need(HAVE_FASTAVRO, "fastavro")
+    import fastavro
+
+    fixture = GOLD[_LABEL_GID]
+    files = _labelled(exporter().export_data_contract(fixture.model, "avro", fixture.dataset_name), "avro")
+    assert len(files) == len(fixture.model.entities)
+    for content in files.values():
+        schema = json.loads(content)
+        fastavro.parse_schema(schema)
+        assert schema["doc"].startswith("ModelBox approval: draft")
+
+
+def test_labelled_protobuf_compiles_with_the_same_tags(tmp_path: Path) -> None:
+    _need(PROTOC, "protoc")
+    fixture = GOLD[_LABEL_GID]
+    plain = _proto_files(fixture)
+    for name, content in _labelled(plain, "protobuf").items():
+        (tmp_path / name).write_text(content, encoding="utf-8")
+        proc = subprocess.run([str(PROTOC), f"--proto_path={tmp_path}",
+                               f"--descriptor_set_out={tmp_path / 'out.desc'}", name],
+                              capture_output=True, text=True, cwd=tmp_path,
+                              check=False)  # asserted below with protoc's stderr
+        assert proc.returncode == 0, proc.stderr[-1500:]
+        for entity in fixture.model.entities:
+            message = exporter()._to_pascal_case(entity.entity_name)
+            assert _proto_tags(content, message) == _proto_tags(plain[name], message)

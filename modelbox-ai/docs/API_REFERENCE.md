@@ -228,7 +228,51 @@ Update model metadata (title / dialect)
 
 **Request body:** `ModelUpdateRequest`
 
+Changing `target_dialect` to a different value makes a new model version, as a
+graph edit does, so an approval of the previous version no longer covers the
+model. Changing only the title does not.
+
 **Responses:** `200` Successful Response, `422` Validation Error
+
+### The approval label on every export
+
+Every export states its standing, as a label and as a response field,
+`approval`. It is produced in every state; the label never withholds it.
+
+- `final` when the model is approved at its current version
+  (`POST /model/{id}/approve`) and no blocking decision governing it is open,
+  or `final (single-operator exceptions: K)` when K decisions governing it
+  were settled by a single-operator exception.
+- Otherwise `draft: open decisions N`, followed by
+  `; not approved at version V` if the model is also unapproved, or
+  `draft: not approved at version V`.
+
+A blocking decision is open until it is settled (`settled_by` on the
+decision): one decided but not yet signed off is open. The label names each
+open blocking decision by its question and state, and each decision settled by
+a single-operator exception, as "not an independent sign-off". A final label
+adds "Model sign-off is not subject to separation of duties."
+
+`approval` has `label`, `final`, `approved`, `version`,
+`open_blocking_decisions` and `single_operator_decisions` (each with
+`decision_id`, `title`, `state` and `settled_by`), `note`, and `lines` (the
+label as the files carry it). Questions are flattened to one line; in comments,
+Jinja delimiters are broken apart (`{{` as `{ {`).
+
+Where the files carry it:
+- SQL DDL and SQL INSERT seeds: `--` comments after the export gaps.
+- dbt: `#` comments at the top of `schema.yml` and `_sources.yml`, never in
+  the staging `.sql` models, which dbt renders through Jinja.
+- MetricFlow and LookML: `#` comments. Cube.js and Protobuf: `//` comments.
+- ODCS: a root `customProperties` entry, `modelboxApproval`, with the lines in
+  `modelboxApprovalLines`. `status` stays `draft`.
+- Avro: each record's `doc` carries the label, but not the decisions'
+  questions.
+- Data dictionary: Markdown and HTML state it after the header; JSON has an
+  `approval` key after `source`.
+- **Not in the files:** CSV seeds and the two dictionary CSV files are data,
+  so they carry no label. The response's `approval` field does, and the export
+  panel shows it.
 
 ### `GET /api/v1/model/{model_id}/export`
 
@@ -325,6 +369,9 @@ Download a multi-file artifact bundle as a .zip
 | `model_id` | path | string | yes |
 | `format` | query | ExportFormat | no |
 | `dialect` | query | string | no |
+
+The files inside carry the approval label, and the response header
+`X-ModelBox-Approval` states it.
 
 **Responses:** `200` Successful Response, `422` Validation Error
 
@@ -648,7 +695,12 @@ Remove an entry (MEMBER+, a person). Its target column is reported silent.
 
 The document as `format` = `csv` (default), `markdown`, `html` or `json`
 (VIEWER+). Each has one row per target column, with the completeness line at
-the top. The columns are:
+the top, followed by the approval label (CSV `#` lines, Markdown and HTML
+lines, and an `approval` key in JSON; also the response's `approval` field). A
+mapping export is final only when the document is approved and its target
+model has no open blocking decision. No route approves a mapping document yet,
+so every mapping export reads `draft: … mapping document not approved at
+version V`, naming the target model's open blocking decisions. The columns are:
 
 - the mapping's ID, version, status, approver, approval date and last
   decision;

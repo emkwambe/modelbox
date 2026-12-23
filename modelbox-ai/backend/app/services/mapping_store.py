@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import datetime
 import uuid
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -352,7 +354,8 @@ def info(document: MappingDocument, target: DataModel) -> rules.DocumentInfo:
         approved_at=document.approved_at.isoformat() if document.approved_at else None)
 
 
-async def export(session: AsyncSession, loaded: Loaded, fmt: str) -> str:
+async def export(session: AsyncSession, loaded: Loaded, fmt: str,
+                 approval: Mapping[str, Any] | None = None) -> str:
     if fmt not in rules.EXPORTERS:
         raise rules.MappingError(f"format must be one of {', '.join(rules.EXPORTERS)}")
     rep = loaded.report()
@@ -363,4 +366,4 @@ async def export(session: AsyncSession, loaded: Loaded, fmt: str) -> str:
     levels = {str(r.level_id): r.name for r in (await session.execute(select(ClassificationLevel))).scalars()}
     doc = info(loaded.document, loaded.target_row)
     rows = rules.export_rows(doc, rep, loaded.source, last, levels)
-    return rules.EXPORTERS[fmt](doc, rep, rows)
+    return rules.EXPORTERS[fmt](doc, rep, rows, approval)

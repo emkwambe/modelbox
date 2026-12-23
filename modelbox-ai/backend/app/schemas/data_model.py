@@ -470,6 +470,37 @@ class SyntheticSeedRequest(BaseModel):
     dialect: str = Field(default="postgres", max_length=64)
 
 
+class ExportDecisionView(BaseModel):
+    """A decision as an export names it."""
+
+    decision_id: uuid.UUID
+    title: str
+    #: ``open``, ``proposed``, ``decided, awaiting sign-off``, or ``settled``.
+    state: str
+    #: ``single_operator_exception`` for one settled that way; null while open.
+    settled_by: str | None = None
+
+
+class ExportApprovalView(BaseModel):
+    """An export's standing: final, or draft and why (``app.services.export_label``).
+
+    Every export response carries it, including formats that cannot hold the
+    label in their files (CSV data, an Avro schema's decision questions), so a
+    draft is never delivered as if it were final.
+    """
+
+    label: str
+    final: bool
+    approved: bool
+    version: int
+    open_blocking_decisions: list[ExportDecisionView] = Field(default_factory=list)
+    single_operator_decisions: list[ExportDecisionView] = Field(default_factory=list)
+    #: On a final model label: model sign-off is not subject to separation of duties.
+    note: str | None = None
+    #: The label as the files carry it, one line each.
+    lines: list[str] = Field(default_factory=list)
+
+
 class SyntheticSeedResponse(BaseModel):
     """Generated seed script / CSV bundle (FR-2.4)."""
 
@@ -486,6 +517,8 @@ class SyntheticSeedResponse(BaseModel):
     # Rows left out per entity because no values satisfied every declared
     # constraint; empty when every entity has the rows asked for.
     rows_skipped: dict[str, int] = Field(default_factory=dict)
+    # The model's standing. A CSV bundle cannot carry it in its files.
+    approval: ExportApprovalView | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -515,6 +548,7 @@ class ContractExportResponse(BaseModel):
     model_id: uuid.UUID
     format: ContractFormat
     files: dict[str, str] = Field(default_factory=dict)
+    approval: ExportApprovalView | None = None
 
 
 class SemanticExportResponse(BaseModel):
@@ -525,6 +559,7 @@ class SemanticExportResponse(BaseModel):
     model_id: uuid.UUID
     engine: SemanticEngine
     files: dict[str, str] = Field(default_factory=dict)
+    approval: ExportApprovalView | None = None
 
 
 class DictionaryFormat(str, enum.Enum):
@@ -544,6 +579,8 @@ class DictionaryExportResponse(BaseModel):
     model_id: uuid.UUID
     format: DictionaryFormat
     files: dict[str, str] = Field(default_factory=dict)
+    # The model's standing. The CSV files cannot carry it.
+    approval: ExportApprovalView | None = None
 
 
 class PIIType(str, enum.Enum):
@@ -1443,6 +1480,8 @@ class ExportResponse(BaseModel):
     # What the model holds that the DDL does not state, and why (Sprint 8
     # Step 3). The same list heads the SQL file as comments.
     gaps: list[ExportGapSchema] = Field(default_factory=list)
+    # The model's standing, also written into the files after the gaps.
+    approval: ExportApprovalView | None = None
 
 
 __all__ = [

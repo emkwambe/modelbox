@@ -1255,6 +1255,8 @@ class ExporterService:
         reconciliation: str | None = None,
         statuses: Mapping[tuple[str, str | None, str], str] | None = None,
         levels: Mapping[uuid.UUID, str] | None = None,
+        *,
+        approval: Mapping[str, Any] | None = None,
     ) -> dict[str, str]:
         """The data dictionary (``app.services.data_dictionary``).
 
@@ -1262,12 +1264,13 @@ class ExporterService:
         (``reconciled``, ``unreconciled``, or None when it was not imported);
         every format states it, and an unreconciled source says so first.
         ``statuses`` are the fields' attested statuses and ``levels`` the
-        workspace's classification level names, by id.
+        workspace's classification level names, by id. ``approval`` is the
+        model's export label; omitted, the dictionary is as it always was.
         """
         from app.services import data_dictionary
 
         fmt = dictionary_format.lower()
-        doc = data_dictionary.build(model, dataset_name, reconciliation, statuses, levels)
+        doc = data_dictionary.build(model, dataset_name, reconciliation, statuses, levels, approval=approval)
         if fmt in ("markdown", "md"):
             return {"data_dictionary.md": data_dictionary.to_markdown(doc)}
         if fmt == "html":

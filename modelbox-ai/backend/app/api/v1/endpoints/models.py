@@ -36,6 +36,7 @@ from app.schemas.data_model import (
     DictionaryFormat,
     DiffRequest,
     DiffResponse,
+    ExportApprovalView,
     ExportFormat,
     ExportGapSchema,
     ExportResponse,
@@ -60,7 +61,7 @@ from app.schemas.dictionary import (
     VerifyResponse,
     VerifyResultSchema,
 )
-from app.services import attestation, audit_log
+from app.services import approval, attestation, audit_log, export_label
 from app.services.diff_engine import DiffEngine
 from app.services.exporter_service import ExporterError, ExporterService
 from app.services.graph_engine import GraphEngine
@@ -220,15 +221,26 @@ async def update_model(
     model: ModelMemberDep,
     user: CurrentUserDep,
 ) -> ModelInfo:
-    """Patch model metadata. Requires MEMBER or higher (FR-6, Slice B2)."""
+    """Patch model metadata. Requires MEMBER or higher (FR-6, Slice B2).
+
+    A change of target dialect changes what the model states, so it makes a
+    new version, as a graph edit does, and an approval of the old version no
+    longer covers it.
+    """
     changed = [f for f in ("title", "target_dialect") if getattr(payload, f) is not None]
     if payload.title is not None:
         model.title = payload.title
-    if payload.target_dialect is not None:
+    if payload.target_dialect is not None and payload.target_dialect != model.target_dialect:
         model.target_dialect = payload.target_dialect
+        _new_version(model)
     await session.flush()
-    await _audit("MODEL_UPDATED", user, model, fields=changed)
+    await _audit("MODEL_UPDATED", user, model, fields=changed, version=model.version_number)
     return ModelInfo.model_validate(model)
+
+
+def _new_version(model: DataModel) -> None:
+    """The model now states something its approved version did not."""
+    model.version_number += 1
 
 
 @router.delete(
@@ -415,6 +427,7 @@ async def validate_model(
 async def export_model(
     engine: SynthesisEngineDep,
     exporter: ExporterServiceDep,
+    session: SessionDep,
     model: ModelViewerDep,
     user: CurrentUserDep,
     export_format: ExportFormat = Query(ExportFormat.DDL, alias="format"),
@@ -447,6 +460,8 @@ async def export_model(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         ) from exc
+    state = await approval.export_state(session, model)
+    files = export_label.apply(files, export_format.value, state)
     await _audit("ARTIFACT_GENERATED", user, model, artifact=export_format.value, dialect=dialect)
 
     return ExportResponse(
@@ -456,7 +471,12 @@ async def export_model(
         dialect=dialect if export_format in (ExportFormat.DDL, ExportFormat.DBT) else None,
         files=files,
         gaps=gaps,
+        approval=_approval_view(state),
     )
+
+
+def _approval_view(state: export_label.ExportApproval) -> ExportApprovalView:
+    return ExportApprovalView.model_validate(state.as_dict())
 
 
 def _exporter_for(model: DataModel, exporter: ExporterService) -> ExporterService:
@@ -475,6 +495,7 @@ async def export_synthetic_data(
     payload: SyntheticSeedRequest,
     engine: SynthesisEngineDep,
     exporter: ExporterServiceDep,
+    session: SessionDep,
     model: ModelViewerDep,
     user: CurrentUserDep,
 ) -> SyntheticSeedResponse:
@@ -489,6 +510,7 @@ async def export_synthetic_data(
         seed_format=payload.format,
         dialect=payload.dialect,
     )
+    state = await approval.export_state(session, model)
     await _audit("ARTIFACT_GENERATED", user, model, artifact="synthetic-data", format=payload.format)
     return SyntheticSeedResponse(
         model_id=model.model_id,
@@ -496,8 +518,10 @@ async def export_synthetic_data(
         dialect=payload.dialect,
         row_count_per_entity=payload.row_count_per_entity,
         generation_order=seed.generation_order,
-        files=seed.files,
+        # SQL takes the label as comments; CSV seeds are data and carry nothing.
+        files=export_label.apply(seed.files, "seed", state),
         rows_skipped=seed.rows_skipped,
+        approval=_approval_view(state),
     )
 
 
@@ -509,6 +533,7 @@ async def export_synthetic_data(
 async def export_contract(
     engine: SynthesisEngineDep,
     exporter: ExporterServiceDep,
+    session: SessionDep,
     model: ModelViewerDep,
     user: CurrentUserDep,
     contract_format: ContractFormat = Query(ContractFormat.OPENDATACONTRACT, alias="format"),
@@ -524,9 +549,12 @@ async def export_contract(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         ) from exc
+    state = await approval.export_state(session, model)
+    kind = "odcs" if contract_format == ContractFormat.OPENDATACONTRACT else contract_format.value
     await _audit("ARTIFACT_GENERATED", user, model, artifact="contract", format=contract_format.value)
     return ContractExportResponse(
-        model_id=model.model_id, format=contract_format, files=files
+        model_id=model.model_id, format=contract_format, files=export_label.apply(files, kind, state),
+        approval=_approval_view(state),
     )
 
 
@@ -538,6 +566,7 @@ async def export_contract(
 async def export_semantic(
     engine: SynthesisEngineDep,
     exporter: ExporterServiceDep,
+    session: SessionDep,
     model: ModelViewerDep,
     user: CurrentUserDep,
     semantic_engine: SemanticEngine = Query(SemanticEngine.CUBE, alias="engine"),
@@ -553,9 +582,11 @@ async def export_semantic(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         ) from exc
+    state = await approval.export_state(session, model)
     await _audit("ARTIFACT_GENERATED", user, model, artifact="semantic", engine=semantic_engine.value)
     return SemanticExportResponse(
-        model_id=model.model_id, engine=semantic_engine, files=files
+        model_id=model.model_id, engine=semantic_engine,
+        files=export_label.apply(files, semantic_engine.value, state), approval=_approval_view(state),
     )
 
 
@@ -578,12 +609,14 @@ async def export_dictionary(
     result = await engine.get_model(model.model_id)
     assert result is not None  # guaranteed by AuthorizedModelDep
     rows = await attestation.statuses(session, model.model_id)
+    state = await approval.export_state(session, model)
     try:
         files = exporter.export_data_dictionary(
             _to_synthesized(result), dictionary_format.value, dataset_name=model.title,
             reconciliation=model.reconciliation_status,
             statuses=attestation.status_map(rows),
             levels=await attestation.levels(session, model.workspace_id),
+            approval=state.as_dict(),
         )
     except ExporterError as exc:
         raise HTTPException(
@@ -593,7 +626,7 @@ async def export_dictionary(
         "ARTIFACT_GENERATED", user, model, artifact="dictionary", format=dictionary_format.value
     )
     return DictionaryExportResponse(
-        model_id=model.model_id, format=dictionary_format, files=files
+        model_id=model.model_id, format=dictionary_format, files=files, approval=_approval_view(state)
     )
 
 
@@ -605,6 +638,7 @@ async def export_dictionary(
 async def export_model_zip(
     engine: SynthesisEngineDep,
     exporter: ExporterServiceDep,
+    session: SessionDep,
     model: ModelViewerDep,
     user: CurrentUserDep,
     export_format: ExportFormat = Query(ExportFormat.DBT, alias="format"),
@@ -620,6 +654,8 @@ async def export_model_zip(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         ) from exc
+    state = await approval.export_state(session, model)
+    files = export_label.apply(files, export_format.value, state)
     await _audit(
         "ARTIFACT_GENERATED", user, model, artifact=f"{export_format.value}.zip", dialect=dialect
     )
@@ -633,5 +669,7 @@ async def export_model_zip(
     return Response(
         content=buffer.getvalue(),
         media_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        # The label is ASCII by construction (questions are in the files, not here).
+        headers={"Content-Disposition": f'attachment; filename="{filename}"',
+                 "X-ModelBox-Approval": state.label},
     )

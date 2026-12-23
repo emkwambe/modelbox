@@ -537,12 +537,15 @@ export async function exportDictionary(
   return data;
 }
 
-/** Fetch a zipped artifact bundle and trigger a browser download. */
+/**
+ * Fetch a zipped artifact bundle and trigger a browser download. Returns the
+ * bundle's approval label (`X-ModelBox-Approval`), or null if none was sent.
+ */
 export async function downloadExportZip(
   modelId: string,
   format: ExportFormat,
   dialect = 'snowflake',
-): Promise<void> {
+): Promise<string | null> {
   const response = await apiClient.get(`/model/${modelId}/export/zip`, {
     params: { format, dialect },
     responseType: 'blob',
@@ -558,6 +561,8 @@ export async function downloadExportZip(
   anchor.click();
   anchor.remove();
   URL.revokeObjectURL(url);
+  const label: unknown = response.headers?.['x-modelbox-approval'];
+  return typeof label === 'string' ? label : null;
 }
 
 // --- Source-to-target mapping (Sprint 9 Step 3) ---

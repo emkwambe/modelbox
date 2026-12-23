@@ -4,6 +4,8 @@
  * person's decision.
  */
 
+import type { ExportApproval } from './schema';
+
 export type EntryKind = 'mapped' | 'constant' | 'derived' | 'not_yet_mapped';
 export type RowStatus = EntryKind | 'drift' | 'pending' | 'silent';
 export type MappingExportFormat = 'csv' | 'markdown' | 'html' | 'json';
@@ -106,6 +108,8 @@ export interface MappingExport {
   format: MappingExportFormat;
   filename: string;
   content: string;
+  /** The mapping's standing, also written into `content`. */
+  approval?: ExportApproval | null;
 }
 
 export interface AuthorEntryBody {

@@ -27,6 +27,7 @@ import type {
   ArtifactStatusInfo,
   ContractFormat,
   DictionaryFormat,
+  ExportApproval,
   ExportFormat,
   SeedFormat,
   SemanticEngine,
@@ -123,6 +124,10 @@ export default function ExportPanel({ onClose }: { onClose: () => void }) {
   const [targetHasPostgis, setTargetHasPostgis] = useState(false);
 
   const [files, setFiles] = useState<Record<string, string>>({});
+  // The export's standing, from the response rather than the files: a CSV or
+  // an Avro schema cannot carry it, and a draft must never look final here.
+  const [approval, setApproval] = useState<ExportApproval | null>(null);
+  const [zipLabel, setZipLabel] = useState<string | null>(null);
   const [activeFile, setActiveFile] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -165,8 +170,9 @@ export default function ExportPanel({ onClose }: { onClose: () => void }) {
     if (!modelId) return;
     setLoading(true);
     setError(null);
+    setZipLabel(null);
     try {
-      let result: { files: Record<string, string> };
+      let result: { files: Record<string, string>; approval?: ExportApproval | null };
       if (kind === 'seed') {
         result = await exportSyntheticData(modelId, {
           row_count_per_entity: rowCount,
@@ -193,10 +199,12 @@ export default function ExportPanel({ onClose }: { onClose: () => void }) {
         );
       }
       setFiles(result.files);
+      setApproval(result.approval ?? null);
       setActiveFile(Object.keys(result.files)[0] ?? null);
     } catch (err) {
       setError(errMessage(err, 'Export failed.'));
       setFiles({});
+      setApproval(null);
       setActiveFile(null);
     } finally {
       setLoading(false);
@@ -208,7 +216,7 @@ export default function ExportPanel({ onClose }: { onClose: () => void }) {
     setDownloading(true);
     setError(null);
     try {
-      await downloadExportZip(modelId, format, dialect);
+      setZipLabel(await downloadExportZip(modelId, format, dialect));
     } catch (err) {
       setError(errMessage(err, 'Export failed.'));
     } finally {
@@ -271,6 +279,8 @@ export default function ExportPanel({ onClose }: { onClose: () => void }) {
             onClick={() => {
               setKind(k.value);
               setFiles({});
+              setApproval(null);
+              setZipLabel(null);
               setActiveFile(null);
               setError(null);
             }}
@@ -461,6 +471,27 @@ export default function ExportPanel({ onClose }: { onClose: () => void }) {
         </div>
       )}
 
+      {/* Draft or final, from the response. Every line the files carry is
+          shown, so a single-operator settlement is never read as an
+          independent sign-off, and formats that cannot hold the label (CSV,
+          Avro's decision titles) still say what they are. */}
+      {approval && (
+        <div
+          style={approvalBanner(approval.final)}
+          role="status"
+          aria-label="Export approval"
+        >
+          {approval.lines.map((line, index) => (
+            <div key={`${index}:${line}`}>{line}</div>
+          ))}
+        </div>
+      )}
+      {zipLabel && (
+        <div style={approvalBanner(zipLabel.startsWith('final'))} role="status" aria-label="Download approval">
+          Downloaded bundle — Approval: {zipLabel}
+        </div>
+      )}
+
       {fileNames.length > 1 && (
         <select
           value={activeFile ?? ''}
@@ -576,6 +607,18 @@ const statusBanner = (status: string): React.CSSProperties => {
     lineHeight: 1.45,
   };
 };
+
+/** Draft takes the preview accent; final is plain text on the panel. */
+const approvalBanner = (final: boolean): React.CSSProperties => ({
+  margin: '0 8px 8px',
+  padding: '8px 10px',
+  borderRadius: 6,
+  background: surface.panel,
+  border: `1px solid ${final ? color.neutral[700] : semantic.preview.onDark}`,
+  color: final ? color.neutral[200] : semantic.preview.onDark,
+  fontSize: 12,
+  lineHeight: 1.45,
+});
 
 const selectStyle: React.CSSProperties = {
   padding: '4px 8px',
