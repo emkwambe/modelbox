@@ -58,6 +58,7 @@ PERSON_ONLY = {
     ("POST", f"{_V1}/decisions/{{decision_id}}/supersede"),
     ("POST", f"{_V1}/decisions/{{decision_id}}/evidence/{{evidence_id}}/withdraw"),
     ("PUT", f"{_V1}/decisions/{{decision_id}}/assignee"),
+    ("PUT", f"{_V1}/decisions/{{decision_id}}/domain-owner"),
     ("POST", f"{_V1}/decisions/{{decision_id}}/changes"),
 }
 
@@ -339,3 +340,56 @@ async def test_a_key_for_another_workspace_reaches_nothing_here(session, world) 
         key = {"X-API-Key": minted["api_key"]}
         assert (await c.get(f"{_V1}/decisions/{did}", headers=key)).status_code == 403
         assert (await c.post(f"{_V1}/decisions/{did}/comments", headers=key, json={"text": "t"})).status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# The domain owner (migration 0033)
+# ---------------------------------------------------------------------------
+async def test_the_domain_owner_changes_by_an_event_and_the_row_follows(session, world) -> None:
+    m = bearer(world["member"])
+    async with real_client(session) as c:
+        did = (await _open(c, world, m))["decision_id"]
+        url = f"{_V1}/decisions/{did}/domain-owner"
+        named = await _ok(await c.put(url, headers=m, json={"domain_owner": "Finance"}), 200)
+        assert named["domain_owner"] == "Finance" and named["events"][-1]["kind"] == "domain_owner_changed"
+        again = await c.put(url, headers=m, json={"domain_owner": "Finance"})
+        assert again.status_code == 409, "an unchanged owner records nothing"
+        assert (await c.put(url, headers=m, json={"domain_owner": "  "})).status_code == 409
+        cleared = await _ok(await c.put(url, headers=m, json={"domain_owner": None}), 200)
+        assert cleared["domain_owner"] is None
+        viewer = await c.put(url, headers=bearer(world["stakeholder"]), json={"domain_owner": "Sales"})
+        assert viewer.status_code == 403
+    assert await _count(session, "SELECT count(*) FROM decision_events WHERE kind = 'domain_owner_changed'") == 2
+    assert await _check_rows_rederive(session) == 1
+
+
+async def _domain_owner_by_key(session: AsyncSession, world: dict[str, Any],
+                               overrides: dict[object, object] | None = None) -> tuple[int, str]:
+    """A MEMBER-capped key names a domain owner; returns its status and the
+    decision's id. The key's creator (the ADMIN) is the control's caller."""
+    async with real_client(session, overrides) as c:
+        key = await _key(c, world)
+        did = (await _open(c, world, bearer(world["admin"])))["decision_id"]
+        response = await c.put(f"{_V1}/decisions/{did}/domain-owner", headers=key, json={"domain_owner": "Finance"})
+    return response.status_code, did
+
+
+async def test_a_key_cannot_name_the_domain_owner_and_the_same_person_signed_in_can(session, world) -> None:
+    status, did = await _domain_owner_by_key(session, world)
+    assert status == 403
+    assert await _count(session, "SELECT count(*) FROM decision_events WHERE kind = 'domain_owner_changed'") == 0
+    # Control: the key's creator, signed in, names it through the same route.
+    async with real_client(session) as c:
+        await _ok(await c.put(f"{_V1}/decisions/{did}/domain-owner", headers=bearer(world["admin"]),
+                              json={"domain_owner": "Finance"}), 200)
+
+
+async def test_negative_control_without_the_guard_a_key_names_the_domain_owner(session, world) -> None:
+    """The guard replaced by a no-op; who the caller is is still resolved for
+    real. The same key request now gets in, and the record shows it came
+    through a key, so the test above fails for the guard's absence alone."""
+    status, _ = await _domain_owner_by_key(session, world, {require_person_signed_in: lambda: None})
+    assert status == 200
+    rows = (await session.execute(text(
+        "SELECT credential FROM decision_events WHERE kind = 'domain_owner_changed'"))).all()
+    assert [r.credential for r in rows] == ["api_key"]

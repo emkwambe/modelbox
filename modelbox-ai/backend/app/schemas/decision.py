@@ -108,6 +108,11 @@ class AssigneeRequest(_Body):
     assignee_user_id: uuid.UUID | None
 
 
+class DomainOwnerRequest(_Body):
+    #: The domain that owns the question, or null for none.
+    domain_owner: str | None = Field(max_length=255)
+
+
 class ChangeLinkRequest(_Body):
     model_id: uuid.UUID
     version: int = Field(ge=1)

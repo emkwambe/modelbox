@@ -5,8 +5,8 @@ the event and its audit event in the request's session; the session commits
 both or neither.
 
 **Roles** (``route_policy.py``): reading is VIEWER. Opening, proposing,
-commenting, deciding, citing evidence, reassigning, linking a change and
-superseding a non-blocking decision are MEMBER. Attesting and rejecting are
+commenting, deciding, citing evidence, reassigning, naming the domain owner,
+linking a change and superseding a non-blocking decision are MEMBER. Attesting and rejecting are
 VIEWER, because only the person recorded as deciding may do either, and that
 person may hold no more than VIEWER; the store refuses anyone else.
 
@@ -52,6 +52,7 @@ from app.schemas.decision import (
     DecisionDetail,
     DecisionsResponse,
     DecisionView,
+    DomainOwnerRequest,
     ElementSpec,
     ElementView,
     EventView,
@@ -285,6 +286,17 @@ async def change_assignee(body: AssigneeRequest, session: SessionDep, decision: 
                           recorder: RecorderDep) -> DecisionDetail:
     try:
         await store.change_assignee(session, decision, recorder, body.assignee_user_id)
+    except (store.NotFound, store.Refused) as exc:
+        raise _refused(exc) from exc
+    return await _detail(session, decision)
+
+
+@router.put("/decisions/{decision_id}/domain-owner", response_model=DecisionDetail, dependencies=Person,
+            summary="Name the domain that owns the question, or nobody")
+async def change_domain_owner(body: DomainOwnerRequest, session: SessionDep, decision: DecisionMember,
+                              recorder: RecorderDep) -> DecisionDetail:
+    try:
+        await store.change_domain_owner(session, decision, recorder, body.domain_owner)
     except (store.NotFound, store.Refused) as exc:
         raise _refused(exc) from exc
     return await _detail(session, decision)

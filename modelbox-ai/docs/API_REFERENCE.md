@@ -745,18 +745,19 @@ for someone else has `attestation_status` `recorded` until that person attests
 it, and `attested` at once when it is your own.
 
 **Roles.** Reading is VIEWER. Opening, proposing, commenting, deciding, citing
-evidence, reassigning, linking a change and superseding are MEMBER. Attesting
+evidence, reassigning, naming the domain owner, linking a change and
+superseding are MEMBER. Attesting
 and rejecting are VIEWER, and only the person recorded as deciding may do
 either (`409` for anyone else).
 
 **API keys** may open, propose, comment and cite evidence; each event records
 that a key was used, and which. Deciding, attesting, rejecting, superseding,
-withdrawing evidence, reassigning and linking a change need a person signed in
-(`403` with a key).
+withdrawing evidence, reassigning, naming the domain owner and linking a change
+need a person signed in (`403` with a key).
 
 **Not yet available:** signing a decision off, turning `blocking` off,
-superseding a blocking decision, and changing a decision's elements or domain
-owner after it is opened. Superseding a blocking decision is refused (`409`).
+superseding a blocking decision, and changing a decision's elements after it is
+opened. Superseding a blocking decision is refused (`409`).
 
 ### `GET /api/v1/workspaces/{workspace_id}/decisions`
 
@@ -829,6 +830,13 @@ Mark cited evidence withdrawn (MEMBER+, a person). It stays in the record.
 
 Assign the decision to a member, or to nobody with `null` (MEMBER+, a person).
 **Responses:** `200`, `403`, `409`.
+
+### `PUT /api/v1/decisions/{decision_id}/domain-owner`
+
+Name the domain that owns the question, in `domain_owner`, or clear it with
+`null` (MEMBER+, a person). It is recorded as an event, and changes which group
+the decision falls in; it settles nothing. **Responses:** `200`, `403` (an API
+key, or below MEMBER), `409` (unchanged, blank, or superseded).
 
 ### `POST /api/v1/decisions/{decision_id}/changes`
 

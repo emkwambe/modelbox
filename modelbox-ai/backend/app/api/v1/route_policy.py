@@ -150,5 +150,6 @@ ROUTE_POLICY: dict[tuple[str, str], str] = {
     ("POST", f"{_V1}/decisions/{{decision_id}}/supersede"): "MEMBER",
     ("POST", f"{_V1}/decisions/{{decision_id}}/evidence/{{evidence_id}}/withdraw"): "MEMBER",
     ("PUT", f"{_V1}/decisions/{{decision_id}}/assignee"): "MEMBER",
+    ("PUT", f"{_V1}/decisions/{{decision_id}}/domain-owner"): "MEMBER",
     ("POST", f"{_V1}/decisions/{{decision_id}}/changes"): "MEMBER",
 }

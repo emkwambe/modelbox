@@ -25,6 +25,11 @@ re-upgrade adopts them, rows unchanged; a table of another shape is refused
 before anything is created; and every CHECK refuses its case and admits it
 once dropped (each one's negative control).
 
+0033 (the domain_owner_changed event): the kind is refused at 0032 and
+accepted after the upgrade; a downgrade with a row of the new kind keeps it and
+the wider CHECK, which still refuses an unknown kind; a re-upgrade leaves every
+row as it was.
+
 After it: every model and ledger row is still there, ``scope`` was backfilled
 from ``workspace_id``, the key was backfilled to ``VIEWER``, no existing user
 became the appliance owner, and both ledgers refuse rewrites.
@@ -372,7 +377,7 @@ async def test_0025_converts_the_seeded_gold_models_with_nothing_to_list(upgrade
 
 async def test_the_database_reached_head(upgraded) -> None:
     rows = await _fetch(upgraded["dsn"], "SELECT version_num FROM alembic_version")
-    assert rows == [{"version_num": "0032_decision_ledger"}]
+    assert rows == [{"version_num": "0033_domain_owner_event"}]
 
 
 async def test_0032_records_no_decision_by_itself(upgraded) -> None:
@@ -499,6 +504,54 @@ async def _check_0032_refuses(dsn: str) -> None:
     assert await _fetch(dsn, "SELECT version_num FROM alembic_version") == [{"version_num": "0031_suggestions"}]
     assert not {"decisions", "decision_elements", "decision_evidence", "separation_exceptions"} & await _tables(dsn), \
         "a table was created before the mismatch was found"
+
+
+# --- 0033: the domain_owner_changed event ---------------------------------------
+_EVENT_OF_KIND = (
+    "INSERT INTO decision_events (event_id, workspace_id, decision_id, kind, actor_kind, actor_user_id, actor_email, "
+    "recorder_user_id, recorder_email, credential, channel, payload) VALUES (:e, :w, :d, :k, 'person', :u, "
+    "'m@example.com', :u, 'm@example.com', 'bearer', 'portal', CAST(:p AS JSON))")
+
+
+def test_0033_widens_the_kind_check_and_a_downgrade_keeps_it(server: str) -> None:
+    """0033 is what admits ``domain_owner_changed``: refused at 0032, accepted
+    after the upgrade. A downgrade to 0032 with such a row present keeps the
+    row and the wider CHECK, which still refuses an unknown kind; upgrading
+    again leaves every decision row as it was."""
+    asyncio.run(_check_0033(_database(server, "round_0033")))
+
+
+async def _check_0033(dsn: str) -> None:
+    _upgrade_to(BACKEND, dsn, "0032_decision_ledger")
+    ids = await _seed_decisions(dsn)
+
+    async def insert(kind: str) -> None:
+        await _execute(dsn, _EVENT_OF_KIND, e=uuid.uuid4(), w=ids["ws"], d=ids["decision"], k=kind, u=ids["user"],
+                       p='{"domain_owner": "Finance", "seq": 9}')
+
+    # Control: before 0033 the kind is refused, so the upgrade is what admits it.
+    with pytest.raises(sa.exc.IntegrityError, match="ck_decision_events_kind"):
+        await insert("domain_owner_changed")
+    _upgrade_to(BACKEND, dsn, "head")
+    await insert("domain_owner_changed")
+    with pytest.raises(sa.exc.IntegrityError, match="ck_decision_events_kind"):
+        await insert("voted")
+    before = await _decision_rows(dsn)
+
+    result = _alembic(BACKEND, dsn, "downgrade", "0032_decision_ledger")
+    assert result.returncode == 0, result.stderr[-3000:]
+    assert await _fetch(dsn, "SELECT version_num FROM alembic_version") == [{"version_num": "0032_decision_ledger"}]
+    assert await _decision_rows(dsn) == before, "a downgrade lost or changed a decision row"
+    # The wider CHECK is kept: the new kind is still admitted, an unknown one is not.
+    await insert("domain_owner_changed")
+    with pytest.raises(sa.exc.IntegrityError, match="ck_decision_events_kind"):
+        await insert("voted")
+    kept = await _decision_rows(dsn)
+
+    _upgrade_to(BACKEND, dsn, "head")
+    assert await _decision_rows(dsn) == kept, "a re-upgrade lost or changed a decision row"
+    with pytest.raises(sa.exc.IntegrityError, match="ck_decision_events_kind"):
+        await insert("voted")
 
 
 # Each CHECK: (table, constraint, a valid row's columns, the change that breaks

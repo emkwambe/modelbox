@@ -120,6 +120,7 @@ _AUDIT_ACTION = {
     "evidence_withdrawn": "DECISION_CHANGED",
     "change_linked": "DECISION_CHANGED",
     "superseded": "DECISION_SUPERSEDED",
+    "domain_owner_changed": "DECISION_CHANGED",
 }
 
 
@@ -383,6 +384,22 @@ async def change_assignee(session: AsyncSession, decision: Decision, recorder: R
     return event
 
 
+async def change_domain_owner(session: AsyncSession, decision: Decision, recorder: Recorder,
+                              domain_owner: str | None) -> DecisionEvent:
+    """Name the domain that owns the question, or nobody. It settles nothing:
+    it moves the decision between groups on the workshop agenda."""
+    _live(decision)
+    if domain_owner is not None and not domain_owner.strip():
+        raise Refused("name the domain owner, or clear it with null")
+    if decision.domain_owner == domain_owner:
+        raise Refused(f"the domain owner is already {domain_owner!r}")
+    event = await _append(session, decision, "domain_owner_changed", recorder, Actor.of(recorder),
+                          payload={"domain_owner": domain_owner})
+    decision.domain_owner = domain_owner
+    await session.flush()
+    return event
+
+
 async def change_elements(session: AsyncSession, decision: Decision, recorder: Recorder,
                           elements: Sequence[ElementRef]) -> DecisionEvent:
     """Replace the governed elements; the event carries the whole new list."""
@@ -555,6 +572,8 @@ def project(events: Sequence[DecisionEvent]) -> Projection:
             state.blocking = bool(p["blocking"])
         elif event.kind == "assignee_changed":
             state.assignee_user_id = _uuid(p.get("assignee_user_id"))
+        elif event.kind == "domain_owner_changed":
+            state.domain_owner = p.get("domain_owner")
         elif event.kind == "elements_changed":
             state.elements = list(p.get("elements", []))
         elif event.kind == "superseded":
