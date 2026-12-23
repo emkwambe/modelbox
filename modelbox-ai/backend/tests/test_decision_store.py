@@ -116,6 +116,7 @@ async def _every_kind(session: AsyncSession, w: dict[str, Any]) -> list[Decision
                                          origin="ai", elements=[store.ElementRef(model, "dim_customer")])
     await store.propose(session, customer, modeller, "a person", actor=store.Actor.ai())
     await store.change_assignee(session, customer, modeller, w["stakeholder"].user_id)
+    await store.change_domain_owner(session, customer, modeller, "Sales")
     await store.change_blocking(session, customer, modeller, True)
     replacement = await store.supersede(session, customer, modeller, "What is a customer, per Finance?")
 

@@ -1406,14 +1406,14 @@ class ModelSuggestion(Base):
 
 
 # ---------------------------------------------------------------------------
-# The decision ledger (Sprint 10a Step 2, migration 0032; owner, H3, 2026-12-16)
+# The decision ledger (tables from migration 0032; domain_owner_changed, 0033)
 # ---------------------------------------------------------------------------
 DECISION_STATUSES = ("open", "proposed", "decided", "superseded")
 DECISION_ORIGINS = ("person", "ai")
 DECISION_EVENT_KINDS = (
     "opened", "proposed", "commented", "decided", "attested", "attestation_rejected", "signed_off",
     "blocking_changed", "assignee_changed", "elements_changed", "evidence_added", "evidence_withdrawn",
-    "change_linked", "superseded",
+    "change_linked", "superseded", "domain_owner_changed",
 )
 #: What an ``ai`` actor may do: open, propose and comment, nothing else.
 AI_EVENT_KINDS = ("opened", "proposed", "commented")
