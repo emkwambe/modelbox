@@ -1,8 +1,6 @@
 """The decision ledger in the store: every change an event, in the caller's transaction.
 
-Sprint 10a Step 2 (migration 0032; owner decisions, H3, 2026-12-16).
-
-A decision's history is ``decision_events`` and nothing else. Every function
+The tables are migration 0032's. A decision's history is ``decision_events`` and nothing else. Every function
 here that changes a decision appends the event that justifies the change and
 its audit event, in the caller's session, and only then updates the
 ``decisions`` row, which is a projection of those events: :func:`project`
@@ -40,6 +38,7 @@ from app.models.metadata_store import (
     MappingDecision,
     ModelSuggestion,
     SeparationException,
+    User,
     WorkspaceMember,
 )
 
@@ -184,6 +183,20 @@ async def _require_member(session: AsyncSession, workspace_id: uuid.UUID, user_i
         WorkspaceMember.workspace_id == workspace_id, WorkspaceMember.user_id == user_id))).first()
     if found is None:
         raise Refused("the assignee must be a member of this workspace")
+
+
+async def member_actor(session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID) -> Actor:
+    """A member of this workspace as the actor of something recorded for them.
+
+    The email is read from their account, never taken from a request, so it is
+    a snapshot of who they are rather than a claim about it.
+    """
+    row = (await session.execute(select(User.email).join(
+        WorkspaceMember, WorkspaceMember.user_id == User.user_id).where(
+        WorkspaceMember.workspace_id == workspace_id, User.user_id == user_id))).first()
+    if row is None:
+        raise Refused("the person named must be a member of this workspace")
+    return Actor.person(user_id, row.email)
 
 
 async def _check_elements(session: AsyncSession, workspace_id: uuid.UUID, elements: Sequence[ElementRef]) -> None:

@@ -1,7 +1,5 @@
 """Every declared audit action is emitted, with its scope, and appliance events have one reader.
 
-Sprint 7 Step 3.1.
-
 * **Every action in `AUDIT_ACTIONS` is emitted by a code path.** Each has a
   trigger below that exercises the real path, over HTTP with real credentials
   where there is a route. The trigger map must cover exactly the declared set,
@@ -20,6 +18,7 @@ plain workspace OWNER reads appliance events.
 from __future__ import annotations
 
 import json
+import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
@@ -34,7 +33,13 @@ from app.api.v1 import dependencies
 from app.api.v1.dependencies import get_llm_gateway
 from app.api.v1.endpoints import scim
 from app.core.config import Settings
-from app.models.metadata_store import AUDIT_ACTIONS, AuditEvent, DataModel
+from app.models.metadata_store import (
+    AUDIT_ACTIONS,
+    AuditEvent,
+    DataModel,
+    Decision,
+    WorkspaceMember,
+)
 from app.schemas.data_model import ColumnSchema, EntitySchema, SynthesizedModel
 from app.services import decision_store
 from tests._real_auth import (
@@ -280,82 +285,95 @@ async def _suggestion_decided(c: AsyncClient, w: dict[str, Any]) -> None:
                            headers=bearer(w["admin"])), 200)
 
 
-# --- The decision ledger (Sprint 10a Step 2) ---------------------------------
-# Through the store, which every route will call: the routes arrive in Step 3,
-# and these triggers move to HTTP with them.
+# --- The decision ledger -------------------------------------------------------
+# Over HTTP, as the admin, with the owner (made a VIEWER of the workspace) as
+# the person a decision is recorded for, who then attests or rejects it.
+
+
+async def _decision(c: AsyncClient, w: dict[str, Any], **body: Any) -> str:
+    r = await _ok(await c.post(f"/api/v1/workspaces/{w['ws'].workspace_id}/decisions",
+                               json={"question": "What is a customer?", **body}, headers=bearer(w["admin"])), 201)
+    return str(r.json()["decision_id"])
+
+
+async def _with_proposal(c: AsyncClient, w: dict[str, Any]) -> tuple[str, str]:
+    decision = await _decision(c, w)
+    r = await _ok(await c.post(f"/api/v1/decisions/{decision}/proposals", json={"hypothesis": "one row per person"},
+                               headers=bearer(w["admin"])), 200)
+    return decision, str(r.json()["events"][-1]["event_id"])
+
+
+async def _recorded_for_owner(c: AsyncClient, w: dict[str, Any]) -> str:
+    """Decided by the owner in a workshop, recorded by the admin."""
+    if "owner_viewer" not in w:
+        w["session"].add(WorkspaceMember(workspace_id=w["ws"].workspace_id, user_id=w["owner"].user_id,
+                                         role="VIEWER"))
+        await w["session"].commit()
+        w["owner_viewer"] = True
+    decision, proposal = await _with_proposal(c, w)
+    await _ok(await c.post(f"/api/v1/decisions/{decision}/decide", headers=bearer(w["admin"]), json={
+        "accepts": proposal, "actor": {"user_id": str(w["owner"].user_id)}, "channel": "workshop"}), 200)
+    return decision
+
+
+async def _decision_opened(c: AsyncClient, w: dict[str, Any]) -> None:
+    await _decision(c, w)
+
+
+async def _decision_proposed(c: AsyncClient, w: dict[str, Any]) -> None:
+    await _with_proposal(c, w)
+
+
+async def _decision_commented(c: AsyncClient, w: dict[str, Any]) -> None:
+    await _ok(await c.post(f"/api/v1/decisions/{await _decision(c, w)}/comments", json={"text": "Finance disagrees"},
+                           headers=bearer(w["admin"])), 200)
+
+
+async def _decision_recorded(c: AsyncClient, w: dict[str, Any]) -> None:
+    await _recorded_for_owner(c, w)
+
+
+async def _decision_attested(c: AsyncClient, w: dict[str, Any]) -> None:
+    await _ok(await c.post(f"/api/v1/decisions/{await _recorded_for_owner(c, w)}/attest",
+                           headers=bearer(w["owner"])), 200)
+
+
+async def _decision_attestation_rejected(c: AsyncClient, w: dict[str, Any]) -> None:
+    await _ok(await c.post(f"/api/v1/decisions/{await _recorded_for_owner(c, w)}/reject",
+                           headers=bearer(w["owner"])), 200)
+
+
+async def _decision_changed(c: AsyncClient, w: dict[str, Any]) -> None:
+    await _ok(await c.put(f"/api/v1/decisions/{await _decision(c, w)}/assignee",
+                          json={"assignee_user_id": str(w["admin"].user_id)}, headers=bearer(w["admin"])), 200)
+
+
+async def _decision_superseded(c: AsyncClient, w: dict[str, Any]) -> None:
+    await _ok(await c.post(f"/api/v1/decisions/{await _decision(c, w)}/supersede",
+                           json={"question": "What is a household?"}, headers=bearer(w["admin"])), 201)
+
+
+# Signing off and the single-operator exception have no route yet: both settle
+# a blocking decision, and their route arrives with the second-person check. So
+# these two still go through the store, which that route will call.
 
 
 def _recorder(user: Any) -> decision_store.Recorder:
     return decision_store.Recorder(user.user_id, user.email)
 
 
-async def _opened(w: dict[str, Any], **kw: Any) -> Any:
-    return await decision_store.open_decision(w["session"], w["ws"].workspace_id, "What is a customer?",
-                                              _recorder(w["admin"]), **kw)
-
-
-async def _proposed(w: dict[str, Any]) -> tuple[Any, Any]:
-    decision = await _opened(w, blocking=True)
-    proposal = await decision_store.propose(w["session"], decision, _recorder(w["admin"]), "one row per person")
-    return decision, proposal
-
-
-async def _decided_for_owner(w: dict[str, Any]) -> Any:
-    """Decided by the owner in a workshop, recorded by the admin."""
-    decision, proposal = await _proposed(w)
-    await decision_store.decide(w["session"], decision, _recorder(w["admin"]), proposal.event_id,
-                                actor=decision_store.Actor.person(w["owner"].user_id, w["owner"].email),
-                                channel="workshop")
-    return decision
-
-
-async def _decision_opened(c: AsyncClient, w: dict[str, Any]) -> None:
-    await _opened(w)
-    await w["session"].commit()
-
-
-async def _decision_proposed(c: AsyncClient, w: dict[str, Any]) -> None:
-    await _proposed(w)
-    await w["session"].commit()
-
-
-async def _decision_commented(c: AsyncClient, w: dict[str, Any]) -> None:
-    await decision_store.comment(w["session"], await _opened(w), _recorder(w["admin"]), "Finance disagrees")
-    await w["session"].commit()
-
-
-async def _decision_recorded(c: AsyncClient, w: dict[str, Any]) -> None:
-    await _decided_for_owner(w)
-    await w["session"].commit()
-
-
-async def _decision_attested(c: AsyncClient, w: dict[str, Any]) -> None:
-    await decision_store.attest(w["session"], await _decided_for_owner(w), _recorder(w["owner"]))
-    await w["session"].commit()
-
-
-async def _decision_attestation_rejected(c: AsyncClient, w: dict[str, Any]) -> None:
-    await decision_store.reject_attestation(w["session"], await _decided_for_owner(w), _recorder(w["owner"]))
-    await w["session"].commit()
+async def _decided_in_store(c: AsyncClient, w: dict[str, Any]) -> Any:
+    decision_id = await _recorded_for_owner(c, w)
+    return await w["session"].get(Decision, uuid.UUID(decision_id))
 
 
 async def _decision_signed_off(c: AsyncClient, w: dict[str, Any]) -> None:
-    await decision_store.sign_off(w["session"], await _decided_for_owner(w), _recorder(w["owner"]))
-    await w["session"].commit()
-
-
-async def _decision_changed(c: AsyncClient, w: dict[str, Any]) -> None:
-    await decision_store.change_blocking(w["session"], await _opened(w), _recorder(w["admin"]), True)
-    await w["session"].commit()
-
-
-async def _decision_superseded(c: AsyncClient, w: dict[str, Any]) -> None:
-    await decision_store.supersede(w["session"], await _opened(w), _recorder(w["admin"]), "What is a household?")
+    await decision_store.sign_off(w["session"], await _decided_in_store(c, w), _recorder(w["owner"]))
     await w["session"].commit()
 
 
 async def _separation_exception_recorded(c: AsyncClient, w: dict[str, Any]) -> None:
-    decision = await _decided_for_owner(w)
+    decision = await _decided_in_store(c, w)
     signed = await decision_store.sign_off(w["session"], decision, _recorder(w["admin"]),
                                            single_operator_exception=True)
     await decision_store.record_exception(

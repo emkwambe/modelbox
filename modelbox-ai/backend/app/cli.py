@@ -21,7 +21,9 @@ could ever sign in (owner decision H3, Sprint 7).
 before v1.11.0, which has workspace owners but no appliance owner, so
 `create-owner` refuses. It sets the flag on an existing account that is OWNER of
 some workspace, refuses if an appliance owner already exists, and records
-`APPLIANCE_OWNER_DESIGNATED` (owner decision, Sprint 7 Step 3).
+`APPLIANCE_OWNER_DESIGNATED`, because designating grants the right to read
+appliance-scope audit events, and a grant of that right must itself be in the
+audit log.
 """
 
 from __future__ import annotations

@@ -82,9 +82,9 @@ def _model() -> SynthesizedModel:
     )
 
 
-# The dictionary's field order, structural fields first, then the fields a
-# person supplies (Sprint 8 Steps 4a and 4b; owner decisions of 2026-09-29),
-# then each field's status.
+# The dictionary's field order: structural fields first, read from DDL and
+# reconciled, then the fields a person supplies, then each field's status, so
+# a reader meets what the source proves before what someone asserted.
 FIELD_ORDER = ["name", "position", "data_type", "declared_type", "nullable", "default", "primary_key",
             "unique", "foreign_key", "check", "description", "business_name", "permissible_values", "unit",
             "classification", "pii", "critical_data_element", "authoritative_source", "validation_rules"]
