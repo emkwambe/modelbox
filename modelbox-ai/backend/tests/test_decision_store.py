@@ -96,6 +96,7 @@ async def _every_kind(session: AsyncSession, w: dict[str, Any]) -> list[Decision
     await store.comment(session, grain, stakeholder, "returns are lines, not orders")
     second = await store.propose(session, grain, _r(w["modeller"], "api_key"), "one row per order line",
                                  confidence=0.8)
+    # Adding to what a blocking decision governs: removing would settle it.
     await store.change_elements(session, grain, modeller, [store.ElementRef(model, "fact_sales"),
                                                            store.ElementRef(model, "fact_sales", "line_no", 3)])
     await store.add_evidence(session, grain, modeller, "note", ref_text="Finance reports at line level")
@@ -118,7 +119,8 @@ async def _every_kind(session: AsyncSession, w: dict[str, Any]) -> list[Decision
     await store.change_assignee(session, customer, modeller, w["stakeholder"].user_id)
     await store.change_domain_owner(session, customer, modeller, "Sales")
     await store.change_blocking(session, customer, modeller, True)
-    replacement = await store.supersede(session, customer, modeller, "What is a customer, per Finance?")
+    # Superseding a blocking decision settles it: the approver, who did not shape it.
+    replacement = await store.supersede(session, customer, approver, "What is a customer, per Finance?")
 
     named = await store.open_decision(session, w["ws"].workspace_id, "What is a month?", modeller)
     proposal = await store.propose(session, named, modeller, "the posting month")
@@ -345,7 +347,7 @@ async def test_a_blocking_decision_s_replacement_is_blocking(session, world) -> 
     blocking = await store.open_decision(session, world["ws"].workspace_id, "Q", _r(world["modeller"]),
                                          blocking=True, elements=[store.ElementRef(world["model"].model_id)])
     plain = await store.open_decision(session, world["ws"].workspace_id, "P", _r(world["modeller"]))
-    assert (await store.supersede(session, blocking, _r(world["modeller"]), "Q2")).blocking is True
+    assert (await store.supersede(session, blocking, _r(world["approver"]), "Q2")).blocking is True
     assert (await store.supersede(session, plain, _r(world["modeller"]), "P2")).blocking is False
     replacement = await session.get(Decision, blocking.superseded_by)
     assert replacement is not None

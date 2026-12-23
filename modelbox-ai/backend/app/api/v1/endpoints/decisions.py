@@ -14,10 +14,12 @@ person may hold no more than VIEWER; the store refuses anyone else.
 record without settling it. Every other write needs a person signed in
 (:func:`~app.api.v1.dependencies.require_person_signed_in`).
 
-**Not here yet:** signing off, turning blocking off, superseding a blocking
-decision and removing its elements. Those settle a blocking decision, so they
-need the second-person check that comes with them; until then a blocking
-decision cannot be superseded through this API.
+**Settling** a decision is APPROVER and a person signed in: signing it off,
+turning blocking off, superseding a blocking decision (``/supersede-blocking``;
+the MEMBER ``/supersede`` refuses one) and removing elements. Separation of
+duties is applied by the store, not here: whoever shaped the decision is
+refused with 403 whatever their role, and a single-operator exception, asked
+for explicitly, is refused with 409 while anyone else is eligible.
 """
 
 from __future__ import annotations
@@ -61,9 +63,14 @@ from app.schemas.decision import (
     OpenRequest,
     ProposeRequest,
     RejectRequest,
+    RemoveElementsRequest,
+    SignOffRequest,
+    SupersedeBlockingRequest,
     SupersedeRequest,
+    UnblockRequest,
 )
 from app.services import decision_store as store
+from app.services import separation
 
 router = APIRouter(tags=["decisions"])
 
@@ -71,6 +78,7 @@ WorkspaceViewer = Annotated[Workspace, Depends(require_resource_role("VIEWER", W
 WorkspaceMemberDep = Annotated[Workspace, Depends(require_resource_role("MEMBER", Workspace, "workspace_id", "path"))]
 DecisionViewer = Annotated[Decision, Depends(require_resource_role("VIEWER", Decision, "decision_id", "path"))]
 DecisionMember = Annotated[Decision, Depends(require_resource_role("MEMBER", Decision, "decision_id", "path"))]
+DecisionApprover = Annotated[Decision, Depends(require_resource_role("APPROVER", Decision, "decision_id", "path"))]
 Person = [Depends(require_person_signed_in)]
 
 
@@ -118,6 +126,7 @@ def _fields(decision: Decision, events: Sequence[DecisionEvent]) -> dict[str, ob
         "assignee_user_id": decision.assignee_user_id, "domain_owner": decision.domain_owner,
         "decided_event_id": decision.decided_event_id,
         "attestation_status": store.attestation_status(events, decision.decided_event_id),
+        "settled_by": separation.settlement_of(decision, events),
         "superseded_by": decision.superseded_by, "created_by_email": decision.created_by_email,
         "created_at": decision.created_at, "updated_at": decision.updated_at,
     }
@@ -258,15 +267,82 @@ async def supersede(body: SupersedeRequest, session: SessionDep, decision: Decis
                     recorder: RecorderDep) -> DecisionDetail:
     if decision.blocking:
         # Superseding a blocking decision settles it, so it needs an approver
-        # and the second-person check; this route never does that.
+        # outside the excluded set: /supersede-blocking, never this route.
         raise HTTPException(status_code=status.HTTP_409_CONFLICT,
-                            detail="this decision is blocking: superseding it is settled by an approver")
+                            detail="this decision is blocking: an approver who did not shape it supersedes it "
+                                   "with /supersede-blocking")
     try:
         replacement = await store.supersede(session, decision, recorder, body.question,
                                             elements=None if body.elements is None else _elements(body.elements))
     except (store.NotFound, store.Refused) as exc:
         raise _refused(exc) from exc
     return await _detail(session, replacement)
+
+
+# ---------------------------------------------------------------------------
+# Settling a blocking decision (an approver signed in, outside its excluded set)
+# ---------------------------------------------------------------------------
+def _settling_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, separation.Separated):
+        return HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    return _refused(exc)
+
+
+_SETTLING_ERRORS = (store.NotFound, store.Refused, separation.Separated, separation.Conflict)
+
+
+@router.post("/decisions/{decision_id}/sign-off", response_model=DecisionDetail, dependencies=Person,
+             summary="Sign off a decided decision: only someone who did not shape it")
+async def sign_off(session: SessionDep, decision: DecisionApprover, recorder: RecorderDep,
+                   body: SignOffRequest | None = None) -> DecisionDetail:
+    try:
+        await store.sign_off(session, decision, recorder,
+                             single_operator_exception=bool(body and body.single_operator_exception))
+    except _SETTLING_ERRORS as exc:
+        raise _settling_error(exc) from exc
+    return await _detail(session, decision)
+
+
+@router.post("/decisions/{decision_id}/unblock", response_model=DecisionDetail, dependencies=Person,
+             summary="Turn blocking off: only someone who did not shape the decision")
+async def unblock(session: SessionDep, decision: DecisionApprover, recorder: RecorderDep,
+                  body: UnblockRequest | None = None) -> DecisionDetail:
+    try:
+        await store.unblock(session, decision, recorder,
+                            single_operator_exception=bool(body and body.single_operator_exception))
+    except _SETTLING_ERRORS as exc:
+        raise _settling_error(exc) from exc
+    return await _detail(session, decision)
+
+
+@router.post("/decisions/{decision_id}/supersede-blocking", response_model=DecisionDetail, dependencies=Person,
+             status_code=status.HTTP_201_CREATED,
+             summary="Replace a blocking decision with a new open one, itself blocking; returns the replacement")
+async def supersede_blocking(body: SupersedeBlockingRequest, session: SessionDep, decision: DecisionApprover,
+                             recorder: RecorderDep) -> DecisionDetail:
+    if not decision.blocking:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail="this decision is not blocking: supersede it with /supersede")
+    try:
+        replacement = await store.supersede(
+            session, decision, recorder, body.question,
+            elements=None if body.elements is None else _elements(body.elements),
+            single_operator_exception=body.single_operator_exception)
+    except _SETTLING_ERRORS as exc:
+        raise _settling_error(exc) from exc
+    return await _detail(session, replacement)
+
+
+@router.post("/decisions/{decision_id}/elements/remove", response_model=DecisionDetail, dependencies=Person,
+             summary="Stop governing some elements; on a blocking decision, only someone who did not shape it")
+async def remove_elements(body: RemoveElementsRequest, session: SessionDep, decision: DecisionApprover,
+                          recorder: RecorderDep) -> DecisionDetail:
+    try:
+        await store.remove_elements(session, decision, recorder, _elements(body.elements),
+                                    single_operator_exception=body.single_operator_exception)
+    except _SETTLING_ERRORS as exc:
+        raise _settling_error(exc) from exc
+    return await _detail(session, decision)
 
 
 @router.post("/decisions/{decision_id}/evidence/{evidence_id}/withdraw", response_model=DecisionDetail,

@@ -96,6 +96,34 @@ class SupersedeRequest(_Body):
     elements: list[ElementSpec] | None = None
 
 
+class _Settling(_Body):
+    """An act that settles a blocking decision.
+
+    ``single_operator_exception`` asks, explicitly, to settle a decision you
+    shaped because nobody else is eligible. It is refused while anyone else
+    is, and when granted it is recorded and shown as such.
+    """
+
+    single_operator_exception: bool = False
+
+
+class SignOffRequest(_Settling):
+    pass
+
+
+class UnblockRequest(_Settling):
+    pass
+
+
+class SupersedeBlockingRequest(SupersedeRequest, _Settling):
+    pass
+
+
+class RemoveElementsRequest(_Settling):
+    #: The governed elements to stop governing, each as it is listed on the decision.
+    elements: list[ElementSpec] = Field(min_length=1)
+
+
 class EvidenceRequest(_Body):
     kind: Literal["mapping_decision", "audit_event", "model_suggestion", "model_element", "document", "note"]
     ref_id: uuid.UUID | None = None
@@ -140,6 +168,9 @@ class DecisionView(BaseModel):
     decided_event_id: uuid.UUID | None
     #: Derived from the events: ``recorded`` until the person who decided attests it.
     attestation_status: Literal["recorded", "attested", "rejected"] | None
+    #: Derived from the events: how the current decided event is settled by
+    #: someone outside its excluded set, or null while it is not.
+    settled_by: Literal["sign_off", "attestation", "single_operator_exception"] | None
     superseded_by: uuid.UUID | None
     created_by_email: str
     created_at: datetime.datetime

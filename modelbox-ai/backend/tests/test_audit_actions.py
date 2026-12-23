@@ -18,7 +18,6 @@ plain workspace OWNER reads appliance events.
 from __future__ import annotations
 
 import json
-import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
@@ -37,11 +36,9 @@ from app.models.metadata_store import (
     AUDIT_ACTIONS,
     AuditEvent,
     DataModel,
-    Decision,
     WorkspaceMember,
 )
 from app.schemas.data_model import ColumnSchema, EntitySchema, SynthesizedModel
-from app.services import decision_store
 from tests._real_auth import (
     bearer,
     make_user,
@@ -353,33 +350,32 @@ async def _decision_superseded(c: AsyncClient, w: dict[str, Any]) -> None:
                            json={"question": "What is a household?"}, headers=bearer(w["admin"])), 201)
 
 
-# Signing off and the single-operator exception have no route yet: both settle
-# a blocking decision, and their route arrives with the second-person check. So
-# these two still go through the store, which that route will call.
-
-
-def _recorder(user: Any) -> decision_store.Recorder:
-    return decision_store.Recorder(user.user_id, user.email)
-
-
-async def _decided_in_store(c: AsyncClient, w: dict[str, Any]) -> Any:
-    decision_id = await _recorded_for_owner(c, w)
-    return await w["session"].get(Decision, uuid.UUID(decision_id))
-
-
 async def _decision_signed_off(c: AsyncClient, w: dict[str, Any]) -> None:
-    await decision_store.sign_off(w["session"], await _decided_in_store(c, w), _recorder(w["owner"]))
-    await w["session"].commit()
+    """Decided by the admin, signed off by an approver who did not shape it.
+
+    In a workspace of its own: in ``ws`` the admin is the only approver, which
+    is what lets the single-operator trigger below be granted.
+    """
+    if "second" not in w:
+        w["approver"] = await make_user(w["session"], "approver@example.com")
+        w["second"] = await make_workspace(w["session"], "Second", {w["admin"]: "ADMIN", w["approver"]: "APPROVER"})
+        await w["session"].commit()
+    admin = bearer(w["admin"])
+    opened = await _ok(await c.post(f"/api/v1/workspaces/{w['second'].workspace_id}/decisions",
+                                    json={"question": "What is an order?"}, headers=admin), 201)
+    decision = opened.json()["decision_id"]
+    proposed = await _ok(await c.post(f"/api/v1/decisions/{decision}/proposals",
+                                      json={"hypothesis": "one row per order"}, headers=admin), 200)
+    await _ok(await c.post(f"/api/v1/decisions/{decision}/decide", headers=admin,
+                           json={"accepts": proposed.json()["events"][-1]["event_id"]}), 200)
+    await _ok(await c.post(f"/api/v1/decisions/{decision}/sign-off", headers=bearer(w["approver"])), 200)
 
 
 async def _separation_exception_recorded(c: AsyncClient, w: dict[str, Any]) -> None:
-    decision = await _decided_in_store(c, w)
-    signed = await decision_store.sign_off(w["session"], decision, _recorder(w["admin"]),
-                                           single_operator_exception=True)
-    await decision_store.record_exception(
-        w["session"], _recorder(w["admin"]), w["ws"].workspace_id, "decision", decision.decision_id,
-        signed.event_id, {"recorder": str(w["admin"].user_id)}, {"members": [str(w["admin"].user_id)]})
-    await w["session"].commit()
+    """The admin recorded it and is the workspace's only approver, so they may
+    sign it off only by asking for the exception."""
+    await _ok(await c.post(f"/api/v1/decisions/{await _recorded_for_owner(c, w)}/sign-off",
+                           json={"single_operator_exception": True}, headers=bearer(w["admin"])), 200)
 
 
 async def _classification_changed(c: AsyncClient, w: dict[str, Any]) -> None:
