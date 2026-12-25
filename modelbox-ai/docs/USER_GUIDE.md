@@ -220,9 +220,10 @@ governing it is still open; otherwise it is labelled draft, with the reason and
 the question of each open blocking decision. You can always export: the label
 never withholds a file. A decision settled by a single-operator exception is
 named on the label as "not an independent sign-off", and a final label notes
-that model sign-off itself is not subject to separation of duties. Changing the
-model's target dialect makes a new version, so an earlier approval no longer
-covers it. The export panel shows the label above the files, including for CSV
+that model sign-off itself is not subject to separation of duties. A final
+label on a DDL, dbt or seed export also names the dialect it was rendered in.
+Renaming the model or changing its target dialect makes a new version, so an
+earlier approval no longer covers it. The export panel shows the label above the files, including for CSV
 files, which cannot carry it themselves. See the API reference for where each
 format carries it.
 

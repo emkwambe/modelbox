@@ -493,6 +493,8 @@ class ExportApprovalView(BaseModel):
     final: bool
     approved: bool
     version: int
+    #: The SQL dialect the export was rendered in; None for one with no dialect.
+    dialect: str | None = None
     open_blocking_decisions: list[ExportDecisionView] = Field(default_factory=list)
     single_operator_decisions: list[ExportDecisionView] = Field(default_factory=list)
     #: On a final model label: model sign-off is not subject to separation of duties.

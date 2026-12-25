@@ -228,9 +228,11 @@ Update model metadata (title / dialect)
 
 **Request body:** `ModelUpdateRequest`
 
-Changing `target_dialect` to a different value makes a new model version, as a
-graph edit does, so an approval of the previous version no longer covers the
-model. Changing only the title does not.
+Changing `title` or `target_dialect` to a different value makes a new model
+version, as a graph edit does, so an approval of the previous version no longer
+covers the model: the title names the ODCS contract and heads the data
+dictionary. Setting either to the value it already has changes nothing, and
+changing both at once makes one new version.
 
 **Responses:** `200` Successful Response, `422` Validation Error
 
@@ -242,7 +244,10 @@ Every export states its standing, as a label and as a response field,
 - `final` when the model is approved at its current version
   (`POST /model/{id}/approve`) and no blocking decision governing it is open,
   or `final (single-operator exceptions: K)` when K decisions governing it
-  were settled by a single-operator exception.
+  were settled by a single-operator exception. An export rendered in a SQL
+  dialect (DDL, dbt, synthetic seeds) adds `; rendered for D`, because
+  approval covers the model and the dialect is chosen when exporting:
+  `final; rendered for postgres`.
 - Otherwise `draft: open decisions N`, followed by
   `; not approved at version V` if the model is also unapproved, or
   `draft: not approved at version V`.
@@ -253,8 +258,8 @@ open blocking decision by its question and state, and each decision settled by
 a single-operator exception, as "not an independent sign-off". A final label
 adds "Model sign-off is not subject to separation of duties."
 
-`approval` has `label`, `final`, `approved`, `version`,
-`open_blocking_decisions` and `single_operator_decisions` (each with
+`approval` has `label`, `final`, `approved`, `version`, `dialect` (the
+dialect the export was rendered in, or `null`), `open_blocking_decisions` and `single_operator_decisions` (each with
 `decision_id`, `title`, `state` and `settled_by`), `note`, and `lines` (the
 label as the files carry it). Questions are flattened to one line; in comments,
 Jinja delimiters are broken apart (`{{` as `{ {`).

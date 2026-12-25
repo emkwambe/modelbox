@@ -295,6 +295,8 @@ export interface ExportApproval {
   final: boolean;
   approved: boolean;
   version: number;
+  /** The SQL dialect the export was rendered in; null for one with no dialect. */
+  dialect?: string | null;
   open_blocking_decisions: ExportDecision[];
   single_operator_decisions: ExportDecision[];
   note: string | null;

@@ -223,15 +223,20 @@ async def update_model(
 ) -> ModelInfo:
     """Patch model metadata. Requires MEMBER or higher (FR-6, Slice B2).
 
-    A change of target dialect changes what the model states, so it makes a
-    new version, as a graph edit does, and an approval of the old version no
-    longer covers it.
+    A change of title or target dialect changes what the model states (the
+    title names the ODCS contract and heads the dictionary), so it makes a new
+    version, as a graph edit does, and an approval of the old version no longer
+    covers it. Setting either to the value it already has changes nothing.
     """
     changed = [f for f in ("title", "target_dialect") if getattr(payload, f) is not None]
-    if payload.title is not None:
+    restated = False
+    if payload.title is not None and payload.title != model.title:
         model.title = payload.title
+        restated = True
     if payload.target_dialect is not None and payload.target_dialect != model.target_dialect:
         model.target_dialect = payload.target_dialect
+        restated = True
+    if restated:
         _new_version(model)
     await session.flush()
     await _audit("MODEL_UPDATED", user, model, fields=changed, version=model.version_number)
@@ -460,19 +465,25 @@ async def export_model(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         ) from exc
-    state = await approval.export_state(session, model)
+    rendered = _rendered_dialect(export_format, dialect)
+    state = (await approval.export_state(session, model)).rendered_for(rendered)
     files = export_label.apply(files, export_format.value, state)
     await _audit("ARTIFACT_GENERATED", user, model, artifact=export_format.value, dialect=dialect)
 
     return ExportResponse(
         model_id=model.model_id,
         format=export_format,
-        # dbt's staging models cast to the dialect's types, so it applies there too.
-        dialect=dialect if export_format in (ExportFormat.DDL, ExportFormat.DBT) else None,
+        dialect=rendered,
         files=files,
         gaps=gaps,
         approval=_approval_view(state),
     )
+
+
+def _rendered_dialect(export_format: ExportFormat, dialect: str) -> str | None:
+    """The dialect an export was rendered in: DDL, and dbt, whose staging
+    models cast to the dialect's types. A Cube schema has none."""
+    return dialect if export_format in (ExportFormat.DDL, ExportFormat.DBT) else None
 
 
 def _approval_view(state: export_label.ExportApproval) -> ExportApprovalView:
@@ -510,7 +521,7 @@ async def export_synthetic_data(
         seed_format=payload.format,
         dialect=payload.dialect,
     )
-    state = await approval.export_state(session, model)
+    state = (await approval.export_state(session, model)).rendered_for(payload.dialect)
     await _audit("ARTIFACT_GENERATED", user, model, artifact="synthetic-data", format=payload.format)
     return SyntheticSeedResponse(
         model_id=model.model_id,
@@ -654,7 +665,7 @@ async def export_model_zip(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         ) from exc
-    state = await approval.export_state(session, model)
+    state = (await approval.export_state(session, model)).rendered_for(_rendered_dialect(export_format, dialect))
     files = export_label.apply(files, export_format.value, state)
     await _audit(
         "ARTIFACT_GENERATED", user, model, artifact=f"{export_format.value}.zip", dialect=dialect
