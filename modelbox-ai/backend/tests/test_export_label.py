@@ -14,7 +14,11 @@ Negative controls, each seen to fail the assertion it guards:
 * the single-operator list emptied: the export no longer says a decision was
   settled by an exception, and reads as if independently signed off;
 * the version bump on a dialect change removed: an approval made before the
-  change still reads final after it.
+  change still reads final after it;
+* the same bump removed for a retitle: an approved model renamed in its ODCS
+  contract still reads final;
+* the rendered dialect dropped: a final DDL export in two dialects reads the
+  same.
 """
 
 from __future__ import annotations
@@ -130,9 +134,12 @@ async def _export_all(c: AsyncClient, w: dict[str, Any], who: str, model: str) -
         else:
             response = await c.post(url, json=args, headers=bearer(w[who]))
         body = (await _ok(response, 200)).json()
+        # Rendered in a dialect: DDL, dbt and seeds. Cube, contracts, semantic
+        # layers and dictionaries have none.
+        assert body["approval"]["dialect"] == args.get("dialect"), (kind, args)
         _check_carried(kind, body["files"], body["approval"])
         out.append((kind, body))
-    zipped = await _ok(await c.get(f"{_V1}/model/{model}/export/zip", params={"format": "dbt"},
+    zipped = await _ok(await c.get(f"{_V1}/model/{model}/export/zip", params={"format": "dbt", "dialect": "postgres"},
                                    headers=bearer(w[who])), 200)
     with zipfile.ZipFile(io.BytesIO(zipped.content)) as archive:
         files = {name: archive.read(name).decode() for name in archive.namelist()}
@@ -171,6 +178,16 @@ def _check_carried(kind: str, files: dict[str, str], approval: dict[str, Any]) -
 
 async def _labels(c: AsyncClient, w: dict[str, Any], who: str, model: str) -> set[str]:
     return {body["approval"]["label"] for _, body in await _export_all(c, w, who, model)}
+
+
+#: Every final label ``_export_all`` produces with no single-operator exception.
+FINALS = {"final", "final; rendered for postgres"}
+
+
+def _final(body: dict[str, Any], label: str = "final") -> str:
+    """The final label this response should carry: ``label``, naming its dialect if it has one."""
+    dialect = body["approval"]["dialect"]
+    return f"{label}; rendered for {dialect}" if dialect else label
 
 
 async def _version(session: AsyncSession, model: str) -> int:
@@ -217,7 +234,7 @@ async def test_negative_control_without_the_open_decision_check_it_reads_final(s
 
     monkeypatch.setattr(approval_service, "governing_decisions", no_open)
     exports = await _open_decision_export(session, world)
-    assert {body["approval"]["label"] for _, body in exports} == {"final"}
+    assert {body["approval"]["label"] for _, body in exports} == FINALS
 
 
 # ---------------------------------------------------------------------------
@@ -243,8 +260,9 @@ async def test_a_sign_off_clears_the_decision_and_model_approval_makes_it_final(
         await _approve(c, w, "second", model)
         final = await _export_all(c, w, "member", model)
     for _, body in final:
-        assert body["approval"]["label"] == "final"
-        assert body["approval"]["lines"] == ["Approval: final", SIGN_OFF_NOTE]
+        assert body["approval"]["label"] == _final(body)
+        assert body["approval"]["lines"] == [f"Approval: {_final(body)}", SIGN_OFF_NOTE]
+    assert {body["approval"]["label"] for _, body in final} == FINALS
 
 
 # ---------------------------------------------------------------------------
@@ -268,7 +286,7 @@ SINGLE = "Settled by single-operator exception, not an independent sign-off: Wha
 async def test_a_single_operator_exception_is_labelled_in_every_export(session, world) -> None:
     for kind, body in await _single_operator_export(session, world):
         approval = body["approval"]
-        assert approval["label"] == "final (single-operator exceptions: 1)", kind
+        assert approval["label"] == _final(body, "final (single-operator exceptions: 1)"), kind
         assert SINGLE in approval["lines"], kind
         assert approval["single_operator_decisions"][0]["settled_by"] == "single_operator_exception"
 
@@ -283,7 +301,7 @@ async def test_negative_control_without_the_single_operator_list_it_reads_indepe
 
     monkeypatch.setattr(approval_service, "governing_decisions", no_single)
     for _, body in await _single_operator_export(session, world):
-        assert body["approval"]["label"] == "final"
+        assert body["approval"]["label"] == _final(body)
         assert SINGLE not in body["approval"]["lines"]
 
 
@@ -295,7 +313,7 @@ async def _dialect_change(session: AsyncSession, w: dict[str, Any]) -> tuple[set
     async with real_client(session) as c:
         model = await _import(c, w, "member", "ws")
         await _approve(c, w, "second", model)
-        assert await _labels(c, w, "member", model) == {"final"}, "precondition: approved and final"
+        assert await _labels(c, w, "member", model) == FINALS, "precondition: approved and final"
         before = await _version(session, model)
         await _ok(await c.patch(f"{_V1}/model/{model}", headers=bearer(w["member"]),
                                 json={"target_dialect": "snowflake"}), 200)
@@ -317,7 +335,7 @@ async def test_negative_control_without_the_bump_the_old_approval_still_reads_fi
                                                                                   monkeypatch) -> None:
     monkeypatch.setattr(models_endpoint, "_new_version", lambda model: None)
     labels, before, after = await _dialect_change(session, world)
-    assert (labels, after) == ({"final"}, before)
+    assert (labels, after) == (FINALS, before)
 
 
 async def test_the_same_dialect_again_is_not_a_change(session, world) -> None:
@@ -327,6 +345,106 @@ async def test_the_same_dialect_again_is_not_a_change(session, world) -> None:
         await _ok(await c.patch(f"{_V1}/model/{model}", headers=bearer(world["member"]),
                                 json={"target_dialect": "postgres"}), 200)
     assert await _version(session, model) == before
+
+
+# ---------------------------------------------------------------------------
+# A retitle is a new version: the title names the ODCS contract and heads the
+# dictionary, so an approved export's name cannot change without re-approval
+# ---------------------------------------------------------------------------
+async def _retitle(session: AsyncSession, w: dict[str, Any]) -> tuple[set[str], int, int, str]:
+    """Approve, retitle, export. Returns the labels, the versions before and
+    after, and the ODCS contract as exported after the retitle."""
+    async with real_client(session) as c:
+        model = await _import(c, w, "member", "ws")
+        await _approve(c, w, "second", model)
+        assert await _labels(c, w, "member", model) == FINALS, "precondition: approved and final"
+        before = await _version(session, model)
+        await _ok(await c.patch(f"{_V1}/model/{model}", headers=bearer(w["member"]),
+                                json={"title": "Orders, renamed"}), 200)
+        after = await _version(session, model)
+        contract = (await _ok(await c.get(f"{_V1}/model/{model}/export/contract",
+                                          params={"format": "opendatacontract"},
+                                          headers=bearer(w["member"])), 200)).json()
+        return await _labels(c, w, "member", model), before, after, next(iter(contract["files"].values()))
+
+
+async def test_a_retitle_makes_a_new_version_and_the_export_draft_again(session, world) -> None:
+    labels, before, after, contract = await _retitle(session, world)
+    assert "Orders, renamed" in contract, "the title is in the export: the reason a retitle is a change"
+    assert after == before + 1
+    assert labels == {f"draft: not approved at version {after}"}
+    rows = (await session.execute(text(
+        "SELECT detail FROM audit_event WHERE action = 'MODEL_UPDATED'"))).scalars().all()
+    details = [r if isinstance(r, dict) else json.loads(r) for r in rows]
+    assert details[-1]["version"] == after and details[-1]["fields"] == ["title"]
+
+
+async def test_negative_control_without_the_bump_a_retitled_model_still_reads_final(session, world,
+                                                                                   monkeypatch) -> None:
+    monkeypatch.setattr(models_endpoint, "_new_version", lambda model: None)
+    labels, before, after, contract = await _retitle(session, world)
+    assert "Orders, renamed" in contract
+    assert (labels, after) == (FINALS, before)
+
+
+async def test_the_same_title_again_is_not_a_change_and_both_at_once_are_one(session, world) -> None:
+    async with real_client(session) as c:
+        model = await _import(c, world, "member", "ws")
+        await _ok(await c.patch(f"{_V1}/model/{model}", headers=bearer(world["member"]), json={"title": "Same"}), 200)
+        before = await _version(session, model)
+        await _ok(await c.patch(f"{_V1}/model/{model}", headers=bearer(world["member"]), json={"title": "Same"}), 200)
+        assert await _version(session, model) == before
+        await _ok(await c.patch(f"{_V1}/model/{model}", headers=bearer(world["member"]),
+                                json={"title": "New", "target_dialect": "snowflake"}), 200)
+    assert await _version(session, model) == before + 1
+
+
+# ---------------------------------------------------------------------------
+# A final label names the dialect it was rendered in
+# ---------------------------------------------------------------------------
+async def _final_in_two_dialects(session: AsyncSession, w: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """An approved model's DDL in two dialects, its dbt zip, and its Cube schema."""
+    async with real_client(session) as c:
+        model = await _import(c, w, "member", "ws")
+        await _approve(c, w, "second", model)
+        out = {}
+        for dialect in ("postgres", "snowflake"):
+            out[dialect] = (await _ok(await c.get(f"{_V1}/model/{model}/export", headers=bearer(w["member"]),
+                                                  params={"format": "ddl", "dialect": dialect}), 200)).json()
+        out["cube"] = (await _ok(await c.get(f"{_V1}/model/{model}/export", headers=bearer(w["member"]),
+                                             params={"format": "cube", "dialect": "snowflake"}), 200)).json()
+        zipped = await _ok(await c.get(f"{_V1}/model/{model}/export/zip", headers=bearer(w["member"]),
+                                       params={"format": "dbt", "dialect": "snowflake"}), 200)
+        out["zip"] = {"approval": {"label": zipped.headers["X-ModelBox-Approval"]}}
+        return out
+
+
+async def test_a_final_label_names_the_dialect_it_was_rendered_in(session, world) -> None:
+    out = await _final_in_two_dialects(session, world)
+    for dialect in ("postgres", "snowflake"):
+        label = f"final; rendered for {dialect}"
+        assert out[dialect]["approval"]["label"] == label
+        assert f"-- Approval: {label}\n" in out[dialect]["files"][f"model_{dialect}.sql"]
+    assert out["zip"]["approval"]["label"] == "final; rendered for snowflake"
+    # A Cube schema is not rendered in a dialect, whatever the request says.
+    assert (out["cube"]["approval"]["label"], out["cube"]["approval"]["dialect"]) == ("final", None)
+
+
+async def test_negative_control_without_the_rendered_dialect_both_dialects_read_alike(session, world,
+                                                                                    monkeypatch) -> None:
+    monkeypatch.setattr(models_endpoint, "_rendered_dialect", lambda export_format, dialect: None)
+    out = await _final_in_two_dialects(session, world)
+    assert out["postgres"]["approval"]["label"] == out["snowflake"]["approval"]["label"] == "final"
+
+
+def test_a_draft_label_and_a_hostile_dialect() -> None:
+    """Only a final label names the dialect, and a dialect a seed export passes
+    through unchecked is flattened to one line."""
+    assert ExportApproval(approved=False, version=3, dialect="postgres").label == "draft: not approved at version 3"
+    final = ExportApproval(approved=True, version=3, dialect="post\ngres {{ x }}")
+    assert final.label == "final; rendered for post gres {{ x }}"
+    labelled = export_label.apply({"seed.sql": "INSERT INTO t VALUES (1);\n"}, "seed", final)["seed.sql"]
+    assert labelled.splitlines()[0] == "-- Approval: final; rendered for post gres { { x } }"
 
 
 # ---------------------------------------------------------------------------

@@ -11,6 +11,8 @@ passed in as an ``Actor``; nothing here takes it from a request body.
 from __future__ import annotations
 
 import datetime
+import hashlib
+import json
 import uuid
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
@@ -30,6 +32,7 @@ from app.models.metadata_store import (
     MappingProposal,
 )
 from app.schemas.data_model import SynthesizedModel
+from app.services import decision_store, separation
 from app.services import mapping as rules
 from app.services.attestation import read_model
 
@@ -96,6 +99,10 @@ class Loaded:
         return rules.report(self.entries, self.proposals, self.source, self.target, self.source_deleted)
 
 
+#: A target model with no stored graph reads as empty.
+_EMPTY = SynthesizedModel.model_construct(entities=[], relationships=[])
+
+
 async def load(session: AsyncSession, document: MappingDocument) -> Loaded:
     await session.refresh(document, ["entries", "proposals"])
     for row in document.entries:
@@ -105,7 +112,7 @@ async def load(session: AsyncSession, document: MappingDocument) -> Loaded:
     target = await read_model(session, document.target_model_id)
     source_row = await session.get(DataModel, document.source_model_id) if document.source_model_id else None
     source = await read_model(session, document.source_model_id) if document.source_model_id else None
-    return Loaded(document, source, target or SynthesizedModel.model_construct(entities=[], relationships=[]),
+    return Loaded(document, source, target or _EMPTY,
                   source_row, target_row, [entry_of(r) for r in document.entries],
                   [proposal_of(r) for r in document.proposals])
 
@@ -346,12 +353,214 @@ async def decisions(session: AsyncSession, document_id: uuid.UUID) -> list[Mappi
     return list(result.scalars())
 
 
-def info(document: MappingDocument, target: DataModel) -> rules.DocumentInfo:
+# ---------------------------------------------------------------------------
+# Approving a document
+# ---------------------------------------------------------------------------
+class Refused(ValueError):
+    """An approval the document's state does not allow (409)."""
+
+
+#: What a model's schema content is, for an approval: tables, columns, types,
+#: keys and constraints. Descriptions, classifications, business metadata and
+#: canvas positions are not, and neither are the model's title and target
+#: dialect: changing those alone leaves a mapping as it was approved.
+_COLUMN_FIELDS = ("name", "data_type", "is_nullable", "is_primary_key", "is_unique", "is_foreign_key", "references",
+                  "default_value", "check_expression", "identity", "computed_expression", "computed_persisted")
+_ENTITY_FIELDS = ("entity_name", "entity_type", "primary_key", "unique_constraints", "check_constraints")
+_RELATIONSHIP_FIELDS = ("from_ref", "to_ref", "from_columns", "to_columns", "cardinality")
+
+
+def schema_fingerprint(model: SynthesizedModel) -> str:
+    """A digest of ``model``'s schema content, in a fixed order, so the same
+    schema always has the same fingerprint whatever order it was saved in."""
+    def pick(obj: Any, names: tuple[str, ...]) -> dict[str, Any]:
+        return {name: obj.model_dump(mode="json", include={name}).get(name) for name in names}
+
+    entities = sorted(({**pick(e, _ENTITY_FIELDS),
+                        "columns": sorted((pick(c, _COLUMN_FIELDS) for c in e.columns), key=lambda c: c["name"])}
+                       for e in model.entities), key=lambda e: e["entity_name"])
+    relationships = sorted((pick(r, _RELATIONSHIP_FIELDS) for r in model.relationships),
+                           key=lambda r: json.dumps(r, sort_keys=True))
+    canonical = json.dumps({"entities": entities, "relationships": relationships}, sort_keys=True)
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def model_state(row: DataModel | None, model: SynthesizedModel | None) -> str | None:
+    """What an approval records of one model: its schema fingerprint, or None
+    once the model is deleted. A function of its own, so a test can show that
+    comparing anything coarser (the version number) lapses an approval on a
+    change that is not to the schema."""
+    if row is None or model is None:
+        return None
+    return schema_fingerprint(model)
+
+
+def _covered(loaded: Loaded) -> dict[str, object]:
+    """What an approval covers: the document's version and each model's schema."""
+    return {"document": loaded.document.version,
+            "source": model_state(loaded.source_row, loaded.source),
+            "target": model_state(loaded.target_row, loaded.target)}
+
+
+@dataclass(frozen=True)
+class Standing:
+    """A document's approval as it stands now.
+
+    ``approval`` is the latest ``document_approved`` decision, or None.
+    ``lapsed`` names what has moved since it: the document's version, or
+    either model's schema content. An approval holds only while all three are
+    as they were approved.
+    """
+
+    approval: MappingDecision | None = None
+    lapsed: tuple[str, ...] = ()
+
+    @property
+    def approved(self) -> bool:
+        return self.approval is not None and not self.lapsed
+
+    @property
+    def single_operator(self) -> bool:
+        return self.approval is not None and bool(self.approval.evidence.get("single_operator_exception"))
+
+
+def standing_of(covered: dict[str, object], rows: list[MappingDecision]) -> Standing:
+    """The standing at ``covered`` (:func:`_covered`), given the document's
+    decisions (:func:`decisions`). The latest approval is the one with the
+    highest ``sequence``, assigned under the document's row lock: the clock
+    cannot order them, because two can share a timestamp."""
+    approvals = [r for r in rows if r.decision == "document_approved"]
+    if not approvals:
+        return Standing()
+    latest = max(approvals, key=lambda r: int(r.evidence["sequence"]))
+    then = latest.evidence["covers"]
+    lapsed = []
+    if covered["document"] != then["document"]:
+        lapsed.append(f"document moved from version {then['document']} to {covered['document']}")
+    for key, name in (("target", "target model"), ("source", "source model")):
+        if covered[key] == then[key]:
+            continue
+        lapsed.append(f"{name} deleted" if covered[key] is None else f"{name} schema changed")
+    return Standing(latest, tuple(lapsed))
+
+
+async def standing(session: AsyncSession, document: MappingDocument) -> Standing:
+    """The document's standing now, without loading its entries."""
+    target_row = await session.get(DataModel, document.target_model_id)
+    assert target_row is not None  # the document cascades with its target
+    source_id = document.source_model_id
+    source_row = await session.get(DataModel, source_id) if source_id else None
+    source = await read_model(session, source_id) if source_id and source_row is not None else None
+    target = await read_model(session, document.target_model_id) or _EMPTY  # as load() reads it
+    covered: dict[str, object] = {"document": document.version, "source": model_state(source_row, source),
+                                  "target": model_state(target_row, target)}
+    return standing_of(covered, await decisions(session, document.document_id))
+
+
+async def lock(session: AsyncSession, document: MappingDocument) -> MappingDocument:
+    """Lock the document's row and read it again, for the rest of the
+    transaction, so two approvals cannot both see it unapproved. SQLite has
+    no row locks and only re-reads."""
+    await session.flush()
+    return (await session.execute(
+        select(MappingDocument).where(MappingDocument.document_id == document.document_id)
+        .with_for_update().execution_options(populate_existing=True))).scalar_one()
+
+
+async def approve(session: AsyncSession, loaded: Loaded, actor: Actor, *,
+                  single_operator_exception: bool = False) -> MappingDecision:
+    """Approve the document as it stands: an approver who did not shape it.
+
+    The caller has locked the document (:func:`lock`) and loaded it after.
+    Refused while the document is incomplete (a pending, silent or drifted
+    target column), and when it is already approved as it stands. The
+    separation check is looked up on its module at each call, so a test
+    that replaces it sees the refusal disappear.
+
+    Writes a ``document_approved`` decision recording what it covers (the
+    document's version and each model's schema fingerprint, with the model
+    versions for reference), without moving the document's version, which
+    would lapse it at once; then the document's approval columns, the audit
+    event, and a
+    recorded exception when the approval is single-operator. The columns
+    record the latest approval; whether it still holds is derived
+    (:func:`standing`), never read from them.
+    """
+    document = loaded.document
+    rep = loaded.report()
+    if not rep.complete:
+        raise Refused(f"the document is not complete ({rep.pending} pending, {rep.silent} silent, "
+                      f"{rep.in_drift + rep.orphaned} in drift): approve it once every target column is decided")
+    rows = await decisions(session, document.document_id)
+    covered = _covered(loaded)
+    current = standing_of(covered, rows)
+    if current.approved:
+        assert current.approval is not None
+        raise Refused(f"already approved at version {document.version} by {current.approval.decided_by_email}")
+    settlement = await separation.check_mapping_approval(session, document, rows, actor.user_id,
+                                                         single_operator_exception=single_operator_exception)
+    row = MappingDecision(
+        decision_id=uuid.uuid4(), workspace_id=document.workspace_id, document_id=document.document_id,
+        entry_id=None, proposal_id=None, mapping_key=None, decision="document_approved",
+        decided_by_user_id=actor.user_id, decided_by_email=actor.email,
+        evidence={"sequence": sum(r.decision == "document_approved" for r in rows) + 1, "covers": covered,
+                  "model_versions": {"source": loaded.source_row.version_number if loaded.source_row else None,
+                                     "target": loaded.target_row.version_number},
+                  "titles": _live_titles(document, loaded.source_row, loaded.target_row),
+                  "completeness": rep.summary(), "single_operator_exception": settlement.exception})
+    session.add(row)
+    document.status, document.approved_by_user_id, document.approved_by_email = "approved", actor.user_id, actor.email
+    document.approved_at = datetime.datetime.now(datetime.UTC)
+    _audit(session, "MAPPING_DECIDED", actor, document,
+           {"decision": "document_approved", "mapping_key": None, "proposal_id": None,
+            "version": document.version, "single_operator_exception": settlement.exception})
+    await session.flush()
+    if settlement.exception:
+        await decision_store.record_exception(
+            session, decision_store.Recorder(actor.user_id, actor.email), document.workspace_id,
+            "mapping_document", document.document_id, row.decision_id, settlement.excluded,
+            {"members": settlement.members})
+    return row
+
+
+def _live_titles(document: MappingDocument, source: DataModel | None, target: DataModel) -> dict[str, str]:
+    """Each model's title now; a deleted source keeps the title it had when the document was made."""
+    return {"source": source.title if source is not None else document.source_model_title, "target": target.title}
+
+
+def approved_titles(standing: Standing | None) -> dict[str, str] | None:
+    """The titles the approval in force recorded, or None when none is in force."""
+    if standing is None or not standing.approved or standing.approval is None:
+        return None
+    titles = standing.approval.evidence.get("titles")
+    return dict(titles) if titles else None
+
+
+def info(document: MappingDocument, target: DataModel, standing: Standing | None = None,
+         source: DataModel | None = None) -> rules.DocumentInfo:
+    """The document's heading. Approved, with who and when, only while its
+    approval holds; otherwise draft.
+
+    While an approval holds, the titles are the ones it recorded, so an
+    approved export names the models as they were approved, and a model
+    retitled since is noted beside its approved title. A title alone never
+    lapses an approval. A draft shows the source title from when the document
+    was made and the target's current title.
+    """
+    approved = standing is not None and standing.approved
+    titles = approved_titles(standing)
+    if titles is None:
+        shown, since = {"source": document.source_model_title, "target": target.title}, {}
+    else:
+        live = _live_titles(document, source, target)
+        shown, since = titles, {side: live[side] for side in ("source", "target") if live[side] != titles[side]}
     return rules.DocumentInfo(
-        title=document.title, source_title=document.source_model_title, target_title=target.title,
+        title=document.title, source_title=shown["source"], target_title=shown["target"],
         source_system=document.source_system, target_system=document.target_system, version=document.version,
-        status=document.status, approved_by=document.approved_by_email,
-        approved_at=document.approved_at.isoformat() if document.approved_at else None)
+        status="approved" if approved else "draft",
+        approved_by=document.approved_by_email if approved else None,
+        approved_at=document.approved_at.isoformat() if approved and document.approved_at else None,
+        since_retitled=since)
 
 
 async def export(session: AsyncSession, loaded: Loaded, fmt: str,
@@ -364,6 +573,6 @@ async def export(session: AsyncSession, loaded: Loaded, fmt: str,
         if d.mapping_key:
             last[d.mapping_key] = f"{d.decision} by {d.decided_by_email} at {d.decided_at.isoformat()}"
     levels = {str(r.level_id): r.name for r in (await session.execute(select(ClassificationLevel))).scalars()}
-    doc = info(loaded.document, loaded.target_row)
+    doc = info(loaded.document, loaded.target_row, await standing(session, loaded.document), loaded.source_row)
     rows = rules.export_rows(doc, rep, loaded.source, last, levels)
     return rules.EXPORTERS[fmt](doc, rep, rows, approval)

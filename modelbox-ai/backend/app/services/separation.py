@@ -16,6 +16,9 @@ person, and emails are never compared (they change, and are reused).
 * For a decision not yet decided: the person actors and recorders of its
   ``opened`` event and of every ``proposed`` event, so nobody who raised the
   question or proposed an answer can unblock, supersede or narrow it.
+* For a mapping document's approval: its creator, and everyone who made a
+  content decision on it (accepted, edited, authored, declared unmapped,
+  changed or removed an entry). Rejecting a proposal shapes nothing.
 
 The role ladder is not separation of duties: an OWNER in the excluded set is
 refused like anyone else.
@@ -45,12 +48,17 @@ from app.models.metadata_store import (
     WORKSPACE_ROLES,
     Decision,
     DecisionEvent,
+    MappingDecision,
+    MappingDocument,
     User,
     WorkspaceMember,
 )
 
 #: APPROVER and every role above it (``WORKSPACE_ROLES`` runs highest first).
 SETTLING_ROLES = WORKSPACE_ROLES[: WORKSPACE_ROLES.index("APPROVER") + 1]
+
+#: The mapping decisions that shape a document's content.
+CONTENT_DECISIONS = ("accepted", "edited", "authored", "declared_unmapped", "changed", "removed")
 
 
 class Separated(PermissionError):
@@ -103,6 +111,23 @@ def excluded_for_decision(decision: Decision, events: Sequence[DecisionEvent]) -
     return excluded
 
 
+def excluded_for_mapping_document(document: MappingDocument,
+                                  decisions: Sequence[MappingDecision]) -> dict[uuid.UUID, list[str]]:
+    """Each excluded person, with why: the creator and every content decider.
+    Each reason is listed once per person, in the order first met."""
+    excluded: dict[uuid.UUID, list[str]] = {}
+
+    def add(user_id: uuid.UUID | None, why: str) -> None:
+        if user_id is not None and why not in excluded.setdefault(user_id, []):
+            excluded[user_id].append(why)
+
+    add(document.created_by_user_id, "created the document")
+    for decision in decisions:
+        if decision.decision in CONTENT_DECISIONS:
+            add(decision.decided_by_user_id, f"made a content decision ({decision.decision})")
+    return excluded
+
+
 async def _members(session: AsyncSession, workspace_id: uuid.UUID) -> list[dict[str, object]]:
     rows = (await session.execute(
         select(User.user_id, User.email, User.is_active, WorkspaceMember.role)
@@ -128,20 +153,36 @@ async def check_settlement(session: AsyncSession, decision: Decision, events: Se
     no exception was asked for, and :class:`Conflict` when an exception was
     asked for while anyone else is eligible.
     """
-    excluded = excluded_for_decision(decision, events)
-    members = await _members(session, decision.workspace_id)
+    return await _check(session, decision.workspace_id, excluded_for_decision(decision, events), settler_id,
+                        single_operator_exception, noun="decision", verb="settle")
+
+
+async def check_mapping_approval(session: AsyncSession, document: MappingDocument,
+                                 decisions: Sequence[MappingDecision], approver_id: uuid.UUID, *,
+                                 single_operator_exception: bool = False) -> Settlement:
+    """Allow ``approver_id`` to approve ``document``, or raise, as
+    :func:`check_settlement` does for a decision. The caller has locked the
+    document and read ``decisions`` after the lock."""
+    return await _check(session, document.workspace_id, excluded_for_mapping_document(document, decisions),
+                        approver_id, single_operator_exception, noun="mapping document", verb="approve")
+
+
+async def _check(session: AsyncSession, workspace_id: uuid.UUID, excluded: dict[uuid.UUID, list[str]],
+                 settler_id: uuid.UUID, single_operator_exception: bool, *, noun: str, verb: str) -> Settlement:
+    """The one eligibility rule, for any subject and its excluded set."""
+    members = await _members(session, workspace_id)
     if single_operator_exception:
         if settler_id not in excluded:
-            raise Conflict("you are outside this decision's excluded set: settle it without an exception")
+            raise Conflict(f"you are outside this {noun}'s excluded set: {verb} it without an exception")
         others = eligible(members, excluded)
         if others:
-            raise Conflict(f"{len(others)} other eligible approver{'' if len(others) == 1 else 's'} can settle "
+            raise Conflict(f"{len(others)} other eligible approver{'' if len(others) == 1 else 's'} can {verb} "
                            "this; a single-operator exception applies only when nobody else can")
         return Settlement(exception=True, excluded={str(k): v for k, v in excluded.items()}, members=members)
     if settler_id in excluded:
         reasons = "; ".join(excluded[settler_id])
         count = len(eligible(members, excluded))
-        raise Separated(f"you cannot settle a decision you shaped ({reasons}): {count} other eligible "
+        raise Separated(f"you cannot {verb} a {noun} you shaped ({reasons}): {count} other eligible "
                         f"approver{'' if count == 1 else 's'} can")
     return Settlement(exception=False)
 

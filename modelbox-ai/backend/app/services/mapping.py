@@ -399,6 +399,15 @@ class DocumentInfo:
     status: str = "draft"
     approved_by: str | None = None
     approved_at: str | None = None
+    #: While an approval holds, the titles shown are the ones it recorded; a
+    #: model retitled since is named here (``source``/``target`` → new title).
+    since_retitled: dict[str, str] = field(default_factory=dict)
+
+    def titled(self, side: str) -> str:
+        """``side``'s title as shown, with a note when the model was retitled since approval."""
+        title = self.source_title if side == "source" else self.target_title
+        new = self.since_retitled.get(side)
+        return f"{title} ({side} model since retitled to {new})" if new is not None else title
 
 
 def _status_text(row: Row) -> str:
@@ -475,7 +484,7 @@ Approval = Mapping[str, Any] | None
 
 def _heading(doc: DocumentInfo, rep: Report, approval: Approval = None) -> list[str]:
     """The heading every format states; the export label's lines, when given, end it."""
-    return [f"Mapping: {doc.title}", f"From {doc.source_title} to {doc.target_title}, version {doc.version}",
+    return [f"Mapping: {doc.title}", f"From {doc.titled('source')} to {doc.titled('target')}, version {doc.version}",
             rep.summary(), "Complete." if rep.complete else "Not complete: pending, silent and drifted "
             "columns must be resolved by a person.", *(str(line) for line in (approval or {}).get("lines", []))]
 

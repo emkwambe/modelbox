@@ -220,9 +220,10 @@ governing it is still open; otherwise it is labelled draft, with the reason and
 the question of each open blocking decision. You can always export: the label
 never withholds a file. A decision settled by a single-operator exception is
 named on the label as "not an independent sign-off", and a final label notes
-that model sign-off itself is not subject to separation of duties. Changing the
-model's target dialect makes a new version, so an earlier approval no longer
-covers it. The export panel shows the label above the files, including for CSV
+that model sign-off itself is not subject to separation of duties. A final
+label on a DDL, dbt or seed export also names the dialect it was rendered in.
+Renaming the model or changing its target dialect makes a new version, so an
+earlier approval no longer covers it. The export panel shows the label above the files, including for CSV
 files, which cannot carry it themselves. See the API reference for where each
 format carries it.
 
@@ -485,6 +486,19 @@ the mapping, the target and the source, the transformation and its rule and
 logic, joins and filters, lookups, null handling, SCD type, the control and
 reconciliation fields, masking, and the classification and CDE carried from
 the dictionary.
+
+**Approval.** A complete mapping is approved by an APPROVER who did not shape
+it: nobody who created it or decided any of its entries can approve it, an
+OWNER included. In a workspace where nobody else could, the one approver can
+ask for a single-operator exception, which is recorded, and every export then
+says the approval was single-operator. The approval lapses back to draft when
+the mapping changes or the schema of either model changes (a table, column,
+type, key or constraint), and the export says which; renaming a model does not
+lapse it. An approved export keeps the model titles it was approved with, and
+notes a model renamed since, for example "(target model since retitled to
+Sales orders)". Approval is available through the API
+(`POST /api/v1/mappings/{document_id}/approve`); the mapping panel does not
+offer it yet.
 
 **API:** `/api/v1/model/{id}/mappings` and `/api/v1/mappings/{document_id}/…`
 (the API reference lists every route).

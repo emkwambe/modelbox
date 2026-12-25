@@ -228,9 +228,11 @@ Update model metadata (title / dialect)
 
 **Request body:** `ModelUpdateRequest`
 
-Changing `target_dialect` to a different value makes a new model version, as a
-graph edit does, so an approval of the previous version no longer covers the
-model. Changing only the title does not.
+Changing `title` or `target_dialect` to a different value makes a new model
+version, as a graph edit does, so an approval of the previous version no longer
+covers the model: the title names the ODCS contract and heads the data
+dictionary. Setting either to the value it already has changes nothing, and
+changing both at once makes one new version.
 
 **Responses:** `200` Successful Response, `422` Validation Error
 
@@ -242,7 +244,10 @@ Every export states its standing, as a label and as a response field,
 - `final` when the model is approved at its current version
   (`POST /model/{id}/approve`) and no blocking decision governing it is open,
   or `final (single-operator exceptions: K)` when K decisions governing it
-  were settled by a single-operator exception.
+  were settled by a single-operator exception. An export rendered in a SQL
+  dialect (DDL, dbt, synthetic seeds) adds `; rendered for D`, because
+  approval covers the model and the dialect is chosen when exporting:
+  `final; rendered for postgres`.
 - Otherwise `draft: open decisions N`, followed by
   `; not approved at version V` if the model is also unapproved, or
   `draft: not approved at version V`.
@@ -253,8 +258,8 @@ open blocking decision by its question and state, and each decision settled by
 a single-operator exception, as "not an independent sign-off". A final label
 adds "Model sign-off is not subject to separation of duties."
 
-`approval` has `label`, `final`, `approved`, `version`,
-`open_blocking_decisions` and `single_operator_decisions` (each with
+`approval` has `label`, `final`, `approved`, `version`, `dialect` (the
+dialect the export was rendered in, or `null`), `open_blocking_decisions` and `single_operator_decisions` (each with
 `decision_id`, `title`, `state` and `settled_by`), `note`, and `lines` (the
 label as the files carry it). Questions are flattened to one line; in comments,
 Jinja delimiters are broken apart (`{{` as `{ {`).
@@ -643,6 +648,38 @@ The document, as above (VIEWER+).
 Delete the document, with its entries and proposals. Its decisions stay in the
 record (MEMBER+). **Responses:** `204`.
 
+### `POST /api/v1/mappings/{document_id}/approve`
+
+Approve a complete document (APPROVER+, a person signed in). **Separation of
+duties:** nobody who created the document or made a content decision on it
+(accepted, edited, authored, declared unmapped, changed or removed an entry)
+may approve it, whatever their role, OWNER included. Rejecting a proposal does
+not count. When nobody else eligible exists (an active member at APPROVER or
+above, outside that set), the body `{"single_operator_exception": true}` asks
+for the exception explicitly; it is refused while anyone else is eligible, and
+when granted it is recorded and shown on every export as single-operator.
+
+An approval covers the document's version and a fingerprint of each model's
+schema content: tables, columns, types, keys and constraints. It lapses back
+to draft when the document changes or either model's schema changes, and the
+document's `approval_lapsed` and the export label name which. A model's title,
+target dialect, descriptions or dictionary fields alone do not lapse it.
+Approving does not change the document's version.
+
+The approval also records both models' titles. While it holds, the export
+names the models by those titles, and a model retitled since is noted beside
+its approved title: `Orders (target model since retitled to Sales orders)`;
+the JSON export lists such models in `document.since_retitled`. A draft export
+shows the source title from when the document was made and the target's
+current title.
+
+The response is the document as above, with `status` (`approved` only while an
+approval holds), `approved_by_email`, `approved_at`,
+`single_operator_exception` and `approval_lapsed`. **Responses:** `200`, `403`
+(an API key, below APPROVER, or someone who shaped the document), `409` (the
+document is incomplete, is already approved as it stands, or an exception is
+asked for while someone else is eligible, or by someone who needs none).
+
 ### `POST /api/v1/mappings/{document_id}/proposals`
 
 Propose candidates for each target column that has no entry (MEMBER+). Each
@@ -697,10 +734,12 @@ The document as `format` = `csv` (default), `markdown`, `html` or `json`
 (VIEWER+). Each has one row per target column, with the completeness line at
 the top, followed by the approval label (CSV `#` lines, Markdown and HTML
 lines, and an `approval` key in JSON; also the response's `approval` field). A
-mapping export is final only when the document is approved and its target
-model has no open blocking decision. No route approves a mapping document yet,
-so every mapping export reads `draft: … mapping document not approved at
-version V`, naming the target model's open blocking decisions. The columns are:
+mapping export is final only when the document's approval holds and its
+target model has no open blocking decision; otherwise it reads `draft: …
+mapping document not approved at version V`, or `draft: … mapping document
+approval lapsed (…)` naming what moved, and names the target model's open
+blocking decisions. A single-operator approval is listed as "not an
+independent sign-off". The columns are:
 
 - the mapping's ID, version, status, approver, approval date and last
   decision;

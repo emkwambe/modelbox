@@ -295,6 +295,10 @@ export interface ExportApproval {
   final: boolean;
   approved: boolean;
   version: number;
+  /** The SQL dialect the export was rendered in; null for one with no dialect. */
+  dialect?: string | null;
+  /** Why an approval no longer holds (a mapping document): the document's version, or either model's schema. */
+  lapsed?: string[];
   open_blocking_decisions: ExportDecision[];
   single_operator_decisions: ExportDecision[];
   note: string | null;
