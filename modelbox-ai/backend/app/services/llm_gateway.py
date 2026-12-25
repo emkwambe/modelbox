@@ -97,6 +97,30 @@ class EgressResidencyError(LLMRouterError):
     """
 
 
+class NoConfiguredProviderError(LLMRouterError):
+    """No provider able to perform the task is configured on this appliance.
+
+    Raised by ``resolve_route`` before any request, so nothing is attempted and
+    nothing is recorded in the ledger. Carries the providers the task supports,
+    each with the variable that configures it, so the caller can say what to set
+    rather than that something failed.
+    """
+
+    def __init__(self, task: str, label: str, supported: list[tuple[str, str | None]]) -> None:
+        self.task = task
+        self.label = label
+        self.supported = supported
+        super().__init__(
+            f"No AI provider is configured for {label} (task '{task}'). "
+            f"It can use: {describe_supported(supported)}."
+        )
+
+
+def describe_supported(supported: list[tuple[str, str | None]]) -> str:
+    """``Anthropic (ANTHROPIC_API_KEY), Ollama (local)``: names and what sets them."""
+    return ", ".join(f"{label} ({env})" if env else f"{label} (local)" for label, env in supported)
+
+
 class ProviderAuthError(LLMRouterError):
     """A provider rejected our credentials.
 
@@ -417,14 +441,73 @@ class LLMGateway:
     def resolve_route(
         self, task: str, llm_override: str | None = None
     ) -> list[str]:
-        """Return the ordered provider chain for ``task``.
+        """Return the ordered chain of configured providers for ``task``.
+
+        The candidates come from :meth:`candidates`; this keeps the ones that are
+        configured, in the same order. With none, it raises
+        :class:`NoConfiguredProviderError` naming every candidate and what
+        configures it, before any request is attempted.
+        """
+        chain = self.candidates(task, llm_override)
+        usable = [p for p in chain if self.is_configured(p)]
+        if not usable:
+            raise NoConfiguredProviderError(
+                task,
+                self.task_label(task),
+                [(self.provider_label(p), self.providers.get(p, {}).get("api_key_env")) for p in chain],
+            )
+        return usable
+
+    def is_configured(self, provider_name: str) -> bool:
+        """Whether the provider's credential is present.
+
+        A provider that declares ``api_key_env`` is configured when that variable
+        is set and not blank. One that declares none (a local runtime the
+        operator runs) has nothing to check, and is kept where it is declared.
+        """
+        env = self.providers.get(provider_name, {}).get("api_key_env")
+        return not env or bool(os.environ.get(env, "").strip())
+
+    def provider_label(self, provider_name: str) -> str:
+        return str(self.providers.get(provider_name, {}).get("label") or provider_name)
+
+    def task_label(self, task: str) -> str:
+        return str(self._config.get("task_routing", {}).get(task, {}).get("label") or task)
+
+    def _also_able(self, declared: list[str]) -> list[str]:
+        """Cloud providers the task does not list, in a region the operator allows.
+
+        Any of them can perform any task: each is a general model behind the
+        same structured-output client. They follow the declared chain, so the
+        declared order stays the preference. A configured key is not consent to
+        send every task to that provider, so an unlisted one is added only if
+        its ``region`` is on ``MODELBOX_FALLTHROUGH_REGIONS`` (default us, eu);
+        one with no region is never added. Local runtimes are never added: an
+        operator's own infrastructure is used where it is declared.
+        """
+        return [
+            name for name, provider in self.providers.items()
+            if name not in declared
+            and provider.get("api_key_env")
+            and provider.get("egress") not in _LOCAL_EGRESS
+            and self._fallthrough_allowed(provider)
+        ]
+
+    def _fallthrough_allowed(self, provider: dict[str, Any]) -> bool:
+        region = str(provider.get("region") or "").lower()
+        return bool(region) and region in self._settings.fallthrough_region_set
+
+    def candidates(self, task: str, llm_override: str | None = None) -> list[str]:
+        """Every provider ``task`` may use, in preference order, configured or not.
 
         Precedence:
           1. an explicit ``llm_override`` (validated against known providers),
           2. air-gapped overrides when zero-egress mode is active,
-          3. the task's ``primary`` + ``fallback`` list.
+          3. the task's ``primary`` + ``fallback`` list, followed by every other
+             cloud provider that has a credential variable.
 
-        In air-gapped mode any cloud provider is stripped from the chain.
+        In air-gapped mode any cloud provider is stripped, and the task's
+        residency pin is applied to the whole list.
         """
         if llm_override:
             if llm_override not in self.providers:
@@ -437,7 +520,8 @@ class LLMGateway:
                 route = self._config.get("task_routing", {}).get(task)
             if route is None:
                 raise LLMRouterError(f"No routing rule defined for task: {task}")
-            chain = [route["primary"], *route.get("fallback", [])]
+            declared = [route["primary"], *route.get("fallback", [])]
+            chain = declared + self._also_able(declared)
 
         if self._settings.is_airgapped:
             chain = [p for p in chain if self._is_local(p)]
@@ -606,6 +690,14 @@ class LLMGateway:
                     f"the header would fail at the provider."
                 )
             headers[header_name] = value
+        # Optional headers are sent when their variable is set and omitted when
+        # it is not. Anthropic's workspace id is one: identity-linked keys need
+        # it, and a standard key works without it. Declaring it as required
+        # refused every request from a standard key, before it was sent.
+        for header_name, env_name in (provider.get("optional_headers") or {}).items():
+            value = os.environ.get(env_name)
+            if value:
+                headers[header_name] = value
         if headers:
             kwargs["extra_headers"] = headers
         # Global call settings last: every provider in every chain gets the
@@ -878,6 +970,101 @@ class LLMGateway:
         raise LLMRouterError(
             f"All providers exhausted for task '{task}'. Last error: {last_error}"
         )
+
+    # -- configuration status -------------------------------------------------
+    def _ready(self, chain: list[str]) -> bool:
+        """Whether a routed chain holds a provider known to be usable here.
+
+        A configured cloud provider is. A local runtime counts only in air-gapped
+        mode, the only mode in which the appliance runs one; elsewhere it is
+        tried where declared, but nothing confirms it is running.
+        """
+        if self._settings.is_airgapped:
+            return bool(chain)
+        return any(self._egress_class(p) not in _LOCAL_EGRESS for p in chain)
+
+    def readiness(self) -> dict[str, dict[str, Any]]:
+        """Per task: whether it can run, through which providers, and what it supports.
+
+        Names and variable names only, never a credential's value, so it can be
+        served on ``/health``.
+        """
+        report: dict[str, dict[str, Any]] = {}
+        for task in self._config.get("task_routing", {}):
+            entry: dict[str, Any] = {"label": self.task_label(task)}
+            try:
+                supported = self.candidates(task)
+            except LLMRouterError as exc:
+                entry.update(ready=False, providers=[], supports=[], problem=str(exc))
+                report[task] = entry
+                continue
+            chain = [p for p in supported if self.is_configured(p)]
+            entry.update(
+                ready=self._ready(chain),
+                providers=chain,
+                supports=[
+                    {"provider": p, "label": self.provider_label(p),
+                     "key": self.providers.get(p, {}).get("api_key_env")}
+                    for p in supported
+                ],
+            )
+            report[task] = entry
+        return report
+
+    def configuration_problems(self) -> list[str]:
+        """Every missing or invalid provider setting, in plain words.
+
+        Logged at start-up and served on ``/health``. Each names the variable or
+        the router entry to fix, and never quotes a value.
+        """
+        problems: list[str] = []
+        for name, provider in self.providers.items():
+            label = self.provider_label(name)
+            env = provider.get("api_key_env")
+            value = os.environ.get(env, "") if env else ""
+            if value and (value != value.strip() or value.strip()[:1] in "\"'﻿"
+                          or value.strip()[-1:] in "\"'"):
+                problems.append(
+                    f"{env} ({label}) has spaces, quotes or a byte-order mark around "
+                    f"its value. Remove them in .env and restart."
+                )
+            if value.strip():
+                for header, header_env in (provider.get("headers") or {}).items():
+                    if not os.environ.get(header_env):
+                        problems.append(
+                            f"{label} requires {header_env} (sent as the {header} "
+                            f"header), which is not set. Set it in .env and restart, "
+                            f"or remove the declaration from the router configuration."
+                        )
+        for task, route in self._config.get("task_routing", {}).items():
+            label = self.task_label(task)
+            for name in [route.get("primary"), *route.get("fallback", [])]:
+                if name not in self.providers:
+                    problems.append(
+                        f"{label} names provider '{name}', which the router "
+                        f"configuration does not define."
+                    )
+        for task, entry in self.readiness().items():
+            if entry["ready"]:
+                continue
+            if "problem" in entry:
+                problems.append(f"{entry['label']}: {entry['problem']}")
+                continue
+            keys = [s["key"] for s in entry["supports"]
+                    if s["key"] and self._egress_class(s["provider"]) not in _LOCAL_EGRESS]
+            local = [s["label"] for s in entry["supports"]
+                     if self._egress_class(s["provider"]) in _LOCAL_EGRESS
+                     and self.is_configured(s["provider"])]
+            message = f"No AI provider is configured for {entry['label']}."
+            if keys:
+                message += f" Set one of {', '.join(keys)} in .env and restart."
+            if local:
+                message += (
+                    f" Without one it tries only {', '.join(local)}, which this "
+                    f"appliance runs in air-gapped mode."
+                )
+            problems.append(message)
+        return problems
 
 
 _gateway: LLMGateway | None = None

@@ -150,6 +150,27 @@ class Settings(BaseSettings):
         ),
         description="Permit outbound LLM provider calls. Off by default.",
     )
+    # Regions a task may fall through to when a provider it does not list is
+    # configured. Having a key is not consent to send every task there: a task
+    # uses every provider it lists, and an unlisted one only if its `region`
+    # in the router is on this list.
+    fallthrough_regions: str = Field(
+        default="us,eu",
+        validation_alias=AliasChoices(
+            "MODELBOX_FALLTHROUGH_REGIONS", "fallthrough_regions"
+        ),
+        description=(
+            "Comma-separated regions (us, eu, apac) an AI task may fall through to "
+            "beyond the providers it lists. Default: us,eu."
+        ),
+    )
+
+    @property
+    def fallthrough_region_set(self) -> frozenset[str]:
+        """The allow-list as lower-case region names, blanks dropped."""
+        return frozenset(
+            part.strip().lower() for part in self.fallthrough_regions.split(",") if part.strip()
+        )
 
     # --- Authentication (Slice 3A) -------------------------------------------
     jwt_secret: str = Field(

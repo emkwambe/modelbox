@@ -176,10 +176,31 @@ Qwen & DeepSeek open-weights locally), and **local/air-gapped** (Ollama, vLLM).
 New providers are pure config — any OpenAI-compatible endpoint uses
 `type: openai_compatible` with a `base_url` + `api_key_env` (no code changes).
 
-> **Data-residency note:** the APAC *cloud* providers (DeepSeek, Kimi) are wired
-> as **opt-in fallbacks**, never primaries for sensitive tasks. Sending schema
-> metadata to any third-party cloud has residency/compliance implications —
-> use `AIRGAPPED=true` with local open-weights.
+**One US or EU key is enough.** A task uses every provider its chain in the
+router lists that has a key set, in that order. After them it may fall through
+to a cloud provider it does not list, but only one in a region on
+`MODELBOX_FALLTHROUGH_REGIONS`, an operator-set allow-list that defaults to
+`us,eu`. Having a key configured is not consent to send every task there. So
+any single US or EU provider key (Anthropic, OpenAI, Gemini, Mistral) makes
+every AI task available. A local runtime (Ollama) is tried only where a task
+lists it. With no usable provider a task fails before any request, naming the
+providers it supports and the variable for each. The egress ledger records
+which provider each request went to, including the one that answered.
+`ANTHROPIC_WORKSPACE_ID` is needed only for an Anthropic identity-linked key; a
+standard key works without it.
+
+`GET /health` reports, under `providers`, which AI tasks can run and any missing
+or invalid provider setting, named by variable and never by value. The backend
+logs the same at start-up.
+
+> **Data-residency note:** the APAC *cloud* providers (DeepSeek, Kimi) are never
+> primaries, and are used only by the tasks whose chains list them, when their
+> key is set. Other tasks never fall through to them unless the operator adds
+> `apac` to `MODELBOX_FALLTHROUGH_REGIONS`. Each task's residency pin
+> (`max_egress_class`) still applies on top. Leave their keys unset to keep
+> schema metadata out of APAC entirely. Sending schema metadata to any third-party cloud
+> has residency/compliance implications — use `AIRGAPPED=true` with local
+> open-weights.
 
 ## SQL dialects
 

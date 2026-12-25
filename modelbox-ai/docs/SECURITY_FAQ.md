@@ -97,6 +97,17 @@ allowance.
 as one.** If a call to a US provider fails and the chain moves to an EU one,
 that is two requests that left your network and two rows.
 
+**A key is not consent to send every task to that provider.** A task uses the
+providers its chain lists, in order, if their keys are set. After them it may
+fall through to a provider it does not list only if that provider's region is
+on `MODELBOX_FALLTHROUGH_REGIONS`, which you set, and which defaults to
+`us,eu`. So an APAC provider (DeepSeek, Moonshot) serves only the tasks that
+list it, unless you add `apac`. A provider whose key is unset is never
+contacted. The residency pin applies to the whole list as well, so neither a
+key nor the allow-list widens a task's permitted classes. The egress ledger
+records which provider each request went to. To keep a provider out of every
+task, leave its key unset.
+
 ---
 
 ## 3. How do we stop it?

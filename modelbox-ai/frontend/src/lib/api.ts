@@ -49,6 +49,7 @@ import type {
   IntrospectRequest,
   JobCreatedResponse,
   JobStatus,
+  HealthResponse,
   MemberInfo,
   ModelInfo,
   Relationship,
@@ -325,6 +326,12 @@ export async function enqueueSynthesis(
 
 export async function getJob(jobId: string): Promise<JobStatus> {
   const { data } = await apiClient.get<JobStatus>(`/jobs/${jobId}`);
+  return data;
+}
+
+/** The backend's `/health`, through the same-origin rewrite at `/api/health`. */
+export async function getHealth(): Promise<HealthResponse> {
+  const { data } = await axios.get<HealthResponse>('/api/health', { timeout: 10_000 });
   return data;
 }
 

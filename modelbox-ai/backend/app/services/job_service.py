@@ -21,10 +21,12 @@ from app.services.llm_gateway import (
     EgressResidencyError,
     LLMGateway,
     LLMRouterError,
+    NoConfiguredProviderError,
     ProviderAuthError,
     ProviderCallsDisabledError,
     ProviderRateLimitError,
     ProviderSchemaError,
+    describe_supported,
 )
 from app.services.synthesis_engine import SynthesisEngine
 
@@ -105,6 +107,15 @@ _INTERNAL_ERROR = (
 
 def user_message(exc: BaseException, job_id: uuid.UUID) -> str:
     """The plain-language account of a failed job, stored on it and shown to people."""
+    if isinstance(exc, NoConfiguredProviderError):
+        # Built from the router configuration, not from the exception's text:
+        # which providers the task can use, and the variable that sets each.
+        return (
+            f"No AI provider is configured for {exc.label}. It can use "
+            f"{describe_supported(exc.supported)}. An operator can set one of "
+            f"these in the appliance's .env file, then restart it. "
+            f"Reference: job {job_id}."
+        )
     message = next(
         (text for klass, text in _USER_MESSAGES if isinstance(exc, klass)),
         _INTERNAL_ERROR,
