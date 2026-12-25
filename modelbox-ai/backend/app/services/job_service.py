@@ -26,6 +26,7 @@ from app.services.llm_gateway import (
     ProviderCallsDisabledError,
     ProviderRateLimitError,
     ProviderSchemaError,
+    ProviderTrace,
     describe_supported,
 )
 from app.services.synthesis_engine import SynthesisEngine
@@ -167,6 +168,7 @@ class JobService:
         job.status = "PROCESSING"
         await session.flush()
 
+        trace = ProviderTrace()
         try:
             engine = SynthesisEngine(session, gateway)
             request = SynthesizeRequest(
@@ -180,13 +182,19 @@ class JobService:
             # the ledger the same attribution the HTTP route supplies. The job
             # row carries both, which is why an async synthesis is still
             # accountable to a person rather than to "the worker".
-            result = await engine.synthesize(request, user_id=job.user_id)
+            result = await engine.synthesize(
+                request, user_id=job.user_id, trace=trace
+            )
             job.result_model_id = result.model_id
             job.status = "COMPLETED"
+            job.provider = trace.provider
         except Exception as exc:  # broad: record any failure on the job
             # The detail goes to the log; the job keeps the plain account.
             logger.exception("Synthesis job %s failed", job_id)
             job.status = FAILED
             job.error_message = user_message(exc, job_id)
+        # A failed job kept no output, so it names no provider and lists every
+        # one it contacted.
+        job.also_contacted = [p for p in trace.contacted if p != job.provider]
         await session.flush()
         return str(job.status)

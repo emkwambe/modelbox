@@ -30,6 +30,11 @@ accepted after the upgrade; a downgrade with a row of the new kind keeps it and
 the wider CHECK, which still refuses an unknown kind; a re-upgrade leaves every
 row as it was.
 
+0034 (the providers on a synthesis job): its two columns are absent at 0033, and
+nullable with no backfill after the upgrade; a downgrade drops them and nothing
+else; upgrading again brings them back empty. In the populated upgrade, jobs
+written at 0019 are at head as they were, naming no provider.
+
 After it: every model and ledger row is still there, ``scope`` was backfilled
 from ``workspace_id``, the key was backfilled to ``VIEWER``, no existing user
 became the appliance owner, and both ledgers refuse rewrites.
@@ -174,7 +179,8 @@ def upgraded(server: str, release_worktree: Path) -> dict:
     # The gold models, plus the one written in the pre-0025 shape at 0024 and
     # the PII shapes written at 0025.
     return {"dsn": dsn, "models": len(seeded["models"]) + 2, "legacy_model": seeded["legacy_model"],
-            "pii_model": seeded["pii_model"], "pii_before": seeded["pii_before"]}
+            "pii_model": seeded["pii_model"], "pii_before": seeded["pii_before"],
+            "jobs_before": seeded["jobs_before"]}
 
 
 async def _populate_and_upgrade(dsn: str, seeded: dict) -> None:
@@ -210,6 +216,8 @@ async def _populate_and_upgrade(dsn: str, seeded: dict) -> None:
         "(:a1, 'MODEL_UPDATED', 'SUCCESS', :w), (:a2, 'AUTH_LOGIN', 'SUCCESS', NULL)",
         a1=uuid.uuid4(), a2=uuid.uuid4(), w=workspace_id,
     )
+    await _seed_synthesis_jobs(dsn, workspace_id, user_id)
+    seeded["jobs_before"] = await _job_rows(dsn)
 
     _upgrade_to(BACKEND, dsn, "0024_column_source_type")
     seeded["legacy_model"] = await _seed_legacy_keys(dsn, workspace_id)
@@ -222,6 +230,28 @@ async def _populate_and_upgrade(dsn: str, seeded: dict) -> None:
         for r in await _fetch(dsn, "SELECT column_id, is_pii, pii_type FROM entity_columns")}
 
     _upgrade_to(BACKEND, dsn, "head")
+
+
+async def _seed_synthesis_jobs(dsn: str, workspace_id: uuid.UUID, user_id: uuid.UUID) -> None:
+    """A completed job linked to a model, and a failed one, as they were before 0034."""
+    model_id = uuid.uuid4()
+    linked = (await _fetch(dsn, "SELECT model_id FROM data_models WHERE workspace_id = :w LIMIT 1", w=workspace_id))
+    if linked:
+        model_id = linked[0]["model_id"]
+    else:
+        await _execute(dsn, "INSERT INTO data_models (model_id, workspace_id, title) VALUES (:m, :w, 'T')",
+                       m=model_id, w=workspace_id)
+    for status, result, error in (("COMPLETED", model_id, None), ("FAILED", None, "It failed.")):
+        await _execute(
+            dsn,
+            "INSERT INTO synthesis_jobs (job_id, workspace_id, user_id, status, prompt, paradigm, result_model_id, "
+            "error_message) VALUES (:j, :w, :u, :s, 'track orders', '3NF', :m, :e)",
+            j=uuid.uuid4(), w=workspace_id, u=user_id, s=status, m=result, e=error)
+
+
+async def _job_rows(dsn: str) -> list[dict]:
+    """Every synthesis job, whole, in a stable order."""
+    return await _fetch(dsn, "SELECT * FROM synthesis_jobs ORDER BY job_id")
 
 
 async def _seed_pii(dsn: str, workspace_id: uuid.UUID) -> uuid.UUID:
@@ -377,7 +407,15 @@ async def test_0025_converts_the_seeded_gold_models_with_nothing_to_list(upgrade
 
 async def test_the_database_reached_head(upgraded) -> None:
     rows = await _fetch(upgraded["dsn"], "SELECT version_num FROM alembic_version")
-    assert rows == [{"version_num": "0033_domain_owner_event"}]
+    assert rows == [{"version_num": "0034_synthesis_job_provider"}]
+
+
+async def test_0034_keeps_every_earlier_job_and_names_no_provider(upgraded) -> None:
+    """No backfill: a job that ran before 0034 is as it was, with both columns NULL."""
+    before = upgraded["jobs_before"]
+    assert {j["status"] for j in before} == {"COMPLETED", "FAILED"}, "fixture sanity: both kinds were seeded"
+    assert not any(_NO_PROVIDERS.keys() & j.keys() for j in before), "fixture sanity: neither column existed yet"
+    assert await _job_rows(upgraded["dsn"]) == [{**j, **_NO_PROVIDERS} for j in before]
 
 
 async def test_0032_records_no_decision_by_itself(upgraded) -> None:
@@ -552,6 +590,57 @@ async def _check_0033(dsn: str) -> None:
     assert await _decision_rows(dsn) == kept, "a re-upgrade lost or changed a decision row"
     with pytest.raises(sa.exc.IntegrityError, match="ck_decision_events_kind"):
         await insert("voted")
+
+
+# --- 0034: the provider on a synthesis job ----------------------------------------
+
+
+_NO_PROVIDERS = {"provider": None, "also_contacted": None}
+
+
+def test_0034_adds_its_columns_and_a_downgrade_drops_only_them(server: str) -> None:
+    """The columns are absent at 0033; the upgrade adds them, nullable, with no
+    backfill. A downgrade drops them and leaves the rest of each job as it was;
+    upgrading again brings them back empty."""
+    asyncio.run(_check_0034(_database(server, "round_0034")))
+
+
+async def _provider_columns(dsn: str) -> list[dict]:
+    return await _fetch(
+        dsn, "SELECT column_name, data_type, character_maximum_length AS length, is_nullable, column_default "
+             "FROM information_schema.columns WHERE table_name = 'synthesis_jobs' "
+             "AND column_name IN ('provider', 'also_contacted') ORDER BY column_name")
+
+
+async def _check_0034(dsn: str) -> None:
+    _upgrade_to(BACKEND, dsn, "0033_domain_owner_event")
+    workspace_id, user_id = uuid.uuid4(), uuid.uuid4()
+    await _execute(dsn, "INSERT INTO workspaces (workspace_id, name) VALUES (:w, 'W')", w=workspace_id)
+    await _execute(dsn, "INSERT INTO users (user_id, email, hashed_password) VALUES (:u, 'j@example.com', 'x')",
+                   u=user_id)
+    await _seed_synthesis_jobs(dsn, workspace_id, user_id)
+    before = await _job_rows(dsn)
+    # Control: the upgrade is what adds the columns.
+    assert await _provider_columns(dsn) == []
+
+    _upgrade_to(BACKEND, dsn, "head")
+    assert await _provider_columns(dsn) == [
+        {"column_name": "also_contacted", "data_type": "json", "length": None, "is_nullable": "YES",
+         "column_default": None},
+        {"column_name": "provider", "data_type": "character varying", "length": 64, "is_nullable": "YES",
+         "column_default": None}]
+    assert await _job_rows(dsn) == [{**j, **_NO_PROVIDERS} for j in before]
+    await _execute(dsn, "UPDATE synthesis_jobs SET provider = 'anthropic_cloud', "
+                        "also_contacted = CAST(:others AS JSON)", others='["openai_cloud"]')
+
+    result = _alembic(BACKEND, dsn, "downgrade", "0033_domain_owner_event")
+    assert result.returncode == 0, result.stderr[-3000:]
+    assert await _fetch(dsn, "SELECT version_num FROM alembic_version") == [{"version_num": "0033_domain_owner_event"}]
+    assert await _provider_columns(dsn) == []
+    assert await _job_rows(dsn) == before, "a downgrade lost or changed more than its own columns"
+
+    _upgrade_to(BACKEND, dsn, "head")
+    assert await _job_rows(dsn) == [{**j, **_NO_PROVIDERS} for j in before]
 
 
 # Each CHECK: (table, constraint, a valid row's columns, the change that breaks

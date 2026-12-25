@@ -327,6 +327,21 @@ class JobStatusResponse(BaseModel):
     status: str
     result_model_id: uuid.UUID | None = None
     error: str | None = None
+    provider: str | None = Field(
+        default=None,
+        description=(
+            "The AI provider whose output became the model, by its router name. Null "
+            "until the job completes, and for a job that ran before this was recorded."
+        ),
+    )
+    also_contacted: list[str] | None = Field(
+        default=None,
+        description=(
+            "Every other AI provider the job sent a request to, in order of first "
+            "contact. Null until the job ends, and for a job that ran before this was "
+            "recorded."
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -226,6 +226,7 @@ def _check_both_completed_on_the_ledger(url: str, job_ids: list[uuid.UUID]) -> N
     jobs = _jobs(url)
     models = {_as_uuid(m) for (m,) in _query(url, "SELECT model_id FROM data_models")}
     ledger = _query(url, "SELECT workspace_id, event FROM egress_audit")
+    providers = {_as_uuid(j): p for j, p in _query(url, "SELECT job_id, provider FROM synthesis_jobs")}
     workspaces = {_as_uuid(j): _as_uuid(w) for j, w in
                   _query(url, "SELECT job_id, workspace_id FROM synthesis_jobs")}
     for number, job_id in enumerate(job_ids, start=1):
@@ -239,6 +240,8 @@ def _check_both_completed_on_the_ledger(url: str, job_ids: list[uuid.UUID]) -> N
         assert attempts >= 1 and attempts == successes, (
             f"job {number} wrote {events} to the egress ledger"
         )
+        # Committed by the worker; test_job_provider.py covers which one it is.
+        assert providers[job_id] == "stub_cloud", f"job {number} names provider {providers[job_id]!r}"
 
 
 @_POSTGRES

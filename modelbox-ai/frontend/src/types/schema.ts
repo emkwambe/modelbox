@@ -563,6 +563,10 @@ export interface JobStatus {
   status: JobStatusValue;
   result_model_id?: string | null;
   error?: string | null;
+  /** The AI provider whose output became the model; null until the job completes. */
+  provider?: string | null;
+  /** Every other AI provider the job sent a request to; null until it ends. */
+  also_contacted?: string[] | null;
 }
 
 /** One provider an AI task can use, and the variable that configures it. */

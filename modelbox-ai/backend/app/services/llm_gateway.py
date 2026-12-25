@@ -21,6 +21,7 @@ import os
 import re
 import uuid
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -383,6 +384,32 @@ def classify_provider_failure(exc: BaseException) -> type[LLMRouterError]:
     return UnclassifiedProviderError
 
 
+@dataclass
+class ProviderTrace:
+    """Which providers a piece of work contacted, and whose output it uses.
+
+    The gateway fills it in. A caller that asks twice and keeps the earlier
+    answer says so with :meth:`keep`, because only the caller knows which output
+    was kept. The egress ledger remains the full record.
+    """
+
+    #: Every provider a request was sent to, once each, in order of first contact.
+    contacted: list[str] = field(default_factory=list)
+    #: The provider whose output is in use: the last to answer, unless `keep` says otherwise.
+    provider: str | None = None
+
+    def contacting(self, provider: str) -> None:
+        if provider not in self.contacted:
+            self.contacted.append(provider)
+
+    def answered(self, provider: str) -> None:
+        self.provider = provider
+
+    def keep(self, provider: str | None) -> None:
+        """An earlier answer was kept, and the ones after it discarded."""
+        self.provider = provider
+
+
 class LLMGateway:
     """Task-routed, structured-output LLM client with failover."""
 
@@ -716,6 +743,7 @@ class LLMGateway:
         messages: list[dict[str, Any]],
         temperature: float,
         call_kwargs: dict[str, Any],
+        trace: ProviderTrace | None = None,
     ) -> TModel:
         """Make one provider request, recorded on every path through it.
 
@@ -755,6 +783,9 @@ class LLMGateway:
                 f"not in the permitted set {sorted(permitted_egress)}."
             )
         await self._ledger.record_attempt(attempt)
+        # Here, so a provider is traced exactly when the ledger has its ATTEMPT row.
+        if trace is not None:
+            trace.contacting(attempt.provider)
         try:
             result: TModel = await self.client.chat.completions.create(
                 response_model=response_model,
@@ -799,6 +830,7 @@ class LLMGateway:
         temperature: float,
         max_retries: int,
         call_kwargs: dict[str, Any],
+        trace: ProviderTrace | None = None,
     ) -> TModel:
         """One provider: a request, then up to ``max_retries`` schema re-asks.
 
@@ -823,6 +855,7 @@ class LLMGateway:
                     messages=request,
                     temperature=temperature,
                     call_kwargs=call_kwargs,
+                    trace=trace,
                 )
             except (EgressLedgerError, EgressResidencyError, EgressPolicyError):
                 raise
@@ -846,6 +879,7 @@ class LLMGateway:
         model_id: uuid.UUID | None = None,
         user_id: uuid.UUID | None = None,
         workspace_id: uuid.UUID | None = None,
+        trace: ProviderTrace | None = None,
     ) -> TModel:
         """Run a structured completion for ``task`` with automatic failover.
 
@@ -853,6 +887,9 @@ class LLMGateway:
         response that validates against ``response_model`` wins. Each provider
         gets up to ``max_retries`` schema re-asks, owned by the gateway so each
         one is a ledger attempt of its own (`_call_with_schema_retries`).
+
+        ``trace``, when given, is told of every provider this call contacts and
+        of the one that answers. One trace can follow several calls.
         """
         # ---- fail-closed gate, before anything is constructed ---------------
         # Placed ahead of `self.client` deliberately: a refusal that fires after
@@ -912,7 +949,7 @@ class LLMGateway:
                 call_kwargs = self._litellm_kwargs(provider_name)
                 model = str(call_kwargs.get("model", "unknown"))
                 logger.info("Routing task '%s' -> provider '%s'", task, provider_name)
-                return await self._call_with_schema_retries(
+                result = await self._call_with_schema_retries(
                     new_attempt=new_attempt,
                     permitted_egress=permitted,
                     response_model=response_model,
@@ -920,6 +957,7 @@ class LLMGateway:
                     temperature=temp,
                     max_retries=max_retries,
                     call_kwargs=call_kwargs,
+                    trace=trace,
                 )
             except (EgressLedgerError, EgressResidencyError, EgressPolicyError):
                 # Never failed over, for the same reason in three guises. A
@@ -957,6 +995,9 @@ class LLMGateway:
                         f"it in _FAILURE_SIGNATURES if failing over is correct."
                     ) from exc
                 continue
+            if trace is not None:
+                trace.answered(provider_name)
+            return result
 
         # Report the failure that most needs acting on, not the last one that
         # happened to occur. A chain ending on a 429 whose first provider had an
