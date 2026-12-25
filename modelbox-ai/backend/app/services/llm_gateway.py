@@ -475,11 +475,14 @@ class LLMGateway:
         return str(self._config.get("task_routing", {}).get(task, {}).get("label") or task)
 
     def _also_able(self, declared: list[str]) -> list[str]:
-        """Cloud providers with a credential variable the task does not list.
+        """Cloud providers the task does not list, in a region the operator allows.
 
         Any of them can perform any task: each is a general model behind the
         same structured-output client. They follow the declared chain, so the
-        declared order stays the preference. Local runtimes are never added: an
+        declared order stays the preference. A configured key is not consent to
+        send every task to that provider, so an unlisted one is added only if
+        its ``region`` is on ``MODELBOX_FALLTHROUGH_REGIONS`` (default us, eu);
+        one with no region is never added. Local runtimes are never added: an
         operator's own infrastructure is used where it is declared.
         """
         return [
@@ -487,7 +490,12 @@ class LLMGateway:
             if name not in declared
             and provider.get("api_key_env")
             and provider.get("egress") not in _LOCAL_EGRESS
+            and self._fallthrough_allowed(provider)
         ]
+
+    def _fallthrough_allowed(self, provider: dict[str, Any]) -> bool:
+        region = str(provider.get("region") or "").lower()
+        return bool(region) and region in self._settings.fallthrough_region_set
 
     def candidates(self, task: str, llm_override: str | None = None) -> list[str]:
         """Every provider ``task`` may use, in preference order, configured or not.

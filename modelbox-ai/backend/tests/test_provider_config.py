@@ -73,6 +73,10 @@ class APIConnectionError(Exception):
     """Named like litellm's, which the gateway classifies by class name."""
 
 
+class AuthenticationError(Exception):
+    """Named like litellm's: a provider refusing the key, which fails over."""
+
+
 @pytest.fixture
 def keys(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
     """Clear every provider variable, then set exactly the ones given."""
@@ -86,11 +90,12 @@ def keys(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
     return _set
 
 
-def _gateway(path: Path = ROUTER_PATH, *, outcomes: list[object] | None = None
-             ) -> tuple[LLMGateway, StubProviderClient, RecordingLedger]:
+def _gateway(path: Path = ROUTER_PATH, *, outcomes: list[object] | None = None,
+             **settings: Any) -> tuple[LLMGateway, StubProviderClient, RecordingLedger]:
     ledger = RecordingLedger()
     gateway = LLMGateway(
-        Settings(model_router_config_path=str(path), allow_provider_calls=True),  # type: ignore[call-arg]
+        Settings(model_router_config_path=str(path), allow_provider_calls=True,  # type: ignore[call-arg]
+                 **settings),
         ledger=ledger,
     )
     client = StubProviderClient(outcomes if outcomes is not None else [_Result()])
@@ -262,19 +267,102 @@ async def test_with_no_provider_configured_synthesis_names_what_it_supports(
     assert ".env" in shown
 
 
-CLOUD_KEYS = sorted(
-    p["api_key_env"] for p in ROUTER["providers"].values()
-    if p.get("api_key_env") and p["egress"] != "local"
-)
+def _cloud_keys(*regions: str) -> list[str]:
+    return sorted(
+        p["api_key_env"] for p in ROUTER["providers"].values()
+        if p.get("api_key_env") and p["egress"] != "local" and p.get("region") in regions
+    )
 
 
-@pytest.mark.parametrize("key", CLOUD_KEYS)
-def test_any_single_cloud_key_makes_every_task_available(
+def test_every_cloud_provider_declares_a_region() -> None:
+    """Without one a provider is never a fall-through, which must be deliberate."""
+    for name, provider in ROUTER["providers"].items():
+        if provider["egress"] != "local":
+            assert provider.get("region") in {"us", "eu", "apac"}, name
+
+
+@pytest.mark.parametrize("key", _cloud_keys("us", "eu"))
+def test_any_single_us_or_eu_key_makes_every_task_available(
     key: str, keys: Callable[..., None]
 ) -> None:
     keys(**{key: SECRET})
     report = _gateway()[0].readiness()
     assert report and all(entry["ready"] for entry in report.values()), report
+
+
+@pytest.mark.parametrize("key", _cloud_keys("apac"))
+def test_an_apac_key_serves_only_the_tasks_that_list_it(
+    key: str, keys: Callable[..., None]
+) -> None:
+    keys(**{key: SECRET})
+    provider = next(n for n, p in ROUTER["providers"].items() if p.get("api_key_env") == key)
+    for task, entry in _gateway()[0].readiness().items():
+        route = ROUTER["task_routing"][task]
+        listed = provider in [route["primary"], *route.get("fallback", [])]
+        assert entry["ready"] is listed, (task, entry)
+
+
+# --- Fall-through is limited to regions the operator allows ----------------------
+
+# The trainer lists Anthropic, OpenAI and Ollama, and not DeepSeek.
+UNLISTING_TASK = "socratic_tutoring"
+
+
+async def _anthropic_fails(**settings: Any) -> tuple[RecordingLedger, BaseException | None]:
+    gateway, _, ledger = _gateway(
+        outcomes=[AuthenticationError("key refused"),
+                  APIConnectionError("ollama-engine unreachable"), _Result()],
+        **settings,
+    )
+    try:
+        await gateway.structured_completion(UNLISTING_TASK, "explain grain", Trivial)
+    except LLMRouterError as exc:
+        return ledger, exc
+    return ledger, None
+
+
+def _check_deepseek_never_contacted(ledger: RecordingLedger) -> None:
+    """The check, shared by the test and its negative control."""
+    reached = {str(r["provider"]) for r in ledger.rows}
+    assert "deepseek_cloud" not in reached, f"the task fell through to DeepSeek: {sorted(reached)}"
+
+
+async def test_an_unlisted_apac_provider_is_not_a_fallthrough_by_default(
+    keys: Callable[..., None],
+) -> None:
+    route = ROUTER["task_routing"][UNLISTING_TASK]
+    assert "deepseek_cloud" not in [route["primary"], *route.get("fallback", [])]
+    keys(ANTHROPIC_API_KEY=SECRET, DEEPSEEK_API_KEY=SECRET)
+    ledger, failure = await _anthropic_fails()
+    _check_deepseek_never_contacted(ledger)
+    assert failure is not None, "with Anthropic failing, nothing allowed was left"
+
+
+async def test_with_apac_allowed_the_task_falls_through_and_the_ledger_names_it(
+    keys: Callable[..., None],
+) -> None:
+    keys(ANTHROPIC_API_KEY=SECRET, DEEPSEEK_API_KEY=SECRET)
+    ledger, failure = await _anthropic_fails(fallthrough_regions="us,eu,apac")
+    assert failure is None
+    # The ledger records which provider actually ran.
+    assert [(r["provider"], r["event"]) for r in ledger.rows][-1] == ("deepseek_cloud", "SUCCESS")
+
+
+async def test_negative_control_without_the_allow_list_check_it_falls_through(
+    keys: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(LLMGateway, "_fallthrough_allowed", lambda self, provider: True)
+    keys(ANTHROPIC_API_KEY=SECRET, DEEPSEEK_API_KEY=SECRET)
+    ledger, _ = await _anthropic_fails()
+    with pytest.raises(AssertionError, match="the task fell through to DeepSeek"):
+        _check_deepseek_never_contacted(ledger)
+
+
+def test_the_allow_list_reads_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MODELBOX_FALLTHROUGH_REGIONS", " US , apac ,")
+    assert Settings().fallthrough_region_set == {"us", "apac"}  # type: ignore[call-arg]
+    monkeypatch.setenv("MODELBOX_FALLTHROUGH_REGIONS", "us,eu")
+    assert Settings().fallthrough_region_set == {"us", "eu"}  # type: ignore[call-arg]
 
 
 def test_readiness_says_which_tasks_can_run(keys: Callable[..., None]) -> None:

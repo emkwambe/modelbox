@@ -31,6 +31,7 @@ settings:
 providers:
   anthropic_cloud:
     label: "Anthropic"
+    region: "us"
     type: "anthropic"
     api_key_env: "ANTHROPIC_API_KEY"
     default_model: "claude-sonnet-4-5-20250929"
@@ -44,6 +45,7 @@ providers:
 
   openai_cloud:
     label: "OpenAI"
+    region: "us"
     type: "openai"
     api_key_env: "OPENAI_API_KEY"
     default_model: "gpt-4o"
@@ -51,6 +53,7 @@ providers:
 
   gemini_cloud:
     label: "Google Gemini"
+    region: "us"
     type: "gemini"
     api_key_env: "GEMINI_API_KEY"
     # `gemini-1.5-pro` returns 404 "no longer available to new users", as do
@@ -63,6 +66,7 @@ providers:
 
   mistral_cloud:
     label: "Mistral"
+    region: "eu"
     type: "mistral"
     api_key_env: "MISTRAL_API_KEY"
     # EU-sovereign endpoint for GDPR-constrained workloads.
@@ -74,6 +78,7 @@ providers:
   # for sensitive tasks; see README on data-residency considerations.
   deepseek_cloud:
     label: "DeepSeek"
+    region: "apac"
     type: "openai_compatible"
     base_url: "https://api.deepseek.com/v1"
     api_key_env: "DEEPSEEK_API_KEY"
@@ -82,6 +87,7 @@ providers:
 
   kimi_cloud:
     label: "Moonshot Kimi"
+    region: "apac"
     type: "openai_compatible"
     base_url: "https://api.moonshot.ai/v1"
     api_key_env: "MOONSHOT_API_KEY"
@@ -147,14 +153,18 @@ egress_policy:
 # and `unstructured_doc_parsing` (customer PRD text, with an APAC fallback) is
 # the first one worth a decision.
 #
-# A chain is a **preference**, not a limit. The gateway tries the providers
-# listed here that are configured, in this order, then every other configured
-# cloud provider, in the order of the providers block. A cloud provider is
-# configured when its `api_key_env` is set; one with no key variable (a local
-# runtime) is tried where it is listed. Residency pins and air-gapped mode
-# apply to the whole list, so an added provider never widens a pin. With no
-# configured provider, a task fails before any request and names the providers
-# it supports. `label` is the task's name in messages people read.
+# A chain is a **preference**, and fall-through beyond it is limited by region.
+# The gateway tries the providers listed here that are configured, in this
+# order, then every other configured cloud provider whose `region` is on
+# MODELBOX_FALLTHROUGH_REGIONS (default `us,eu`), in the order of the providers
+# block. A configured key is not consent to send every task to that provider:
+# APAC providers are used only by tasks that list them, unless the operator
+# adds `apac`. A cloud provider is configured when its `api_key_env` is set;
+# one with no key variable (a local runtime) is tried where it is listed.
+# Residency pins and air-gapped mode apply to the whole list, so an added
+# provider never widens a pin. With no configured provider, a task fails
+# before any request and names the providers it supports. `label` is the
+# task's name in messages people read.
 # -----------------------------------------------------------------------------
 task_routing:
   # Unstructured PRD/BRD parsing -> high-reasoning, large-context model.
