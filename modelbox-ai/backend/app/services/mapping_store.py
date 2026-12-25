@@ -506,6 +506,7 @@ async def approve(session: AsyncSession, loaded: Loaded, actor: Actor, *,
         evidence={"sequence": sum(r.decision == "document_approved" for r in rows) + 1, "covers": covered,
                   "model_versions": {"source": loaded.source_row.version_number if loaded.source_row else None,
                                      "target": loaded.target_row.version_number},
+                  "titles": _live_titles(document, loaded.source_row, loaded.target_row),
                   "completeness": rep.summary(), "single_operator_exception": settlement.exception})
     session.add(row)
     document.status, document.approved_by_user_id, document.approved_by_email = "approved", actor.user_id, actor.email
@@ -522,16 +523,44 @@ async def approve(session: AsyncSession, loaded: Loaded, actor: Actor, *,
     return row
 
 
-def info(document: MappingDocument, target: DataModel, standing: Standing | None = None) -> rules.DocumentInfo:
+def _live_titles(document: MappingDocument, source: DataModel | None, target: DataModel) -> dict[str, str]:
+    """Each model's title now; a deleted source keeps the title it had when the document was made."""
+    return {"source": source.title if source is not None else document.source_model_title, "target": target.title}
+
+
+def approved_titles(standing: Standing | None) -> dict[str, str] | None:
+    """The titles the approval in force recorded, or None when none is in force."""
+    if standing is None or not standing.approved or standing.approval is None:
+        return None
+    titles = standing.approval.evidence.get("titles")
+    return dict(titles) if titles else None
+
+
+def info(document: MappingDocument, target: DataModel, standing: Standing | None = None,
+         source: DataModel | None = None) -> rules.DocumentInfo:
     """The document's heading. Approved, with who and when, only while its
-    approval holds; otherwise draft."""
+    approval holds; otherwise draft.
+
+    While an approval holds, the titles are the ones it recorded, so an
+    approved export names the models as they were approved, and a model
+    retitled since is noted beside its approved title. A title alone never
+    lapses an approval. A draft shows the source title from when the document
+    was made and the target's current title.
+    """
     approved = standing is not None and standing.approved
+    titles = approved_titles(standing)
+    if titles is None:
+        shown, since = {"source": document.source_model_title, "target": target.title}, {}
+    else:
+        live = _live_titles(document, source, target)
+        shown, since = titles, {side: live[side] for side in ("source", "target") if live[side] != titles[side]}
     return rules.DocumentInfo(
-        title=document.title, source_title=document.source_model_title, target_title=target.title,
+        title=document.title, source_title=shown["source"], target_title=shown["target"],
         source_system=document.source_system, target_system=document.target_system, version=document.version,
         status="approved" if approved else "draft",
         approved_by=document.approved_by_email if approved else None,
-        approved_at=document.approved_at.isoformat() if approved and document.approved_at else None)
+        approved_at=document.approved_at.isoformat() if approved and document.approved_at else None,
+        since_retitled=since)
 
 
 async def export(session: AsyncSession, loaded: Loaded, fmt: str,
@@ -544,6 +573,6 @@ async def export(session: AsyncSession, loaded: Loaded, fmt: str,
         if d.mapping_key:
             last[d.mapping_key] = f"{d.decision} by {d.decided_by_email} at {d.decided_at.isoformat()}"
     levels = {str(r.level_id): r.name for r in (await session.execute(select(ClassificationLevel))).scalars()}
-    doc = info(loaded.document, loaded.target_row, await standing(session, loaded.document))
+    doc = info(loaded.document, loaded.target_row, await standing(session, loaded.document), loaded.source_row)
     rows = rules.export_rows(doc, rep, loaded.source, last, levels)
     return rules.EXPORTERS[fmt](doc, rep, rows, approval)

@@ -494,7 +494,9 @@ ask for a single-operator exception, which is recorded, and every export then
 says the approval was single-operator. The approval lapses back to draft when
 the mapping changes or the schema of either model changes (a table, column,
 type, key or constraint), and the export says which; renaming a model does not
-lapse it. Approval is available through the API
+lapse it. An approved export keeps the model titles it was approved with, and
+notes a model renamed since, for example "(target model since retitled to
+Sales orders)". Approval is available through the API
 (`POST /api/v1/mappings/{document_id}/approve`); the mapping panel does not
 offer it yet.
 

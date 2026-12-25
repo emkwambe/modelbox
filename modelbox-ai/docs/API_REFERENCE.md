@@ -666,6 +666,13 @@ document's `approval_lapsed` and the export label name which. A model's title,
 target dialect, descriptions or dictionary fields alone do not lapse it.
 Approving does not change the document's version.
 
+The approval also records both models' titles. While it holds, the export
+names the models by those titles, and a model retitled since is noted beside
+its approved title: `Orders (target model since retitled to Sales orders)`;
+the JSON export lists such models in `document.since_retitled`. A draft export
+shows the source title from when the document was made and the target's
+current title.
+
 The response is the document as above, with `status` (`approved` only while an
 approval holds), `approved_by_email`, `approved_at`,
 `single_operator_exception` and `approval_lapsed`. **Responses:** `200`, `403`
