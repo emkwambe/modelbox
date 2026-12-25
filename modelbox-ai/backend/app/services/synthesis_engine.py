@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Callable
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -237,6 +238,7 @@ class SynthesisEngine:
         *,
         user_id: uuid.UUID | None = None,
         telemetry: dict[str, object] | None = None,
+        on_answer: Callable[[str], None] | None = None,
     ) -> tuple[SynthesizedModel, ValidationReport]:
         """Everything that produces the graph, and nothing that stores it.
 
@@ -266,6 +268,7 @@ class SynthesisEngine:
             llm_override=request.llm_override,
             user_id=user_id,
             workspace_id=request.workspace_id,
+            on_answer=on_answer,
         )
 
         # Deterministically normalize Fact<->Dimension cardinality/direction so
@@ -290,7 +293,7 @@ class SynthesisEngine:
         # to critique itself gets worse.
         before_model, before_report = synthesized, report
         synthesized, report = await self._repair_once(
-            synthesized, report, request, user_id=user_id
+            synthesized, report, request, user_id=user_id, on_answer=on_answer
         )
 
         if telemetry is not None:
@@ -342,8 +345,14 @@ class SynthesisEngine:
         request: SynthesizeRequest,
         *,
         user_id: uuid.UUID | None = None,
+        on_answer: Callable[[str], None] | None = None,
     ) -> SynthesizeResponse:
         """Run synthesis end-to-end and persist the result.
+
+        ``on_answer`` receives the name of each provider that answers, as it
+        answers: once for the synthesis, and once more if a repair round runs
+        and is answered, whether or not the repair is kept. The last name is
+        therefore the provider on the egress ledger's final SUCCESS row.
 
         ``user_id`` is threaded to the egress ledger (D4). The ledger has
         recorded *what* left and *when* since Task 1; without an actor it
@@ -356,7 +365,9 @@ class SynthesisEngine:
         afterwards would date the row to a model that did not exist when the
         prompt was sent.
         """
-        synthesized, report = await self.build_graph(request, user_id=user_id)
+        synthesized, report = await self.build_graph(
+            request, user_id=user_id, on_answer=on_answer
+        )
 
         if not report.is_valid:
             logger.warning(
@@ -578,6 +589,7 @@ class SynthesisEngine:
         request: SynthesizeRequest,
         *,
         user_id: uuid.UUID | None,
+        on_answer: Callable[[str], None] | None = None,
     ) -> tuple[SynthesizedModel, ValidationReport]:
         """One repair attempt, kept only if it strictly improves the graph.
 
@@ -619,6 +631,7 @@ class SynthesisEngine:
                 llm_override=request.llm_override,
                 user_id=user_id,
                 workspace_id=request.workspace_id,
+                on_answer=on_answer,
             )
         except Exception:
             # A failed repair is not a failed synthesis. The user still gets the

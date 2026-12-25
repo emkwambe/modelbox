@@ -764,6 +764,10 @@ class SynthesisJob(Base):
         nullable=True,
     )
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The provider that answered (migration 0034): the one on the job's final
+    # SUCCESS row in the egress ledger, whose `provider` has the same length.
+    # NULL while none has answered, and on every job that ran before 0034.
+    provider: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.current_timestamp(),

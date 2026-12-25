@@ -167,6 +167,12 @@ class JobService:
         job.status = "PROCESSING"
         await session.flush()
 
+        def answered(provider: str) -> None:
+            # Set as each provider answers, not from the result, so a job that
+            # fails after an answer still names it. The last answer stands, as
+            # on the egress ledger's final SUCCESS row.
+            job.provider = provider
+
         try:
             engine = SynthesisEngine(session, gateway)
             request = SynthesizeRequest(
@@ -180,7 +186,9 @@ class JobService:
             # the ledger the same attribution the HTTP route supplies. The job
             # row carries both, which is why an async synthesis is still
             # accountable to a person rather than to "the worker".
-            result = await engine.synthesize(request, user_id=job.user_id)
+            result = await engine.synthesize(
+                request, user_id=job.user_id, on_answer=answered
+            )
             job.result_model_id = result.model_id
             job.status = "COMPLETED"
         except Exception as exc:  # broad: record any failure on the job

@@ -563,6 +563,8 @@ export interface JobStatus {
   status: JobStatusValue;
   result_model_id?: string | null;
   error?: string | null;
+  /** The AI provider that answered, by its router name; null while none has. */
+  provider?: string | null;
 }
 
 /** One provider an AI task can use, and the variable that configures it. */

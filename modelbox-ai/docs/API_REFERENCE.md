@@ -475,6 +475,10 @@ Poll an async synthesis job
 |---|---|---|---|
 | `job_id` | path | string | yes |
 
+The response's `provider` is the AI provider that answered, by its router name:
+the one on the job's final SUCCESS row in the egress ledger. It is null while no
+provider has answered, and for a job that ran before it was recorded.
+
 **Responses:** `200` Successful Response, `422` Validation Error
 
 ---

@@ -327,6 +327,13 @@ class JobStatusResponse(BaseModel):
     status: str
     result_model_id: uuid.UUID | None = None
     error: str | None = None
+    provider: str | None = Field(
+        default=None,
+        description=(
+            "The AI provider that answered, by its router name. Null while none has, "
+            "and for a job that ran before this was recorded."
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------

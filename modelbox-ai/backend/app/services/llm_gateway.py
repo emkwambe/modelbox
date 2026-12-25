@@ -846,6 +846,7 @@ class LLMGateway:
         model_id: uuid.UUID | None = None,
         user_id: uuid.UUID | None = None,
         workspace_id: uuid.UUID | None = None,
+        on_answer: Callable[[str], None] | None = None,
     ) -> TModel:
         """Run a structured completion for ``task`` with automatic failover.
 
@@ -853,6 +854,10 @@ class LLMGateway:
         response that validates against ``response_model`` wins. Each provider
         gets up to ``max_retries`` schema re-asks, owned by the gateway so each
         one is a ledger attempt of its own (`_call_with_schema_retries`).
+
+        ``on_answer`` is called once, with the name of the provider that
+        answered: the one on this call's SUCCESS row in the egress ledger. It is
+        not called when no provider answers.
         """
         # ---- fail-closed gate, before anything is constructed ---------------
         # Placed ahead of `self.client` deliberately: a refusal that fires after
@@ -912,7 +917,7 @@ class LLMGateway:
                 call_kwargs = self._litellm_kwargs(provider_name)
                 model = str(call_kwargs.get("model", "unknown"))
                 logger.info("Routing task '%s' -> provider '%s'", task, provider_name)
-                return await self._call_with_schema_retries(
+                result = await self._call_with_schema_retries(
                     new_attempt=new_attempt,
                     permitted_egress=permitted,
                     response_model=response_model,
@@ -957,6 +962,11 @@ class LLMGateway:
                         f"it in _FAILURE_SIGNATURES if failing over is correct."
                     ) from exc
                 continue
+            # Outside the try: an error raised by the caller's callback is not a
+            # provider failure, and must not send the prompt to the next provider.
+            if on_answer is not None:
+                on_answer(provider_name)
+            return result
 
         # Report the failure that most needs acting on, not the last one that
         # happened to occur. A chain ending on a 429 whose first provider had an

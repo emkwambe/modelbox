@@ -56,7 +56,8 @@ _DROPPED_TABLES = ("mapping_documents", "mapping_entries", "mapping_entry_source
                    "model_suggestions")
 #: This release's columns that a downgrade drops, as (table, column).
 _DROPPED_COLUMNS = (("entity_columns", "identity"), ("entity_columns", "computed_expression"),
-                    ("entity_columns", "computed_persisted"), ("data_models", "sequences"))
+                    ("entity_columns", "computed_persisted"), ("data_models", "sequences"),
+                    ("synthesis_jobs", "provider"))
 
 _COLUMN_PII = """
 SELECT c.is_pii::text || ',' || coalesce(c.pii_type, '') FROM entity_columns c
@@ -116,6 +117,7 @@ def test_the_previous_release_runs_on_a_downgraded_database(client: httpx.Client
     _accept(client, owner, aw, run["suggestions"], "EmailAddress", "EmailAddress", "EMAIL")
 
     assert all(_exists(t) for t in _DROPPED_TABLES), "fixture sanity: this release's tables exist"
+    assert all(_has_column(t, c) for t, c in _DROPPED_COLUMNS), "fixture sanity: this release's columns exist"
     assert _count("SELECT count(*) FROM mapping_entries;") == 1, "fixture sanity: one mapping entry"
     assert _count("SELECT count(*) FROM model_suggestions;") > 0, "fixture sanity: suggestions are stored"
     assert _count("SELECT count(identity) FROM entity_columns;") > 0, "fixture sanity: identity seeds are stored"
