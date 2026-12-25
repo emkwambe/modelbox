@@ -378,6 +378,16 @@ def test_a_bad_file_stops_start_up(tmp_path: Path) -> None:
         rules.reset_active_ruleset()
 
 
+class _NoGateway:
+    """Stands in for the LLM gateway, which these start-up tests do not build.
+
+    The lifespan asks it only for provider configuration problems.
+    """
+
+    def configuration_problems(self) -> list[str]:
+        return []
+
+
 async def test_the_backend_does_not_start_on_a_bad_rules_file(tmp_path: Path,
                                                                monkeypatch: pytest.MonkeyPatch) -> None:
     """The real lifespan, with the setting pointing at a bad file, never reaches serving."""
@@ -385,7 +395,7 @@ async def test_the_backend_does_not_start_on_a_bad_rules_file(tmp_path: Path,
 
     bad = _write(tmp_path, "version: 1\nrules: [\n")
     monkeypatch.setattr(main, "settings", main.settings.model_copy(update={"pii_rules_path": str(bad)}))
-    monkeypatch.setattr(main, "get_llm_gateway", lambda: None)
+    monkeypatch.setattr(main, "get_llm_gateway", _NoGateway)
     served = False
     rules.reset_active_ruleset()
     try:
@@ -403,7 +413,7 @@ async def test_control_the_backend_starts_on_a_good_rules_file(tmp_path: Path,
 
     good = _write(tmp_path, GOOD)
     monkeypatch.setattr(main, "settings", main.settings.model_copy(update={"pii_rules_path": str(good)}))
-    monkeypatch.setattr(main, "get_llm_gateway", lambda: None)
+    monkeypatch.setattr(main, "get_llm_gateway", _NoGateway)
 
     async def _no_seed(settings: object) -> None:
         return None

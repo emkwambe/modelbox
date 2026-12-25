@@ -438,19 +438,24 @@ def test_a_required_header_and_an_undefined_provider_are_named(
 
 @pytest.fixture
 def shipped_gateway(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """The process-wide gateway, built from the shipped router for this test."""
-    monkeypatch.setattr(llm_gateway, "_gateway", None)
+    """The process-wide gateway, built from the shipped router for this test.
+
+    Installed directly rather than by pointing a settings object at the
+    router: other tests replace `app.main.settings` and clear the settings
+    cache, so a path set on one object may not be the one the gateway reads.
+    """
+    monkeypatch.setattr(llm_gateway, "_gateway", LLMGateway(
+        Settings(model_router_config_path=str(ROUTER_PATH)),  # type: ignore[call-arg]
+    ))
     yield
-    llm_gateway._gateway = None
 
 
 async def test_health_carries_the_problems_and_the_readiness(
     keys: Callable[..., None], shipped_gateway: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from app.main import create_app, settings
+    from app.main import create_app
     from app.services import audit_log
 
-    monkeypatch.setattr(settings, "model_router_config_path", str(ROUTER_PATH))
     monkeypatch.setattr(audit_log, "_failures", audit_log._WriteFailures())
     keys()
     async with AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://t") as c:
@@ -469,7 +474,6 @@ async def test_startup_logs_each_problem(
     async def _nothing(*_: object) -> None:
         return None
 
-    monkeypatch.setattr(main.settings, "model_router_config_path", str(ROUTER_PATH))
     monkeypatch.setattr(main, "_seed_dev_user", _nothing)
     monkeypatch.setattr(main, "dispose_engine", _nothing)
     keys(ANTHROPIC_API_KEY=f"{SECRET} ")
