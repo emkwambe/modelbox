@@ -10,7 +10,9 @@ and no blocking decision governing the model is still open. Otherwise it is
   approval covers the model and the dialect is chosen when exporting;
 * ``draft: open decisions N``, then ``; not approved at version V`` when the
   model is not approved either;
-* ``draft: not approved at version V``.
+* ``draft: not approved at version V``, or, for a mapping document whose
+  approval no longer covers it, ``draft: mapping document approval lapsed
+  (target model schema changed)``.
 
 Exports are produced in every state; the label never withholds one. It names
 each open blocking decision by its question, and every decision settled by a
@@ -85,6 +87,8 @@ class ExportApproval:
     subject: str | None = None
     #: The SQL dialect the export was rendered in, for an export that has one.
     dialect: str | None = None
+    #: Why an approval no longer holds: each of the things it covered that moved.
+    lapsed: tuple[str, ...] = ()
 
     def rendered_for(self, dialect: str | None) -> ExportApproval:
         """This standing, for an export rendered in ``dialect`` (None: none)."""
@@ -106,7 +110,10 @@ class ExportApproval:
             reasons.append(f"open decisions {len(self.open_blocking)}")
         if not self.approved:
             what = f"{self.subject} " if self.subject else ""
-            reasons.append(f"{what}not approved at version {self.version}")
+            if self.lapsed:
+                reasons.append(f"{what}approval lapsed ({', '.join(self.lapsed)})")
+            else:
+                reasons.append(f"{what}not approved at version {self.version}")
         return "draft: " + "; ".join(reasons)
 
     @property
@@ -125,7 +132,7 @@ class ExportApproval:
 
     def as_dict(self) -> dict[str, object]:
         return {"label": self.label, "final": self.final, "approved": self.approved, "version": self.version,
-                "dialect": self.dialect, "open_blocking_decisions": [d.as_dict() for d in self.open_blocking],
+                "dialect": self.dialect, "lapsed": list(self.lapsed), "open_blocking_decisions": [d.as_dict() for d in self.open_blocking],
                 "single_operator_decisions": [d.as_dict() for d in self.single_operator],
                 "note": self.note, "lines": self.lines()}
 

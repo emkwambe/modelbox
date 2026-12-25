@@ -33,9 +33,15 @@ export interface MappingDocument {
   source_system: string | null;
   target_system: string | null;
   version: number;
+  /** `approved` only while an approval covers the document and both models' schemas. */
   status: string;
   created_by_email: string | null;
   created_at: string;
+  approved_by_email?: string | null;
+  approved_at?: string | null;
+  single_operator_exception?: boolean;
+  /** When an earlier approval no longer holds: what moved since. */
+  approval_lapsed?: string[];
 }
 
 export interface Completeness {

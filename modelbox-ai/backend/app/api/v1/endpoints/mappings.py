@@ -5,6 +5,14 @@ VIEWER; proposing and deciding is MEMBER. **A decision needs a person**: every
 route that accepts, edits, rejects, writes, changes or removes an entry takes
 the decider from the signed-in caller and refuses an API key, which acts for
 an automation rather than a person deciding. No body can name a decider.
+
+**Approval** is APPROVER, and subject to separation of duties
+(``app.services.separation``): nobody who created the document or made a
+content decision on it can approve it, except through the recorded
+single-operator path when nobody else is eligible. An approval covers the
+document's version and the schema content of both models (tables, columns,
+types, keys and constraints), and lapses when any of the three moves; a
+model's title or target dialect alone does not lapse it.
 """
 
 from __future__ import annotations
@@ -18,12 +26,14 @@ from app.api.v1.dependencies import (
     CurrentUserDep,
     SessionDep,
     require_model_role,
+    require_person_signed_in,
     require_resource_role,
 )
 from app.models.metadata_store import AuditEvent, DataModel, MappingDocument, User
 from app.schemas.data_model import ExportApprovalView
 from app.schemas.mapping import (
     AcceptProposalRequest,
+    ApproveMappingRequest,
     AuthorEntryRequest,
     ChangeEntryRequest,
     ColumnPick,
@@ -43,7 +53,8 @@ from app.schemas.mapping import (
 from app.services import approval as approval_service
 from app.services import mapping as rules
 from app.services import mapping_store as store
-from app.services.export_label import ExportApproval
+from app.services import separation
+from app.services.export_label import DecisionLine, ExportApproval, flatten
 
 router = APIRouter(tags=["mappings"])
 
@@ -53,6 +64,8 @@ DocumentViewerDep = Annotated[MappingDocument, Depends(require_resource_role(
     "VIEWER", MappingDocument, "document_id", "path"))]
 DocumentMemberDep = Annotated[MappingDocument, Depends(require_resource_role(
     "MEMBER", MappingDocument, "document_id", "path"))]
+DocumentApproverDep = Annotated[MappingDocument, Depends(require_resource_role(
+    "APPROVER", MappingDocument, "document_id", "path"))]
 
 _CONTENT_TYPES = {"csv": "csv", "markdown": "md", "html": "html", "json": "json"}
 
@@ -79,13 +92,18 @@ def _fields(fields: EntryFields | None) -> dict[str, object]:
     return {} if fields is None else fields.model_dump(exclude_none=True)
 
 
-def _document(row: MappingDocument) -> MappingDocumentSchema:
+def _document(row: MappingDocument, standing: store.Standing) -> MappingDocumentSchema:
+    approved = standing.approved
     return MappingDocumentSchema(
         document_id=row.document_id, workspace_id=row.workspace_id, title=row.title,
         target_model_id=row.target_model_id, source_model_id=row.source_model_id,
         source_model_title=row.source_model_title, source_system=row.source_system,
-        target_system=row.target_system, version=row.version, status=row.status,
-        created_by_email=row.created_by_email, created_at=row.created_at)
+        target_system=row.target_system, version=row.version, status="approved" if approved else "draft",
+        created_by_email=row.created_by_email, created_at=row.created_at,
+        approved_by_email=row.approved_by_email if approved else None,
+        approved_at=row.approved_at if approved else None,
+        single_operator_exception=approved and standing.single_operator,
+        approval_lapsed=list(standing.lapsed))
 
 
 def _column(view: dict[str, object]) -> ColumnView:
@@ -119,8 +137,8 @@ def _completeness(rep: rules.Report) -> Completeness:
 async def _report(session: SessionDep, document: MappingDocument) -> MappingReportResponse:
     loaded = await store.load(session, document)
     rep = loaded.report()
-    return MappingReportResponse(document=_document(document), completeness=_completeness(rep),
-                                 rows=[_row(r) for r in rep.rows])
+    return MappingReportResponse(document=_document(document, await store.standing(session, document)),
+                                 completeness=_completeness(rep), rows=[_row(r) for r in rep.rows])
 
 
 # ---------------------------------------------------------------------------
@@ -133,7 +151,7 @@ async def list_mappings(session: SessionDep, model: TargetViewerDep) -> list[Map
 
     rows = await session.execute(select(MappingDocument).where(MappingDocument.target_model_id == model.model_id)
                                  .order_by(MappingDocument.created_at))
-    return [_document(r) for r in rows.scalars()]
+    return [_document(r, await store.standing(session, r)) for r in rows.scalars().all()]
 
 
 @router.post("/model/{model_id}/mappings", response_model=MappingReportResponse,
@@ -166,6 +184,28 @@ async def delete_mapping(request: Request, session: SessionDep, user: CurrentUse
     actor = _person(request, user)
     await store.load(session, document)  # loads its rows, so they are deleted with it
     await store.delete_document(session, document, actor)
+
+
+@router.post("/mappings/{document_id}/approve", response_model=MappingReportResponse,
+             dependencies=[Depends(require_person_signed_in)],
+             summary="Approve a complete mapping: only an approver who did not shape it")
+async def approve_mapping(request: Request, session: SessionDep, user: CurrentUserDep,
+                          document: DocumentApproverDep,
+                          payload: ApproveMappingRequest | None = None) -> MappingReportResponse:
+    """403 for anyone who created the document or made a content decision on
+    it; 409 when the document is incomplete, already approved as it stands, or
+    a single-operator exception is asked for while someone else is eligible."""
+    actor = _person(request, user)
+    document = await store.lock(session, document)
+    loaded = await store.load(session, document)
+    try:
+        await store.approve(session, loaded, actor,
+                            single_operator_exception=bool(payload and payload.single_operator_exception))
+    except separation.Separated as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except (separation.Conflict, store.Refused) as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    return await _report(session, document)
 
 
 # ---------------------------------------------------------------------------
@@ -280,15 +320,19 @@ async def export_mapping(session: SessionDep, user: CurrentUserDep, document: Do
 
 
 async def _mapping_approval(session: SessionDep, document: MappingDocument, target: DataModel) -> ExportApproval:
-    """A mapping export's standing: final only when the document is approved
-    and its target model has no open blocking decision.
-
-    No route approves a mapping document yet, so until one does, every mapping
-    export is draft; the target model's open blocking decisions are named.
-    """
+    """A mapping export's standing: final only when the document's approval
+    holds and its target model has no open blocking decision. The target
+    model's open blocking decisions are named; so is the document's own
+    approval when it was single-operator, before the model's decisions."""
+    standing = await store.standing(session, document)
     open_blocking, single_operator = await approval_service.governing_decisions(session, target.model_id)
-    return ExportApproval(approved=False, version=document.version, open_blocking=open_blocking,
-                          single_operator=single_operator, subject="mapping document")
+    if standing.approved and standing.single_operator:
+        assert standing.approval is not None
+        own = DecisionLine(standing.approval.decision_id, f"approval of mapping document {flatten(document.title)}",
+                           "settled", "single_operator_exception")
+        single_operator = (own, *single_operator)
+    return ExportApproval(approved=standing.approved, version=document.version, open_blocking=open_blocking,
+                          single_operator=single_operator, subject="mapping document", lapsed=standing.lapsed)
 
 
 @router.get("/mappings/{document_id}/lineage", response_model=LineageResponse,

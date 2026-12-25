@@ -495,6 +495,9 @@ class ExportApprovalView(BaseModel):
     version: int
     #: The SQL dialect the export was rendered in; None for one with no dialect.
     dialect: str | None = None
+    #: Why an approval no longer holds (a mapping document): the document's
+    #: version, or either model's schema content, whichever moved.
+    lapsed: list[str] = Field(default_factory=list)
     open_blocking_decisions: list[ExportDecisionView] = Field(default_factory=list)
     single_operator_decisions: list[ExportDecisionView] = Field(default_factory=list)
     #: On a final model label: model sign-off is not subject to separation of duties.

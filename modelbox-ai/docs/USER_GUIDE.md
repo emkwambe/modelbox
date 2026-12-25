@@ -487,6 +487,17 @@ logic, joins and filters, lookups, null handling, SCD type, the control and
 reconciliation fields, masking, and the classification and CDE carried from
 the dictionary.
 
+**Approval.** A complete mapping is approved by an APPROVER who did not shape
+it: nobody who created it or decided any of its entries can approve it, an
+OWNER included. In a workspace where nobody else could, the one approver can
+ask for a single-operator exception, which is recorded, and every export then
+says the approval was single-operator. The approval lapses back to draft when
+the mapping changes or the schema of either model changes (a table, column,
+type, key or constraint), and the export says which; renaming a model does not
+lapse it. Approval is available through the API
+(`POST /api/v1/mappings/{document_id}/approve`); the mapping panel does not
+offer it yet.
+
 **API:** `/api/v1/model/{id}/mappings` and `/api/v1/mappings/{document_id}/…`
 (the API reference lists every route).
 

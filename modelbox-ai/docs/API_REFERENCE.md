@@ -648,6 +648,31 @@ The document, as above (VIEWER+).
 Delete the document, with its entries and proposals. Its decisions stay in the
 record (MEMBER+). **Responses:** `204`.
 
+### `POST /api/v1/mappings/{document_id}/approve`
+
+Approve a complete document (APPROVER+, a person signed in). **Separation of
+duties:** nobody who created the document or made a content decision on it
+(accepted, edited, authored, declared unmapped, changed or removed an entry)
+may approve it, whatever their role, OWNER included. Rejecting a proposal does
+not count. When nobody else eligible exists (an active member at APPROVER or
+above, outside that set), the body `{"single_operator_exception": true}` asks
+for the exception explicitly; it is refused while anyone else is eligible, and
+when granted it is recorded and shown on every export as single-operator.
+
+An approval covers the document's version and a fingerprint of each model's
+schema content: tables, columns, types, keys and constraints. It lapses back
+to draft when the document changes or either model's schema changes, and the
+document's `approval_lapsed` and the export label name which. A model's title,
+target dialect, descriptions or dictionary fields alone do not lapse it.
+Approving does not change the document's version.
+
+The response is the document as above, with `status` (`approved` only while an
+approval holds), `approved_by_email`, `approved_at`,
+`single_operator_exception` and `approval_lapsed`. **Responses:** `200`, `403`
+(an API key, below APPROVER, or someone who shaped the document), `409` (the
+document is incomplete, is already approved as it stands, or an exception is
+asked for while someone else is eligible, or by someone who needs none).
+
 ### `POST /api/v1/mappings/{document_id}/proposals`
 
 Propose candidates for each target column that has no entry (MEMBER+). Each
@@ -702,10 +727,12 @@ The document as `format` = `csv` (default), `markdown`, `html` or `json`
 (VIEWER+). Each has one row per target column, with the completeness line at
 the top, followed by the approval label (CSV `#` lines, Markdown and HTML
 lines, and an `approval` key in JSON; also the response's `approval` field). A
-mapping export is final only when the document is approved and its target
-model has no open blocking decision. No route approves a mapping document yet,
-so every mapping export reads `draft: … mapping document not approved at
-version V`, naming the target model's open blocking decisions. The columns are:
+mapping export is final only when the document's approval holds and its
+target model has no open blocking decision; otherwise it reads `draft: …
+mapping document not approved at version V`, or `draft: … mapping document
+approval lapsed (…)` naming what moved, and names the target model's open
+blocking decisions. A single-operator approval is listed as "not an
+independent sign-off". The columns are:
 
 - the mapping's ID, version, status, approver, approval date and last
   decision;

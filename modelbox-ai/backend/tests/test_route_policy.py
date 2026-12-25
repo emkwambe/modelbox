@@ -107,13 +107,13 @@ def _check_policy(app: FastAPI, table: dict[tuple[str, str], str]) -> None:
 
 
 def test_the_walk_finds_every_route() -> None:
-    """Precondition: 95 routes, reached through included routers. The count
+    """Precondition: 96 routes, reached through included routers. The count
     moves only when routes are added or removed: two attestation routes, four
     classification routes, the drift report, four members routes, twelve
-    mapping routes, four suggestion routes, fourteen decision routes and four
-    settling routes were each added this way."""
+    mapping routes, four suggestion routes, fourteen decision routes, four
+    settling routes and mapping approval were each added this way."""
     served = _served(create_app())
-    assert len(served) == len(ROUTE_POLICY) == 95
+    assert len(served) == len(ROUTE_POLICY) == 96
     assert ("POST", "/api/v1/model/{model_id}/transform-paradigm") in served
 
 

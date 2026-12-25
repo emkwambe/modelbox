@@ -62,6 +62,14 @@ class ChangeEntryRequest(_Request):
     fields: EntryFields = Field(default_factory=EntryFields)
 
 
+class ApproveMappingRequest(_Request):
+    """``single_operator_exception`` asks, explicitly, to approve a document you
+    shaped because nobody else is eligible. It is refused while anyone else is,
+    and when granted it is recorded and shown on every export as such."""
+
+    single_operator_exception: bool = False
+
+
 class AcceptProposalRequest(_Request):
     """Accept as offered (both omitted), or edit it first: an 'edited' decision."""
 
@@ -79,9 +87,18 @@ class MappingDocumentSchema(BaseModel):
     source_system: str | None
     target_system: str | None
     version: int
+    #: ``approved`` only while an approval covers the document and both models
+    #: as they are now; otherwise ``draft``.
     status: str
     created_by_email: str | None
     created_at: datetime.datetime
+    #: The approval in force, if any: who, when, and whether it was single-operator.
+    approved_by_email: str | None = None
+    approved_at: datetime.datetime | None = None
+    single_operator_exception: bool = False
+    #: When an earlier approval no longer holds: the document's version, or
+    #: either model's schema content, whichever moved since.
+    approval_lapsed: list[str] = Field(default_factory=list)
 
 
 class Completeness(BaseModel):
