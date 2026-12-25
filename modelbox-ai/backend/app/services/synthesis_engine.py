@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import Callable
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -51,7 +50,7 @@ from app.schemas.data_model import (
 )
 from app.services.graph_engine import GraphEngine
 from app.services.graph_repository import GraphRepository
-from app.services.llm_gateway import LLMGateway
+from app.services.llm_gateway import LLMGateway, ProviderTrace
 
 logger = logging.getLogger(__name__)
 
@@ -238,7 +237,7 @@ class SynthesisEngine:
         *,
         user_id: uuid.UUID | None = None,
         telemetry: dict[str, object] | None = None,
-        on_answer: Callable[[str], None] | None = None,
+        trace: ProviderTrace | None = None,
     ) -> tuple[SynthesizedModel, ValidationReport]:
         """Everything that produces the graph, and nothing that stores it.
 
@@ -268,7 +267,7 @@ class SynthesisEngine:
             llm_override=request.llm_override,
             user_id=user_id,
             workspace_id=request.workspace_id,
-            on_answer=on_answer,
+            trace=trace,
         )
 
         # Deterministically normalize Fact<->Dimension cardinality/direction so
@@ -292,9 +291,14 @@ class SynthesisEngine:
         # feedback self-correction is documented to benefit from. A model asked
         # to critique itself gets worse.
         before_model, before_report = synthesized, report
+        before_provider = trace.provider if trace is not None else None
         synthesized, report = await self._repair_once(
-            synthesized, report, request, user_id=user_id, on_answer=on_answer
+            synthesized, report, request, user_id=user_id, trace=trace
         )
+        # A discarded repair may have been answered by another provider. The
+        # model kept is the first one, so its provider is the one named.
+        if trace is not None and synthesized is before_model:
+            trace.keep(before_provider)
 
         if telemetry is not None:
             # **Derived here rather than returned by `_repair_once`**, so its
@@ -345,14 +349,13 @@ class SynthesisEngine:
         request: SynthesizeRequest,
         *,
         user_id: uuid.UUID | None = None,
-        on_answer: Callable[[str], None] | None = None,
+        trace: ProviderTrace | None = None,
     ) -> SynthesizeResponse:
         """Run synthesis end-to-end and persist the result.
 
-        ``on_answer`` receives the name of each provider that answers, as it
-        answers: once for the synthesis, and once more if a repair round runs
-        and is answered, whether or not the repair is kept. The last name is
-        therefore the provider on the egress ledger's final SUCCESS row.
+        ``trace``, when given, ends naming the provider whose output became the
+        model, and every provider contacted on the way, a discarded repair's
+        included.
 
         ``user_id`` is threaded to the egress ledger (D4). The ledger has
         recorded *what* left and *when* since Task 1; without an actor it
@@ -366,7 +369,7 @@ class SynthesisEngine:
         prompt was sent.
         """
         synthesized, report = await self.build_graph(
-            request, user_id=user_id, on_answer=on_answer
+            request, user_id=user_id, trace=trace
         )
 
         if not report.is_valid:
@@ -589,7 +592,7 @@ class SynthesisEngine:
         request: SynthesizeRequest,
         *,
         user_id: uuid.UUID | None,
-        on_answer: Callable[[str], None] | None = None,
+        trace: ProviderTrace | None = None,
     ) -> tuple[SynthesizedModel, ValidationReport]:
         """One repair attempt, kept only if it strictly improves the graph.
 
@@ -631,7 +634,7 @@ class SynthesisEngine:
                 llm_override=request.llm_override,
                 user_id=user_id,
                 workspace_id=request.workspace_id,
-                on_answer=on_answer,
+                trace=trace,
             )
         except Exception:
             # A failed repair is not a failed synthesis. The user still gets the

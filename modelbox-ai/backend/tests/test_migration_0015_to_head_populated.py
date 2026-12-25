@@ -30,10 +30,10 @@ accepted after the upgrade; a downgrade with a row of the new kind keeps it and
 the wider CHECK, which still refuses an unknown kind; a re-upgrade leaves every
 row as it was.
 
-0034 (the provider on a synthesis job): the column is absent at 0033, and
-nullable with no backfill after the upgrade; a downgrade drops it and nothing
-else; upgrading again brings it back empty. In the populated upgrade, jobs
-written at 0019 are at head as they were, with no provider.
+0034 (the providers on a synthesis job): its two columns are absent at 0033, and
+nullable with no backfill after the upgrade; a downgrade drops them and nothing
+else; upgrading again brings them back empty. In the populated upgrade, jobs
+written at 0019 are at head as they were, naming no provider.
 
 After it: every model and ledger row is still there, ``scope`` was backfilled
 from ``workspace_id``, the key was backfilled to ``VIEWER``, no existing user
@@ -411,11 +411,11 @@ async def test_the_database_reached_head(upgraded) -> None:
 
 
 async def test_0034_keeps_every_earlier_job_and_names_no_provider(upgraded) -> None:
-    """No backfill: a job that ran before 0034 is as it was, with a NULL provider."""
+    """No backfill: a job that ran before 0034 is as it was, with both columns NULL."""
     before = upgraded["jobs_before"]
     assert {j["status"] for j in before} == {"COMPLETED", "FAILED"}, "fixture sanity: both kinds were seeded"
-    assert not any("provider" in j for j in before), "fixture sanity: the column did not exist yet"
-    assert await _job_rows(upgraded["dsn"]) == [{**j, "provider": None} for j in before]
+    assert not any(_NO_PROVIDERS.keys() & j.keys() for j in before), "fixture sanity: neither column existed yet"
+    assert await _job_rows(upgraded["dsn"]) == [{**j, **_NO_PROVIDERS} for j in before]
 
 
 async def test_0032_records_no_decision_by_itself(upgraded) -> None:
@@ -595,17 +595,21 @@ async def _check_0033(dsn: str) -> None:
 # --- 0034: the provider on a synthesis job ----------------------------------------
 
 
-def test_0034_adds_the_column_and_a_downgrade_drops_only_it(server: str) -> None:
-    """The column is absent at 0033; the upgrade adds it, nullable, VARCHAR(64),
-    with no backfill. A downgrade drops it and leaves the rest of each job as it
-    was; upgrading again brings it back empty."""
+_NO_PROVIDERS = {"provider": None, "also_contacted": None}
+
+
+def test_0034_adds_its_columns_and_a_downgrade_drops_only_them(server: str) -> None:
+    """The columns are absent at 0033; the upgrade adds them, nullable, with no
+    backfill. A downgrade drops them and leaves the rest of each job as it was;
+    upgrading again brings them back empty."""
     asyncio.run(_check_0034(_database(server, "round_0034")))
 
 
-async def _provider_column(dsn: str) -> list[dict]:
+async def _provider_columns(dsn: str) -> list[dict]:
     return await _fetch(
-        dsn, "SELECT data_type, character_maximum_length AS length, is_nullable, column_default "
-             "FROM information_schema.columns WHERE table_name = 'synthesis_jobs' AND column_name = 'provider'")
+        dsn, "SELECT column_name, data_type, character_maximum_length AS length, is_nullable, column_default "
+             "FROM information_schema.columns WHERE table_name = 'synthesis_jobs' "
+             "AND column_name IN ('provider', 'also_contacted') ORDER BY column_name")
 
 
 async def _check_0034(dsn: str) -> None:
@@ -616,23 +620,27 @@ async def _check_0034(dsn: str) -> None:
                    u=user_id)
     await _seed_synthesis_jobs(dsn, workspace_id, user_id)
     before = await _job_rows(dsn)
-    # Control: the upgrade is what adds the column.
-    assert await _provider_column(dsn) == []
+    # Control: the upgrade is what adds the columns.
+    assert await _provider_columns(dsn) == []
 
     _upgrade_to(BACKEND, dsn, "head")
-    assert await _provider_column(dsn) == [
-        {"data_type": "character varying", "length": 64, "is_nullable": "YES", "column_default": None}]
-    assert await _job_rows(dsn) == [{**j, "provider": None} for j in before]
-    await _execute(dsn, "UPDATE synthesis_jobs SET provider = 'anthropic_cloud'")
+    assert await _provider_columns(dsn) == [
+        {"column_name": "also_contacted", "data_type": "json", "length": None, "is_nullable": "YES",
+         "column_default": None},
+        {"column_name": "provider", "data_type": "character varying", "length": 64, "is_nullable": "YES",
+         "column_default": None}]
+    assert await _job_rows(dsn) == [{**j, **_NO_PROVIDERS} for j in before]
+    await _execute(dsn, "UPDATE synthesis_jobs SET provider = 'anthropic_cloud', "
+                        "also_contacted = CAST(:others AS JSON)", others='["openai_cloud"]')
 
     result = _alembic(BACKEND, dsn, "downgrade", "0033_domain_owner_event")
     assert result.returncode == 0, result.stderr[-3000:]
     assert await _fetch(dsn, "SELECT version_num FROM alembic_version") == [{"version_num": "0033_domain_owner_event"}]
-    assert await _provider_column(dsn) == []
-    assert await _job_rows(dsn) == before, "a downgrade lost or changed more than the provider"
+    assert await _provider_columns(dsn) == []
+    assert await _job_rows(dsn) == before, "a downgrade lost or changed more than its own columns"
 
     _upgrade_to(BACKEND, dsn, "head")
-    assert await _job_rows(dsn) == [{**j, "provider": None} for j in before]
+    assert await _job_rows(dsn) == [{**j, **_NO_PROVIDERS} for j in before]
 
 
 # Each CHECK: (table, constraint, a valid row's columns, the change that breaks

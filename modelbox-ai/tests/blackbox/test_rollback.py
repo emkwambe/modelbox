@@ -57,7 +57,7 @@ _DROPPED_TABLES = ("mapping_documents", "mapping_entries", "mapping_entry_source
 #: This release's columns that a downgrade drops, as (table, column).
 _DROPPED_COLUMNS = (("entity_columns", "identity"), ("entity_columns", "computed_expression"),
                     ("entity_columns", "computed_persisted"), ("data_models", "sequences"),
-                    ("synthesis_jobs", "provider"))
+                    ("synthesis_jobs", "provider"), ("synthesis_jobs", "also_contacted"))
 
 _COLUMN_PII = """
 SELECT c.is_pii::text || ',' || coalesce(c.pii_type, '') FROM entity_columns c

@@ -86,4 +86,5 @@ async def get_job(
         result_model_id=job.result_model_id,
         error=job.error_message,
         provider=job.provider,
+        also_contacted=job.also_contacted,
     )

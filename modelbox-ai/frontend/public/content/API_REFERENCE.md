@@ -475,9 +475,16 @@ Poll an async synthesis job
 |---|---|---|---|
 | `job_id` | path | string | yes |
 
-The response's `provider` is the AI provider that answered, by its router name:
-the one on the job's final SUCCESS row in the egress ledger. It is null while no
-provider has answered, and for a job that ran before it was recorded.
+The response names AI providers by their router names:
+
+- `provider` is the one whose output became the model. It is null until the job
+  completes, and on a failed job, which kept no output.
+- `also_contacted` lists every other provider the job sent a request to, in order
+  of first contact: one that failed, or one whose repair of the model was
+  discarded. It is empty when there was no other, and null until the job ends.
+
+Both are null for a job that ran before they were recorded. The egress ledger is
+the full record of every request.
 
 **Responses:** `200` Successful Response, `422` Validation Error
 

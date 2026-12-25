@@ -1,16 +1,19 @@
-"""A synthesis job names the AI provider that answered it.
+"""A synthesis job names the AI provider whose output it kept, and the others.
 
-``synthesis_jobs.provider`` holds the router name of the provider on the job's
-final SUCCESS row in ``egress_audit``, and has that column's length. Until this
-revision only the egress ledger said which provider ran, and it holds no job id.
+``synthesis_jobs.provider`` holds the router name of the provider whose output
+became the model, with the length of ``egress_audit.provider``.
+``synthesis_jobs.also_contacted`` is a JSON list of every other provider the job
+sent a request to, in order of first contact: one that failed, or one whose
+repair was discarded. The egress ledger remains the full record; it holds no job
+id, so the list cannot be read back from it.
 
-Additive and nullable, with no backfill (owner decision, 2026-12-25): NULL means
-no provider has answered the job, or the job ran before this revision. The
-ledger cannot be matched to earlier jobs with certainty, so they are left NULL
-rather than guessed.
+Additive and nullable, with no backfill (owner decision, 2026-12-25). NULL in
+both means the job has not ended, or ran before this revision; those jobs are
+left NULL rather than guessed. A job that failed has a NULL ``provider`` and a
+list.
 
-**Downgrade** drops the column. The egress ledger keeps its own record of every
-provider contacted.
+**Downgrade** drops both columns. The egress ledger keeps its own record of
+every provider contacted.
 
 Revision ID: 0034_synthesis_job_provider
 Revises: 0033_domain_owner_event
@@ -32,7 +35,12 @@ def upgrade() -> None:
         "synthesis_jobs",
         sa.Column("provider", sa.String(length=64), nullable=True),
     )
+    op.add_column(
+        "synthesis_jobs",
+        sa.Column("also_contacted", sa.JSON(), nullable=True),
+    )
 
 
 def downgrade() -> None:
+    op.drop_column("synthesis_jobs", "also_contacted")
     op.drop_column("synthesis_jobs", "provider")

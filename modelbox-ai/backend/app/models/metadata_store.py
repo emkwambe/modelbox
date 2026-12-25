@@ -764,10 +764,12 @@ class SynthesisJob(Base):
         nullable=True,
     )
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # The provider that answered (migration 0034): the one on the job's final
-    # SUCCESS row in the egress ledger, whose `provider` has the same length.
-    # NULL while none has answered, and on every job that ran before 0034.
+    # The provider whose output became the model (migration 0034), and every
+    # other provider the job sent a request to, in order of first contact. The
+    # egress ledger is the full record. `provider` is NULL on a job that kept no
+    # output; both are NULL until the job ends, and on jobs from before 0034.
     provider: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    also_contacted: Mapped[list | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.current_timestamp(),
