@@ -15,10 +15,101 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.metadata_store import SynthesisJob, User
 from app.schemas.data_model import SynthesizeRequest
-from app.services.llm_gateway import LLMGateway
+from app.services.egress_ledger import EgressLedgerError
+from app.services.llm_gateway import (
+    EgressPolicyError,
+    EgressResidencyError,
+    LLMGateway,
+    LLMRouterError,
+    ProviderAuthError,
+    ProviderCallsDisabledError,
+    ProviderRateLimitError,
+    ProviderSchemaError,
+)
 from app.services.synthesis_engine import SynthesisEngine
 
 logger = logging.getLogger(__name__)
+
+FAILED = "FAILED"
+
+# What a person is told when a synthesis job fails: what failed and what to do,
+# in that order. The exception's own text is for the worker log, which records
+# it in full; it names internals (event loops, pools, provider SDK classes) and
+# is never stored on the job. First match wins, so a subclass precedes its base.
+_USER_MESSAGES: tuple[tuple[type[BaseException], str], ...] = (
+    (
+        ProviderCallsDisabledError,
+        (
+            "Synthesis needs an AI provider, and calls to AI providers are turned "
+            "off on this appliance. An operator can turn them on by setting "
+            "MODELBOX_ALLOW_PROVIDER_CALLS=1."
+        ),
+    ),
+    (
+        ProviderAuthError,
+        (
+            "The AI provider refused this appliance's key. An operator should "
+            "check the provider key in the appliance's configuration, then try again."
+        ),
+    ),
+    (
+        ProviderRateLimitError,
+        (
+            "The AI provider is limiting requests at the moment. Wait a few "
+            "minutes, then try again."
+        ),
+    ),
+    (
+        ProviderSchemaError,
+        (
+            "The AI provider answered, but its answer could not be read as a data "
+            "model. Try again, or describe the model differently."
+        ),
+    ),
+    (
+        EgressResidencyError,
+        (
+            "No AI provider allowed by this appliance's data-residency settings "
+            "could take this request. An operator should check the provider routing."
+        ),
+    ),
+    (
+        EgressPolicyError,
+        (
+            "This appliance's provider routing is misconfigured, so the request "
+            "was not sent. An operator should check the provider routing."
+        ),
+    ),
+    (
+        EgressLedgerError,
+        (
+            "The request was not sent to the AI provider, because the appliance "
+            "could not record it in its egress ledger first. Try again; if it "
+            "fails again, an operator should check the worker log."
+        ),
+    ),
+    (
+        LLMRouterError,
+        (
+            "No AI provider could complete the synthesis. An operator should "
+            "check that a provider is configured for synthesis, then try again."
+        ),
+    ),
+)
+
+_INTERNAL_ERROR = (
+    "Synthesis failed because of an internal error. Try again; if it fails "
+    "again, an operator can find the details in the worker log."
+)
+
+
+def user_message(exc: BaseException, job_id: uuid.UUID) -> str:
+    """The plain-language account of a failed job, stored on it and shown to people."""
+    message = next(
+        (text for klass, text in _USER_MESSAGES if isinstance(exc, klass)),
+        _INTERNAL_ERROR,
+    )
+    return f"{message} Reference: job {job_id}."
 
 
 class JobService:
@@ -49,16 +140,18 @@ class JobService:
     @staticmethod
     async def process_job(
         session: AsyncSession, gateway: LLMGateway, job_id: uuid.UUID
-    ) -> None:
+    ) -> str | None:
         """Run synthesis for a job, recording COMPLETED/FAILED + result.
 
         Safe to call from a worker: opens no transactions of its own beyond
-        flush; the caller commits.
+        flush; the caller commits. Returns the job's final status (None for a
+        job that does not exist), so the worker can report a failure to Celery
+        after committing the FAILED row.
         """
         job = await session.get(SynthesisJob, job_id)
         if job is None:
             logger.warning("process_job: job %s not found", job_id)
-            return
+            return None
 
         job.status = "PROCESSING"
         await session.flush()
@@ -80,7 +173,9 @@ class JobService:
             job.result_model_id = result.model_id
             job.status = "COMPLETED"
         except Exception as exc:  # broad: record any failure on the job
+            # The detail goes to the log; the job keeps the plain account.
             logger.exception("Synthesis job %s failed", job_id)
-            job.status = "FAILED"
-            job.error_message = str(exc)[:2000]
+            job.status = FAILED
+            job.error_message = user_message(exc, job_id)
         await session.flush()
+        return str(job.status)

@@ -12,7 +12,9 @@ database driver to be installed.
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 
 from sqlalchemy.ext.asyncio import (
@@ -47,6 +49,37 @@ def get_sessionmaker() -> async_sessionmaker[AsyncSession]:
         expire_on_commit=False,
         autoflush=False,
     )
+
+
+# The session factory of the task running in this context, if one is bound.
+# The worker runs every job in a fresh `asyncio.run()` loop, and an asyncpg pool
+# serves only the loop it was created on, so the process-wide engine above
+# cannot serve a second job. A job binds its own factory here, and every
+# session opened outside the caller's (the egress ledger, the audit log) comes
+# from it for the job's duration.
+_task_sessionmaker: ContextVar[async_sessionmaker[AsyncSession] | None] = ContextVar(
+    "_task_sessionmaker", default=None
+)
+
+
+@contextmanager
+def task_sessionmaker(maker: async_sessionmaker[AsyncSession]) -> Iterator[None]:
+    """Bind ``maker`` as the session factory for sessions opened in this context."""
+    token = _task_sessionmaker.set(maker)
+    try:
+        yield
+    finally:
+        _task_sessionmaker.reset(token)
+
+
+def current_sessionmaker() -> async_sessionmaker[AsyncSession]:
+    """The factory for a session of its own: the task's when bound, else the process's.
+
+    For writers that commit independently of their caller, which therefore
+    cannot use the caller's session and must not assume the process-wide
+    engine matches the running event loop.
+    """
+    return _task_sessionmaker.get() or get_sessionmaker()
 
 
 async def get_db_session() -> AsyncGenerator[AsyncSession, None]:

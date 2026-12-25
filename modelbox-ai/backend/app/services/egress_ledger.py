@@ -130,7 +130,7 @@ class DatabaseEgressLedger:
         # Imported here, not at module scope: this module is imported by the
         # gateway, which must stay importable without a database driver
         # present — the same reason the engine itself is built lazily.
-        from app.core.database import get_sessionmaker
+        from app.core.database import current_sessionmaker
         from app.models.metadata_store import EgressAudit
 
         if columns.get("event") not in EGRESS_EVENTS:
@@ -142,7 +142,9 @@ class DatabaseEgressLedger:
                 f"unknown egress event {columns.get('event')!r}; "
                 f"expected one of {EGRESS_EVENTS}"
             )
-        async with get_sessionmaker()() as session:
+        # The running task's factory when one is bound (a worker job, on its
+        # own event loop), else the process-wide one.
+        async with current_sessionmaker()() as session:
             session.add(EgressAudit(**columns))
             await session.commit()
 
