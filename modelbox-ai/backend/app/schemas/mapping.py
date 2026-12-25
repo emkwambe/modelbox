@@ -12,6 +12,8 @@ import uuid
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.data_model import ExportApprovalView
+
 
 class _Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -162,3 +164,6 @@ class MappingExportResponse(BaseModel):
     format: str
     filename: str
     content: str
+    #: The mapping's standing, also written into ``content``: final only when
+    #: the document is approved and its target model has no open blocking decision.
+    approval: ExportApprovalView | None = None

@@ -214,6 +214,18 @@ class, rule and flag, and the possible renames.
 
 ## Workflow 5 — Exporting data contracts & dbt
 
+**Draft or final.** Every export says whether it is final. It is final only
+when the model is approved at its current version and no blocking decision
+governing it is still open; otherwise it is labelled draft, with the reason and
+the question of each open blocking decision. You can always export: the label
+never withholds a file. A decision settled by a single-operator exception is
+named on the label as "not an independent sign-off", and a final label notes
+that model sign-off itself is not subject to separation of duties. Changing the
+model's target dialect makes a new version, so an earlier approval no longer
+covers it. The export panel shows the label above the files, including for CSV
+files, which cannot carry it themselves. See the API reference for where each
+format carries it.
+
 Open **Export artifacts** on the canvas. Tabs:
 
 - **Artifacts** — multi-dialect SQL DDL, a **dbt** project (staging models +

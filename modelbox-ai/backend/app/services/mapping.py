@@ -42,6 +42,7 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from difflib import SequenceMatcher
+from typing import Any
 
 from app.schemas.data_model import ColumnSchema, EntitySchema, SynthesizedModel
 
@@ -468,16 +469,21 @@ def export_rows(doc: DocumentInfo, rep: Report, source: SynthesizedModel | None,
     return out
 
 
-def _heading(doc: DocumentInfo, rep: Report) -> list[str]:
+#: The export label (``ExportApproval.as_dict()``), when the caller has one.
+Approval = Mapping[str, Any] | None
+
+
+def _heading(doc: DocumentInfo, rep: Report, approval: Approval = None) -> list[str]:
+    """The heading every format states; the export label's lines, when given, end it."""
     return [f"Mapping: {doc.title}", f"From {doc.source_title} to {doc.target_title}, version {doc.version}",
             rep.summary(), "Complete." if rep.complete else "Not complete: pending, silent and drifted "
-            "columns must be resolved by a person."]
+            "columns must be resolved by a person.", *(str(line) for line in (approval or {}).get("lines", []))]
 
 
-def to_csv(doc: DocumentInfo, rep: Report, rows: list[dict[str, str]]) -> str:
+def to_csv(doc: DocumentInfo, rep: Report, rows: list[dict[str, str]], approval: Approval = None) -> str:
     buffer = io.StringIO()
     # The heading as comment lines, written raw so each starts with '#'.
-    for line in _heading(doc, rep):
+    for line in _heading(doc, rep, approval):
         buffer.write("# " + " ".join(line.split()) + "\n")
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(EXPORT_COLUMNS)
@@ -490,26 +496,27 @@ def _md(value: str) -> str:
     return value.replace("|", "\\|").replace("\n", " ")
 
 
-def to_markdown(doc: DocumentInfo, rep: Report, rows: list[dict[str, str]]) -> str:
-    lines = [f"# {_md(doc.title)}", "", *(f"{_md(line)}  " for line in _heading(doc, rep)[1:]), "",
+def to_markdown(doc: DocumentInfo, rep: Report, rows: list[dict[str, str]], approval: Approval = None) -> str:
+    lines = [f"# {_md(doc.title)}", "", *(f"{_md(line)}  " for line in _heading(doc, rep, approval)[1:]), "",
              "| " + " | ".join(EXPORT_COLUMNS) + " |", "|" + "---|" * len(EXPORT_COLUMNS)]
     lines += ["| " + " | ".join(_md(row[c]) for c in EXPORT_COLUMNS) + " |" for row in rows]
     return "\n".join(lines) + "\n"
 
 
-def to_html(doc: DocumentInfo, rep: Report, rows: list[dict[str, str]]) -> str:
+def to_html(doc: DocumentInfo, rep: Report, rows: list[dict[str, str]], approval: Approval = None) -> str:
     head = "".join(f"<th>{html.escape(c)}</th>" for c in EXPORT_COLUMNS)
     body = "".join("<tr>" + "".join(f"<td>{html.escape(row[c])}</td>" for c in EXPORT_COLUMNS) + "</tr>"
                    for row in rows)
-    lines = "".join(f"<p>{html.escape(line)}</p>" for line in _heading(doc, rep)[1:])
+    lines = "".join(f"<p>{html.escape(line)}</p>" for line in _heading(doc, rep, approval)[1:])
     return (f"<!doctype html><html><head><meta charset=\"utf-8\"><title>{html.escape(doc.title)}</title></head>"
             f"<body><h1>{html.escape(doc.title)}</h1>{lines}<table><thead><tr>{head}</tr></thead>"
             f"<tbody>{body}</tbody></table></body></html>\n")
 
 
-def to_json(doc: DocumentInfo, rep: Report, rows: list[dict[str, str]]) -> str:
+def to_json(doc: DocumentInfo, rep: Report, rows: list[dict[str, str]], approval: Approval = None) -> str:
     return json.dumps({
         "document": asdict(doc),
+        **({"approval": dict(approval)} if approval is not None else {}),
         "completeness": {"total": rep.total, "mapped": rep.mapped, "explicitly_unmapped": rep.unmapped,
                          "pending": rep.pending, "silent": rep.silent, "in_drift": rep.in_drift,
                          "orphaned": rep.orphaned, "accepted_entries": rep.accepted,

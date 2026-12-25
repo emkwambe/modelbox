@@ -120,6 +120,8 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        # A zip download states its approval label here; the browser may read it.
+        expose_headers=["X-ModelBox-Approval"],
     )
 
     @app.get("/health", tags=["system"], summary="Liveness & readiness probe")
