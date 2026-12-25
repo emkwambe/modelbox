@@ -1,0 +1,402 @@
+"""Provider configuration: what a key enables, and what is said when one is missing.
+
+Every test runs the real ``config/model_router.yaml`` unless it says otherwise,
+with the environment cleared of every provider variable and then given exactly
+the keys the case names. Only the provider client is replaced, so routing,
+headers and the ledger are the gateway's own.
+
+- **A standard Anthropic key** works with no workspace id, and the workspace
+  header is sent only when ``ANTHROPIC_WORKSPACE_ID`` is set. Negative control:
+  with the header declared as required, as before, the same key is refused
+  before any request.
+- **Each task routes to any configured provider**, the declared chain first.
+  With only an Anthropic key, DDL generation and dictionary enrichment run on
+  Anthropic. Negative control: the declared chains alone report no provider.
+- **With no configured provider**, a task fails before any request and names
+  the providers it supports and the variable for each.
+- **The start-up check** names missing and invalid settings in plain words, in
+  the log and on ``/health``, and never quotes a value.
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from httpx import ASGITransport, AsyncClient
+from pydantic import BaseModel
+
+from app.core.config import Settings
+from app.services import llm_gateway
+from app.services.job_service import user_message
+from app.services.llm_gateway import (
+    EgressResidencyError,
+    LLMGateway,
+    LLMRouterError,
+    NoConfiguredProviderError,
+    UnclassifiedProviderError,
+)
+from tests._egress_doubles import RecordingLedger, StubProviderClient
+
+REPO = Path(__file__).resolve().parents[2]
+ROUTER_PATH = REPO / "config" / "model_router.yaml"
+ROUTER = yaml.safe_load(ROUTER_PATH.read_text(encoding="utf-8"))
+
+# Every variable the shipped router reads: keys and header values.
+PROVIDER_VARIABLES = sorted(
+    {p["api_key_env"] for p in ROUTER["providers"].values() if p.get("api_key_env")}
+    | {
+        env
+        for p in ROUTER["providers"].values()
+        for block in ("headers", "optional_headers")
+        for env in (p.get(block) or {}).values()
+    }
+)
+
+SECRET = "sk-ant-api03-ThisValueMustNeverAppear-0123456789"
+
+
+class Trivial(BaseModel):
+    value: str
+
+
+class _Result:
+    """Stands in for an Instructor result."""
+
+
+class APIConnectionError(Exception):
+    """Named like litellm's, which the gateway classifies by class name."""
+
+
+@pytest.fixture
+def keys(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
+    """Clear every provider variable, then set exactly the ones given."""
+
+    def _set(**values: str) -> None:
+        for name in PROVIDER_VARIABLES:
+            monkeypatch.setenv(name, "")
+        for name, value in values.items():
+            monkeypatch.setenv(name, value)
+
+    return _set
+
+
+def _gateway(path: Path = ROUTER_PATH, *, outcomes: list[object] | None = None
+             ) -> tuple[LLMGateway, StubProviderClient, RecordingLedger]:
+    ledger = RecordingLedger()
+    gateway = LLMGateway(
+        Settings(model_router_config_path=str(path), allow_provider_calls=True),  # type: ignore[call-arg]
+        ledger=ledger,
+    )
+    client = StubProviderClient(outcomes if outcomes is not None else [_Result()])
+    gateway._client = client
+    return gateway, client, ledger
+
+
+def _router_copy(tmp_path: Path, edit: Callable[[dict[str, Any]], None]) -> Path:
+    router = yaml.safe_load(ROUTER_PATH.read_text(encoding="utf-8"))
+    edit(router)
+    path = tmp_path / "model_router.yaml"
+    path.write_text(yaml.safe_dump(router), encoding="utf-8")
+    return path
+
+
+# --- A standard Anthropic key ----------------------------------------------------
+
+
+async def test_a_standard_anthropic_key_synthesizes_with_no_workspace_id(
+    keys: Callable[..., None],
+) -> None:
+    keys(ANTHROPIC_API_KEY=SECRET)
+    gateway, client, ledger = _gateway()
+    await gateway.structured_completion("unstructured_doc_parsing", "orders", Trivial)
+    (call,) = client.calls
+    assert str(call["model"]).startswith("anthropic/")
+    assert "extra_headers" not in call, "a header was sent with no workspace id set"
+    assert ledger.events() == ["ATTEMPT", "SUCCESS"]
+
+
+async def test_the_workspace_header_is_sent_when_its_variable_is_set(
+    keys: Callable[..., None],
+) -> None:
+    keys(ANTHROPIC_API_KEY=SECRET, ANTHROPIC_WORKSPACE_ID="wrkspc_0123")
+    gateway, client, _ = _gateway()
+    await gateway.structured_completion("unstructured_doc_parsing", "orders", Trivial)
+    assert client.calls[0]["extra_headers"] == {"anthropic-workspace-id": "wrkspc_0123"}
+
+
+async def test_negative_control_a_required_workspace_header_refuses_a_standard_key(
+    keys: Callable[..., None], tmp_path: Path
+) -> None:
+    def _required(router: dict[str, Any]) -> None:
+        anthropic = router["providers"]["anthropic_cloud"]
+        anthropic["headers"] = anthropic.pop("optional_headers")
+
+    keys(ANTHROPIC_API_KEY=SECRET)
+    gateway, client, _ = _gateway(_router_copy(tmp_path, _required))
+    # The unset header is not recognised as a provider fault, so the whole
+    # chain is abandoned: one unset variable stops synthesis outright.
+    with pytest.raises(UnclassifiedProviderError, match="the chain was abandoned"):
+        await gateway.structured_completion("unstructured_doc_parsing", "orders", Trivial)
+    assert client.calls == [], "no request should have been made"
+
+
+# --- Each task routes to any configured provider ---------------------------------
+
+UNLISTED_FOR_ANTHROPIC = ["ddl_code_generation", "data_dictionary_enrichment"]
+
+
+def test_the_shipped_chains_for_these_tasks_do_not_list_anthropic() -> None:
+    """The precondition: without the routing change, these tasks have no path."""
+    for task in UNLISTED_FOR_ANTHROPIC:
+        route = ROUTER["task_routing"][task]
+        assert "anthropic_cloud" not in [route["primary"], *route.get("fallback", [])]
+
+
+async def _run_with_only_anthropic(task: str) -> tuple[StubProviderClient, RecordingLedger]:
+    # The local runtime the chain prefers is not running in a default
+    # deployment, so its request fails to connect, as it would there.
+    gateway, client, ledger = _gateway(
+        outcomes=[APIConnectionError("ollama-engine unreachable"), _Result()]
+    )
+    await gateway.structured_completion(task, "describe the columns", Trivial)
+    return client, ledger
+
+
+@pytest.mark.parametrize("task", UNLISTED_FOR_ANTHROPIC)
+async def test_only_an_anthropic_key_runs_the_task_on_anthropic(
+    task: str, keys: Callable[..., None]
+) -> None:
+    keys(ANTHROPIC_API_KEY=SECRET)
+    assert _gateway()[0].resolve_route(task) == ["local_ollama", "anthropic_cloud"]
+    client, ledger = await _run_with_only_anthropic(task)
+    assert str(client.calls[-1]["model"]).startswith("anthropic/")
+    assert [(r["provider"], r["event"]) for r in ledger.rows][-2:] == [
+        ("anthropic_cloud", "ATTEMPT"), ("anthropic_cloud", "SUCCESS"),
+    ]
+
+
+@pytest.mark.parametrize("task", UNLISTED_FOR_ANTHROPIC)
+async def test_negative_control_the_declared_chain_alone_reports_no_provider(
+    task: str, keys: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keys(ANTHROPIC_API_KEY=SECRET)
+    monkeypatch.setattr(LLMGateway, "_also_able", lambda self, declared: [])
+    with pytest.raises(LLMRouterError, match="All providers exhausted"):
+        await _run_with_only_anthropic(task)
+
+
+def test_the_declared_order_stays_the_preference(keys: Callable[..., None]) -> None:
+    keys(ANTHROPIC_API_KEY=SECRET, OPENAI_API_KEY=SECRET, DEEPSEEK_API_KEY=SECRET)
+    gateway = _gateway()[0]
+    # Listed providers first, in their order; Anthropic, unlisted, after them.
+    assert gateway.resolve_route("ddl_code_generation") == [
+        "local_ollama", "deepseek_cloud", "openai_cloud", "anthropic_cloud",
+    ]
+    # An unconfigured provider is not tried at all.
+    assert "mistral_cloud" not in gateway.resolve_route("ddl_code_generation")
+
+
+def test_an_added_provider_never_widens_a_residency_pin(
+    keys: Callable[..., None], tmp_path: Path
+) -> None:
+    def _eu(router: dict[str, Any]) -> None:
+        router["task_routing"]["ddl_code_generation"]["max_egress_class"] = "cloud_eu"
+
+    keys(DEEPSEEK_API_KEY=SECRET, ANTHROPIC_API_KEY=SECRET, MISTRAL_API_KEY=SECRET)
+    gateway = _gateway(_router_copy(tmp_path, _eu))[0]
+    assert gateway.resolve_route("ddl_code_generation") == ["local_ollama", "mistral_cloud"]
+
+    keys(DEEPSEEK_API_KEY=SECRET, ANTHROPIC_API_KEY=SECRET)
+    # Neither configured provider is in the EU, and Ollama is still declared.
+    assert gateway.resolve_route("ddl_code_generation") == ["local_ollama"]
+
+
+def test_a_pin_nothing_satisfies_is_still_a_residency_refusal(
+    keys: Callable[..., None], tmp_path: Path
+) -> None:
+    def _eu(router: dict[str, Any]) -> None:
+        router["task_routing"]["socratic_tutoring"].update(
+            primary="anthropic_cloud", fallback=[], max_egress_class="cloud_eu")
+        router["egress_policy"]["cloud_eu"] = ["cloud_eu"]
+
+    keys(ANTHROPIC_API_KEY=SECRET)
+    gateway = _gateway(_router_copy(tmp_path, _eu))[0]
+    # Mistral is EU and supported; unconfigured, so it is named, not refused.
+    with pytest.raises(NoConfiguredProviderError, match=r"Mistral \(MISTRAL_API_KEY\)"):
+        gateway.resolve_route("socratic_tutoring")
+
+    def _nothing(router: dict[str, Any]) -> None:
+        _eu(router)
+        router["providers"].pop("mistral_cloud")
+
+    gateway = _gateway(_router_copy(tmp_path, _nothing))[0]
+    with pytest.raises(EgressResidencyError):
+        gateway.resolve_route("socratic_tutoring")
+
+
+# --- With no configured provider -------------------------------------------------
+
+
+async def test_with_no_provider_configured_synthesis_names_what_it_supports(
+    keys: Callable[..., None],
+) -> None:
+    keys()
+    gateway, client, ledger = _gateway()
+    with pytest.raises(NoConfiguredProviderError) as caught:
+        await gateway.structured_completion("unstructured_doc_parsing", "orders", Trivial)
+    assert client.calls == [] and ledger.rows == [], "nothing may be attempted"
+    message = str(caught.value)
+    for named in ("Anthropic (ANTHROPIC_API_KEY)", "Google Gemini (GEMINI_API_KEY)",
+                  "OpenAI (OPENAI_API_KEY)"):
+        assert named in message, message
+    job_id = uuid.uuid4()
+    shown = user_message(caught.value, job_id)
+    assert shown.endswith(f"Reference: job {job_id}.")
+    assert shown.startswith("No AI provider is configured for synthesis. It can use Anthropic")
+    assert ".env" in shown
+
+
+CLOUD_KEYS = sorted(
+    p["api_key_env"] for p in ROUTER["providers"].values()
+    if p.get("api_key_env") and p["egress"] != "local"
+)
+
+
+@pytest.mark.parametrize("key", CLOUD_KEYS)
+def test_any_single_cloud_key_makes_every_task_available(
+    key: str, keys: Callable[..., None]
+) -> None:
+    keys(**{key: SECRET})
+    report = _gateway()[0].readiness()
+    assert report and all(entry["ready"] for entry in report.values()), report
+
+
+def test_readiness_says_which_tasks_can_run(keys: Callable[..., None]) -> None:
+    keys(ANTHROPIC_API_KEY=SECRET)
+    report = _gateway()[0].readiness()
+    assert all(entry["ready"] for entry in report.values()), report
+
+    keys()
+    report = _gateway()[0].readiness()
+    synthesis = report["unstructured_doc_parsing"]
+    assert synthesis["ready"] is False and synthesis["providers"] == []
+    assert {"provider": "anthropic_cloud", "label": "Anthropic",
+            "key": "ANTHROPIC_API_KEY"} in synthesis["supports"]
+    # Ollama is still tried for DDL generation, but nothing confirms it runs.
+    ddl = report["ddl_code_generation"]
+    assert ddl["providers"] == ["local_ollama"] and ddl["ready"] is False
+
+
+# --- The start-up check -----------------------------------------------------------
+
+
+def _fragments(value: str, size: int = 8) -> set[str]:
+    return {value[i:i + size] for i in range(len(value) - size + 1)}
+
+
+def _check_no_value_quoted(text: str) -> None:
+    """The check, shared by the test and its negative control."""
+    leaked = sorted(f for f in _fragments(SECRET) if f in text)
+    assert not leaked, f"a key's value appears in the report: {leaked[:3]}"
+
+
+def test_no_provider_is_named_as_missing_with_the_variables_to_set(
+    keys: Callable[..., None],
+) -> None:
+    keys()
+    problems = _gateway()[0].configuration_problems()
+    synthesis = next(p for p in problems if "for synthesis" in p)
+    assert synthesis.startswith("No AI provider is configured for synthesis. Set one of ")
+    assert "ANTHROPIC_API_KEY" in synthesis and ".env" in synthesis
+
+
+def test_a_padded_key_is_named_and_its_value_is_never_quoted(
+    keys: Callable[..., None],
+) -> None:
+    keys(ANTHROPIC_API_KEY=f" {SECRET} ")
+    gateway = _gateway()[0]
+    problems = gateway.configuration_problems()
+    assert any(p.startswith("ANTHROPIC_API_KEY (Anthropic) has spaces") for p in problems), problems
+    _check_no_value_quoted(repr(problems) + repr(gateway.readiness()))
+
+    keys(ANTHROPIC_API_KEY=SECRET)
+    assert gateway.configuration_problems() == [], "a clean key must raise nothing"
+
+
+def test_negative_control_quoting_a_value_is_caught() -> None:
+    with pytest.raises(AssertionError, match="a key's value appears in the report"):
+        _check_no_value_quoted(f"ANTHROPIC_API_KEY is {SECRET!r}")
+
+
+def test_a_required_header_and_an_undefined_provider_are_named(
+    keys: Callable[..., None], tmp_path: Path
+) -> None:
+    def _broken(router: dict[str, Any]) -> None:
+        router["providers"]["openai_cloud"]["headers"] = {"openai-organization": "OPENAI_ORG"}
+        router["task_routing"]["socratic_tutoring"]["fallback"] = ["openai_cloud", "nowhere_cloud"]
+
+    keys(OPENAI_API_KEY=SECRET)
+    problems = _gateway(_router_copy(tmp_path, _broken))[0].configuration_problems()
+    assert any(p.startswith("OpenAI requires OPENAI_ORG (sent as the openai-organization header)")
+               for p in problems), problems
+    assert "the trainer names provider 'nowhere_cloud', which the router configuration does not define." in problems
+
+
+@pytest.fixture
+def shipped_gateway(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The process-wide gateway, built from the shipped router for this test."""
+    monkeypatch.setattr(llm_gateway, "_gateway", None)
+    yield
+    llm_gateway._gateway = None
+
+
+async def test_health_carries_the_problems_and_the_readiness(
+    keys: Callable[..., None], shipped_gateway: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.main import create_app, settings
+    from app.services import audit_log
+
+    monkeypatch.setattr(settings, "model_router_config_path", str(ROUTER_PATH))
+    monkeypatch.setattr(audit_log, "_failures", audit_log._WriteFailures())
+    keys()
+    async with AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://t") as c:
+        body = (await c.get("/health")).json()
+    assert body["status"] == "ok", "no provider is a supported configuration"
+    providers = body["providers"]
+    assert any(p.startswith("No AI provider is configured for synthesis") for p in providers["problems"])
+    assert providers["tasks"]["unstructured_doc_parsing"]["ready"] is False
+
+
+async def test_startup_logs_each_problem(
+    keys: Callable[..., None], shipped_gateway: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import main
+
+    async def _nothing(*_: object) -> None:
+        return None
+
+    monkeypatch.setattr(main.settings, "model_router_config_path", str(ROUTER_PATH))
+    monkeypatch.setattr(main, "_seed_dev_user", _nothing)
+    monkeypatch.setattr(main, "dispose_engine", _nothing)
+    keys(ANTHROPIC_API_KEY=f"{SECRET} ")
+
+    records: list[logging.LogRecord] = []
+    handler = logging.Handler()
+    handler.emit = records.append  # type: ignore[method-assign]
+    target = logging.getLogger(main.__name__)
+    target.addHandler(handler)
+    try:
+        async with main.lifespan(main.create_app()):
+            pass
+    finally:
+        target.removeHandler(handler)
+    logged = [r.getMessage() for r in records if r.levelno == logging.WARNING]
+    assert any("AI provider configuration: ANTHROPIC_API_KEY (Anthropic) has spaces" in m
+               for m in logged), logged
+    _check_no_value_quoted(repr(logged))

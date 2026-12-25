@@ -113,6 +113,10 @@ def test_the_shipped_router_declares_the_anthropic_workspace_header() -> None:
     Asserted against the real `model_router.yaml` rather than a fixture,
     because the defect was in the shipped configuration and a test over a
     fabricated one would have passed throughout.
+
+    Declared as optional: a standard Anthropic key needs no workspace id, and a
+    required declaration refused every request from one
+    (`test_provider_config.py`).
     """
     from pathlib import Path
 
@@ -122,5 +126,7 @@ def test_the_shipped_router_declares_the_anthropic_workspace_header() -> None:
     router = yaml.safe_load(
         (repo / "config" / "model_router.yaml").read_text(encoding="utf-8")
     )
-    headers = router["providers"]["anthropic_cloud"].get("headers") or {}
-    assert headers.get("anthropic-workspace-id") == "ANTHROPIC_WORKSPACE_ID"
+    anthropic = router["providers"]["anthropic_cloud"]
+    optional = anthropic.get("optional_headers") or {}
+    assert optional.get("anthropic-workspace-id") == "ANTHROPIC_WORKSPACE_ID"
+    assert "anthropic-workspace-id" not in (anthropic.get("headers") or {})

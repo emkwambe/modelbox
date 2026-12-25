@@ -92,8 +92,10 @@ async def _seed_dev_user(config: Settings) -> None:
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Application lifecycle: warm singletons on startup, clean up on shutdown."""
     logger.info("Starting %s (airgapped=%s)", settings.app_name, settings.is_airgapped)
-    # Eagerly construct the LLM gateway so router-config errors surface at boot.
-    get_llm_gateway()
+    # Eagerly construct the LLM gateway so router-config errors surface at boot,
+    # and name every missing or invalid provider setting, values never quoted.
+    for problem in get_llm_gateway().configuration_problems():
+        logger.warning("AI provider configuration: %s", problem)
     # The PII suggestion rules, with the client's file if one is configured: a
     # file that does not validate stops start-up here rather than being ignored.
     suggestion_rules.active_ruleset(settings.pii_rules_path)
@@ -131,10 +133,16 @@ def create_app() -> FastAPI:
         ``degraded`` while this process has failed to write an audit event. The
         HTTP status stays 200: the container healthchecks read only the status
         code, and restarting the backend would not repair an audit sink.
+
+        ``providers`` says which AI tasks can run and names any missing or
+        invalid provider setting, by variable name, never by value. It does not
+        change ``status``: an appliance with no AI provider is a supported
+        configuration, and everything that needs none still works.
         """
         from app.services.audit_log import write_failure_status
 
         audit = write_failure_status()
+        gateway = get_llm_gateway()
         return {
             "status": "degraded" if audit["write_failures"] else "ok",
             "service": settings.app_name,
@@ -142,6 +150,10 @@ def create_app() -> FastAPI:
             "environment": settings.environment,
             "airgapped": settings.is_airgapped,
             "audit": audit,
+            "providers": {
+                "problems": gateway.configuration_problems(),
+                "tasks": gateway.readiness(),
+            },
         }
 
     _mount_api_router(app)

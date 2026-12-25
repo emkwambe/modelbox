@@ -565,6 +565,32 @@ export interface JobStatus {
   error?: string | null;
 }
 
+/** One provider an AI task can use, and the variable that configures it. */
+export interface ProviderSupport {
+  provider: string;
+  label: string;
+  /** Unset for a local runtime, which has no key. */
+  key: string | null;
+}
+
+/** Whether an AI task can run here, from `/health`. */
+export interface TaskReadiness {
+  label: string;
+  ready: boolean;
+  /** The configured providers it will try, in order. */
+  providers: string[];
+  supports: ProviderSupport[];
+  problem?: string;
+}
+
+export interface HealthResponse {
+  status: string;
+  providers?: {
+    problems: string[];
+    tasks: Record<string, TaskReadiness>;
+  };
+}
+
 export type IssueSeverity = 'error' | 'warning';
 
 export interface ValidationIssue {

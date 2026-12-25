@@ -10,12 +10,13 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 
 import { AUTH_BADGE_RESERVE } from '@/components/auth/AuthBadge';
+import SynthesisReadiness from '@/components/SynthesisReadiness';
 import TemplateLibraryModal from '@/components/TemplateLibraryModal';
-import { enqueueSynthesis, getJob, getModel } from '@/lib/api';
+import { enqueueSynthesis, getHealth, getJob, getModel } from '@/lib/api';
 import type { Template } from '@/lib/templates';
 import { useAuthStatus, useAuthStore } from '@/store/authStore';
 import { useCanvasStore } from '@/store/canvasStore';
-import type { Paradigm, SynthesizeResponse } from '@/types/schema';
+import type { HealthResponse, Paradigm, SynthesizeResponse } from '@/types/schema';
 import { color, semantic } from '@/styles/tokens';
 
 const PARADIGMS: Paradigm[] = ['3NF', 'KIMBALL', 'DATA_VAULT', 'OBT'];
@@ -112,6 +113,20 @@ export default function HomePage() {
   }, [sourcePrompt, sourceParadigm]);
 
   const signedIn = authStatus === 'signed-in';
+
+  // Whether synthesis has a provider, asked once signed in. A failed probe
+  // leaves it unknown, and nothing is claimed either way.
+  const [health, setHealth] = useState<HealthResponse | null>(null);
+  useEffect(() => {
+    if (!signedIn) return;
+    let live = true;
+    getHealth()
+      .then((h) => live && setHealth(h))
+      .catch(() => live && setHealth(null));
+    return () => {
+      live = false;
+    };
+  }, [signedIn]);
 
   /** Poll a job to completion and return the finished model. */
   async function pollJob(jobId: string): Promise<SynthesizeResponse> {
@@ -347,11 +362,7 @@ export default function HomePage() {
         )}
       </div>
 
-      {signedIn && (
-        <p style={{ color: semantic.validated.onLight, marginTop: 8, fontSize: 13 }}>
-          ✓ Signed in — ready to synthesize.
-        </p>
-      )}
+      <SynthesisReadiness signedIn={signedIn} health={health} />
 
       {loading && (
         <p style={{ color: color.neutral[500], marginTop: 8, fontSize: 13 }}>

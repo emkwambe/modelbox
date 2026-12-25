@@ -97,6 +97,13 @@ allowance.
 as one.** If a call to a US provider fails and the chain moves to an EU one,
 that is two requests that left your network and two rows.
 
+**Which providers a task can reach is decided by which keys you set.** A task's
+chain lists its preferred providers; after them the router adds every other
+cloud provider whose key is set. A provider whose key is unset is never
+contacted. The residency pin applies to the whole list, added providers
+included, so setting a key never widens a task's permitted classes. To keep a
+provider out of every task, leave its key unset.
+
 ---
 
 ## 3. How do we stop it?
