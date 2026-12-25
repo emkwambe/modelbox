@@ -44,6 +44,11 @@ and API keys.
 **API:** `POST /api/v1/jobs/synthesize` → poll `GET /api/v1/jobs/{id}` →
 `GET /api/v1/model/{id}`.
 
+**When a synthesis fails,** the job's `error`, shown on the home page, says in
+plain words what failed and what to do next, such as a provider refusing the
+appliance's key, and ends with a job reference. The technical detail is not
+shown; it is in the worker log, under that job's id.
+
 ## Workflow 2 — Brownfield database introspection
 
 Reverse-engineer an existing schema onto the canvas.

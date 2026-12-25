@@ -114,10 +114,10 @@ async def record(
         # defers it: this module is imported by structural tests that must not
         # pull in the async database driver. `test_audit_sink_unpatched` writes
         # a row through this path with nothing patched.
-        from app.core.database import get_sessionmaker
+        from app.core.database import current_sessionmaker
         from app.models.metadata_store import AuditEvent
 
-        async with get_sessionmaker()() as session:
+        async with current_sessionmaker()() as session:
             session.add(
                 AuditEvent(
                     action=action,
