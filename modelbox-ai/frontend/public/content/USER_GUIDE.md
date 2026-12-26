@@ -285,9 +285,11 @@ Open **Export artifacts** on the canvas. Tabs:
     also gives the column's type and how it was chosen. An integer or money
     result keeps its type where the operands make it exact, a string is
     `TEXT`, and any other number is an unbounded `NUMERIC`.
-  - A schema-qualified user-defined type the model does not define is
-    written as `TEXT`, without the default's cast to it, and listed as an
-    export gap.
+  - A type PostgreSQL does not have, such as a user-defined type the model
+    does not define, is written as `TEXT`, without the default's cast to
+    it, and listed as an export gap. The linter also reports it on a
+    PostgreSQL model. A Snowflake type with a PostgreSQL equivalent is
+    translated instead: `TIMESTAMP_TZ` is written `TIMESTAMPTZ`.
   - A SQL Server CHECK whose `LIKE` pattern has a character class, such as
     `[A-Za-z]` (one letter), `[0-9]` or a set like `[ABC]`, is written with
     `SIMILAR TO`, which reads those brackets the same way. PostgreSQL's own

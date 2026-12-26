@@ -68,6 +68,7 @@ from app.services.ddl_export import (
     column_type,
     quote,
 )
+from app.services.dialect_types import read_default, read_type
 from app.services.sql_fragments import lint_dialect
 
 if TYPE_CHECKING:
@@ -185,8 +186,10 @@ class ExporterService:
         """
         from app.services.sql_fragments import column_problems
 
+        source = self._source_dialect
         for column in entity.columns:
-            problems = column_problems(column.data_type, column.default_value, self._source_dialect)
+            problems = column_problems(read_type(column.data_type, source),
+                                       read_default(column.default_value, source), source)
             if problems:
                 code, reason = problems[0]
                 raise ExporterError(

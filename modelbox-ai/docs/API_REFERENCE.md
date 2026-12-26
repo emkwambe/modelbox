@@ -317,6 +317,15 @@ dialect, as the linter does: the dialect it was imported from, or else its
 `snowflake` where that is not an export target (Oracle, SQL Server, MySQL; for
 these `export_dialect` is null). The response's `dialect` says which was used.
 
+A type or default that the model's dialect does not have and Snowflake does is
+translated: `TIMESTAMP_TZ` in a PostgreSQL model is `TIMESTAMPTZ`. For any other
+type name PostgreSQL or DuckDB does not have, the linter reports
+`INVALID_DATA_TYPE` on a model in that dialect, and an export to it writes the
+column as `TEXT` and lists it in `gaps`. The finding is an error, or a warning
+where the name may be a real type: one that is schema-qualified, or that comes
+with a PostgreSQL extension. For Oracle and SQL Server models it is always a
+warning.
+
 PostgreSQL's `SERIAL` types become identity columns in PostgreSQL and Redshift.
 In any other dialect they become their integer type, which is an export gap
 because no value is generated.

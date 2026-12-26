@@ -30,8 +30,10 @@ import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.models.metadata_store import Base
+from app.schemas.data_model import ColumnSchema, EntitySchema, SynthesizedModel
 from app.services import ddl_export
 from app.services.ddl_import.importer import import_ddl
+from app.services.dialect_types import KNOWN_TYPES, type_finding
 from app.services.exporter_service import ExporterService
 from tests._real_auth import real_client
 from tests._test_db import DATABASE_ENV, make_test_engine
@@ -143,6 +145,8 @@ async def test_negative_control_an_invalid_export_makes_the_check_fail(
     to those are refused after them)."""
     monkeypatch.setitem(ddl_export._TYPE_GAPS, "postgres",
                         {k: v for k, v in ddl_export._TYPE_GAPS["postgres"].items() if k != "UTINYINT"})
+    # Nor may the check of every type name catch it instead.
+    monkeypatch.setattr(ddl_export, "unknown_type", lambda kind, dialect: None)
     export, _ = await _export(session, "tsql", "adventureworks")
     refused = await _apply(target, export.statements)
     assert refused, "the invalid export was accepted"
@@ -162,9 +166,7 @@ async def test_postgresql_accepts_a_synthesized_models_export_and_numbers_its_ro
         made = await synthesize(session, client, "postgres")
         await check_it_lints_clean(made)
         body = await exported_ddl(made)
-    async with target.connect() as conn:
-        raw = await conn.get_raw_connection()
-        await raw.driver_connection.execute(body["files"]["model_postgres.sql"])  # type: ignore[union-attr]
+    await _run_file(target, body["files"]["model_postgres.sql"])
     async with target.begin() as conn:
         await conn.exec_driver_sql("INSERT INTO orders (note) VALUES ('a'), ('b')")
         rows = (await conn.exec_driver_sql("SELECT id, note FROM orders ORDER BY id")).all()
@@ -173,3 +175,79 @@ async def test_postgresql_accepts_a_synthesized_models_export_and_numbers_its_ro
             "WHERE table_name = 'orders' AND column_name = 'id'")).one()
     assert [tuple(row) for row in rows] == [(1, "a"), (2, "b")]
     assert tuple(column) == ("bigint", "YES", "NO")
+
+
+# --- Types and defaults from another dialect -----------------------------------------
+
+
+async def _run_file(engine: AsyncEngine, sql: str) -> None:
+    """Run an exported file whole, as a user would."""
+    async with engine.connect() as conn:
+        raw = await conn.get_raw_connection()
+        await raw.driver_connection.execute(sql)  # type: ignore[union-attr]
+
+
+async def _check_snowflake_types_reach_postgresql(session: AsyncSession, target: AsyncEngine) -> None:
+    """The check, shared by the test and its negative controls: a synthesised
+    PostgreSQL model holding Snowflake's types exports a file PostgreSQL runs,
+    and its columns have the types they were meant to."""
+    model = SynthesizedModel(
+        paradigm="3NF",  # type: ignore[arg-type]
+        entities=[EntitySchema(entity_name="events", description="An event.", columns=[
+            ColumnSchema(name="id", data_type="BIGSERIAL", is_primary_key=True, is_nullable=False,
+                         description="Key."),
+            ColumnSchema(name="happened", data_type="TIMESTAMP_TZ", default_value="SYSDATE()", description="When."),
+            ColumnSchema(name="size", data_type="BYTEINT", description="How big."),
+        ])],
+        relationships=[],
+    )
+    async with real_client(session) as client:
+        made = await synthesize(session, client, "postgres", model)
+        body = await exported_ddl(made)
+    await _run_file(target, body["files"]["model_postgres.sql"])
+    async with target.connect() as conn:
+        types = {row[0]: row[1] for row in await conn.exec_driver_sql(
+            "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'events'")}
+    assert types == {"id": "bigint", "happened": "timestamp with time zone", "size": "integer"}, types
+    assert body["gaps"] == []
+
+
+async def test_postgresql_accepts_a_model_holding_snowflakes_types(
+    session: AsyncSession, target: AsyncEngine
+) -> None:
+    await _check_snowflake_types_reach_postgresql(session, target)
+
+
+async def test_negative_control_without_the_translation_the_types_are_lost(
+    session: AsyncSession, target: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The file still runs, because an unknown type is written as TEXT."""
+    monkeypatch.setattr(ddl_export, "read_type", lambda data_type, dialect: data_type)
+    with pytest.raises(AssertionError, match="'happened': 'text'"):
+        await _check_snowflake_types_reach_postgresql(session, target)
+
+
+async def test_negative_control_with_neither_rule_postgresql_refuses_the_file(
+    session: AsyncSession, target: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ddl_export, "read_type", lambda data_type, dialect: data_type)
+    monkeypatch.setattr(ddl_export, "unknown_type", lambda kind, dialect: None)
+    with pytest.raises(Exception, match='type "timestamp_tz" does not exist'):
+        await _check_snowflake_types_reach_postgresql(session, target)
+
+
+async def test_the_postgresql_types_are_the_ones_postgresql_has(target: AsyncEngine) -> None:
+    """`KNOWN_TYPES` against PostgreSQL's own catalog, in both directions."""
+    known = sorted(name for name in KNOWN_TYPES["postgres"] if "SERIAL" not in name)  # shorthand, not types
+    async with target.connect() as conn:
+        for name in known:
+            found = (await conn.exec_driver_sql(f"SELECT to_regtype('{name}') IS NOT NULL")).scalar_one()
+            assert found, f"PostgreSQL has no type {name}"
+        # Every base, range and multirange type but arrays and the server's internal pg_* ones.
+        catalog = (await conn.exec_driver_sql(
+            "SELECT quote_ident(typname) FROM pg_type WHERE typnamespace = 'pg_catalog'::regnamespace "
+            "AND typtype IN ('b', 'r', 'm') AND typcategory <> 'A' "
+            "AND (left(typname, 3) <> 'pg_' OR typname IN ('pg_lsn', 'pg_snapshot'))")).scalars().all()
+    assert len(catalog) > 50
+    flagged = {name: finding for name in catalog if (finding := type_finding(name, "postgres")) is not None}
+    assert flagged == {}, f"PostgreSQL has these and the linter flags them: {flagged}"

@@ -214,8 +214,8 @@ def test_a_sequence_default_and_an_undefined_type_are_named_gaps() -> None:
 
 
 def test_negative_control_an_unqualified_type_is_written_as_is() -> None:
-    """tsvector is PostgreSQL's own; only a schema-qualified type is taken as
-    one the file would have to create."""
+    """tsvector is PostgreSQL's own, though sqlglot does not know it; only a
+    name PostgreSQL does not have is one the file would have to create."""
     graph = {"entities": [{"entity_name": "film", "columns": [
         {"name": "film_id", "data_type": "INTEGER"}, {"name": "fulltext", "data_type": "tsvector"}],
         "primary_key": ["film_id"]}], "relationships": []}
