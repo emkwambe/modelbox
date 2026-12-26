@@ -3,6 +3,21 @@
 One entry per version. Each release's full notes, breaking changes and upgrade
 steps are in `docs/RELEASE_NOTES_v<version>.md`; this file is the index.
 
+## v1.14.1 — 2026-12-26
+
+Full notes: [`docs/RELEASE_NOTES_v1.14.1.md`](docs/RELEASE_NOTES_v1.14.1.md).
+No migration and no required configuration change. Supersedes v1.14.0.
+**Compatibility:** the default Anthropic model changed, because its provider retired the
+one v1.14.0 names. With an Anthropic key, upgrade, or set the model.
+
+- **Default model:** `claude-sonnet-5`. Start-up and `/health` name each task's model.
+- **Refusals:** a 400, 401, 403, 404 or 413 is reported as what it is, with what to check,
+  and is not sent again. A 429, a 5xx, a timeout or a lost connection is, up to three times.
+- **Limits:** one request may take 180 seconds (was 60), and each provider's output limit is
+  set in the router and sent.
+- **Claims corrected:** one egress ledger row can cover up to four requests.
+- **Rollback:** tested to v1.14.0, with nothing lost.
+
 ## v1.14.0 — 2026-12-26
 
 Full notes: [`docs/RELEASE_NOTES_v1.14.0.md`](docs/RELEASE_NOTES_v1.14.0.md).
@@ -132,7 +147,7 @@ Secure by default, and proven against the running appliance. It carries Sprints
   `/health` reports any failed audit write.
 - **Ledgers:** the egress ledger and audit trail are append-only, and the
   application uses a least-privilege database role.
-- **Gateway:** one ledger row per provider request, failures classified by cause and
+- **Gateway:** one ledger row per provider attempt, failures classified by cause and
   recorded as structured fields, never the model's output.
 - **Enterprise access (Sprint 6.5):** OIDC verification with key rotation, SCIM provisioning and
   de-provisioning, a tested restore.

@@ -23,8 +23,8 @@ Both are true, and both belong on page four.
 
 > **Every schema we generate ships with proof it loads — the DDL executed, the
 > dbt project parsed, the contract validated by the tools that consume it — and
-> an append-only record of every request to a model provider that it took,
-> written before the request was sent.**
+> an append-only record of every prompt it sent to a model provider, written
+> before the prompt was sent.**
 
 Its two halves are the two things a data programme has to hand somebody: *the
 artifact works*, and *here is what we did to make it*.
@@ -106,9 +106,9 @@ we will show you the evidence for it.
 
 Fully air-gapped: `AIRGAPPED=true` resolves every task to a local runtime, with
 cloud providers stripped at route resolution — and there is a second,
-independent stop (**PL-010**). Or governed: every request is written to an
-append-only ledger **before it is sent**, and if the ledger cannot be written the
-request is not made (**PL-008**). No code outside a single gateway can reach a
+independent stop (**PL-010**). Or governed: every prompt is written to an
+append-only ledger **before it is sent**, and if the ledger cannot be written
+nothing is sent (**PL-008**). No code outside a single gateway can reach a
 provider at all.
 
 That distinction is the whole argument, and it is worth saying in these exact
@@ -130,7 +130,7 @@ happened. This decides whether it happens.
 | Seed data that satisfies the contract generated beside it, and `dbt build` passes | **PL-014** |
 | The same model always produces the same bytes | **PL-005** |
 | Column identity never moves and is never reused | **PL-006** |
-| Every provider request recorded before it is sent, on a path nothing can bypass | **PL-008** |
+| Every prompt to a provider recorded before it is sent, on a path nothing can bypass | **PL-008** |
 | An operator can read what left the network — and what we cannot account for | **PL-009** |
 | Two independent ways to stop egress entirely | **PL-010** |
 
@@ -253,5 +253,5 @@ Three sentences, in this order, and stop talking:
 > tool that consumes it — the DDL executed, the dbt project parsed, the contract
 > validated — before you see any of it.
 >
-> And every request to a model provider that it took is on an append-only record,
-> written before the request was sent.
+> And every prompt it sent to a model provider is on an append-only record,
+> written before the prompt was sent.

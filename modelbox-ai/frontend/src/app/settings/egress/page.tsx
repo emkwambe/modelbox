@@ -130,8 +130,9 @@ export default function EgressLedgerPageView() {
         </Link>
       </div>
       <p style={{ color: color.neutral[600], maxWidth: '68ch', marginTop: 8 }}>
-        Every request this appliance made to a model provider, recorded before it
-        was sent. Prompt text is never stored — only its SHA-256 and length.
+        Every prompt this appliance sent to a model provider, recorded before it
+        was sent. A request sent again after a temporary failure stays on the same
+        row. Prompt text is never stored — only its SHA-256 and length.
       </p>
 
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '20px 0 12px' }}>

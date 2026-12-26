@@ -26,6 +26,15 @@ Barred in any sentence, however its lines are wrapped (v1.14.0):
 * that separation of duties is guaranteed, ensured or proven, or that every
   approval needs a second person: it is a process control with stated limits.
 
+Barred in any sentence until the egress ledger counts requests (v1.14.1):
+
+* that the ledger has one row per request, or that every request is recorded: a
+  request sent again after a temporary failure stays on its attempt's row, so
+  one row can cover up to four. What may be said is "every prompt", or "every
+  attempt". Struck text (~~like this~~) is not read by this rule, because the
+  Proof Log strikes a withdrawn claim and keeps it. Two files are exempt by
+  name, each with its reason.
+
 And a document that mentions separation of duties states all three limits:
 people are compared by account, model sign-off is outside the rule, and a
 single-operator exception exists.
@@ -80,6 +89,28 @@ BARRED_SENTENCES = {
         r"\b(every|all)\s+(approval|sign-off|decision)s?\b[^.]{0,30}\b(second|two|independent)\b", _ANY_CASE),
 }
 
+# Adjectives a request to a provider carries. "API request" is not among them:
+# the rule is about the egress ledger, not the appliance's own API.
+_REQUESTS = r"((outbound|HTTP|LLM|provider|model|AI|single)\s+)*requests?\b"
+_EACH = r"\b(every|each|all)\s+"
+LEDGER_COUNTS = {
+    "one ledger row per request": re.compile(
+        rf"\b(row|entry|record)s?\s+(per|for\s+(every|each))\s+{_REQUESTS}"
+        rf"|{_EACH}{_REQUESTS}[^.]{{0,20}}\b(is|has|gets|produces)\s+(its\s+own|a|an|one)\b[^.]{{0,20}}\brow\b",
+        _ANY_CASE),
+    "every request is recorded": re.compile(
+        rf"{_EACH}{_REQUESTS}[^.]{{0,60}}\b(recorded|logged|written\s+to|on\s+(a|an|the)\s+([\w-]+\s+)?record)\b"
+        rf"|\b(record|log)(s|ed|ing)?\s+(of\s+)?(every|each|all)\s+{_REQUESTS}",
+        _ANY_CASE),
+}
+_LEDGER_RULE_EXEMPT = frozenset({
+    # Has run on databases that are kept, so its text stays as it is.
+    "modelbox-ai/backend/alembic/versions/0015_add_egress_audit.py",
+    # States what D3 requires, not what is claimed; the row names the limit.
+    "modelbox-ai/docs/ModelBox_AI_Acceptance_Criteria.md",
+})
+_STRUCK = re.compile(r"~~.*?~~", re.DOTALL)
+
 _DUTIES = re.compile(r"separation\s+of\s+duties", _ANY_CASE)
 DUTIES_LIMITS = {
     "people are compared by account": re.compile(r"compared\s+by\s+account", _ANY_CASE),
@@ -121,6 +152,11 @@ def _violations(sources: dict[str, str]) -> list[str]:
         for number, sentence in _sentences(text):
             found += [f"{name}:{number}: {label}" for label, rule in BARRED_SENTENCES.items()
                       if rule.search(sentence)]
+        if name not in _LEDGER_RULE_EXEMPT:
+            # Struck text goes, and its line breaks stay, so the line named is right.
+            standing = _STRUCK.sub(lambda struck: "\n" * struck.group().count("\n"), text)
+            found += [f"{name}:{number}: {label}" for number, sentence in _sentences(standing)
+                      for label, rule in LEDGER_COUNTS.items() if rule.search(sentence)]
         if name.endswith(".md"):
             whole = " ".join(re.sub(r"[*>`]", "", text).split())
             if _DUTIES.search(whole):
@@ -157,6 +193,16 @@ def test_no_public_surface_uses_barred_wording() -> None:
     ("ModelBox guarantees separation of duties. People are compared by account, model sign-off is not "
      "subject to separation of duties, and a single-operator exception exists."),
     "Every approval is made by a second person.",
+    "The ledger keeps one row per request.",
+    "One ledger row for every\nHTTP request.",
+    "Each HTTP request is its own row.",
+    "Every request is recorded.",
+    "Every request this appliance made to a model provider, recorded before it\nwas sent.",
+    "The gateway records every provider request.",
+    "And every request to a model provider that it took is on an append-only record.",
+    "An append-only record of every request to a model provider.",
+    "Every outbound LLM request is recorded in an append-only ledger.",
+    "~~One row per attempt.~~ One row per request.",
 ])
 def test_negative_control_each_barred_form_is_found(sentence: str) -> None:
     assert _violations({"docs/synthetic.md": sentence}) != []
@@ -189,6 +235,12 @@ def test_the_allowed_wording_passes() -> None:
     )}) == []
     # A weight or a share is not an accuracy claim.
     assert _violations({"docs/synthetic.md": "| PII classification | 25% | Every sensitive column classified |"}) == []
+    # What the ledger does record, a withdrawn claim that is struck, and a
+    # sentence about the appliance's own API.
+    assert _violations({"docs/synthetic.md": (
+        "Every prompt is recorded before it is sent, one row per attempt, and one row can cover up to four "
+        "requests. ~~Every request is recorded,\none row per request.~~ Every API request that writes commits first."
+    )}) == []
     # The claim about keys, with the condition that makes it true.
     assert _violations({"docs/synthetic.md": (
         "Any single US or EU provider key makes\nevery AI task available. "

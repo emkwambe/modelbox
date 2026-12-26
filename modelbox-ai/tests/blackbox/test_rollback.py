@@ -1,34 +1,33 @@
 """Rollback to the previous release: downgrade, then run its published images.
 
 The CI job starts this release's appliance (hardened) and runs this alone.
-The test gives the database what this release adds (migrations 0032 to 0034):
+This release adds no migration, so the two releases share a schema and the
+downgrade has no step to run. The test gives the database what a person would
+have made, and what a rollback must not touch:
 
 * a blocking decision on an imported model, proposed, decided, cited evidence
-  for, given a domain owner (0033's event) and signed off under a
-  single-operator exception, so all five decision tables hold rows;
+  for, given a domain owner and signed off under a single-operator exception,
+  so all five decision tables hold rows;
 * a source-to-target mapping with every target column mapped, approved under
   the same exception;
 * a finished synthesis job that names its provider and the other it contacted.
   No provider is reachable here, so its row is written by SQL.
 
-It then stops the application, downgrades the schema with this release's own
-Alembic to the previous release's migration head, and starts the previous
-release's images, pulled from GHCR, against that same database.
+It then stops the application, asks this release's own Alembic for the previous
+release's migration head, and starts the previous release's images, pulled from
+GHCR, against that same database.
 
 What must hold: the previous release starts, serves /health naming its own
-version, and reads the model, the mapping and the job. What the downgrade gives
-up, and what it keeps, is asserted by SQL, so the release notes' lists are
-lists of observed facts:
+version, and reads the decision, the model, the mapping and the job with its
+providers. That nothing is given up is asserted by SQL, so the release notes
+state an observed fact: the decisions, their elements, events and evidence, the
+recorded exceptions, the mapping with its approval, the mapping decisions
+record, the synthesis jobs and the audit events are as they were. The ledgers
+still refuse a change after the previous release has started on them, and an
+approved mapping still returns to draft when it changes.
 
-* lost: each synthesis job's ``provider`` and ``also_contacted``;
-* kept: the decisions, their elements, events and evidence, the recorded
-  exceptions, the mapping with its approval, the mapping decisions record, and
-  the audit events of this release's actions. The decision ledgers still refuse
-  a change after the previous release has started on them.
-
-It also records one thing the previous release does differently with what is
-kept: it has no mapping approval, so it shows the stored ``approved`` status
-and does not return it to draft when the mapping changes.
+What the previous release does not do shows it is the previous one: its /health
+names no model for a task.
 
 ``test_rollback_control.py`` runs the same check on a downgrade that loses
 history, and requires it to fail.
@@ -55,19 +54,17 @@ from conftest import (
 
 pytestmark = pytest.mark.rollback
 
-PREVIOUS = "1.13.0"
-PREVIOUS_HEAD = "0031_suggestions"
+PREVIOUS = "1.14.0"
+PREVIOUS_HEAD = "0034_synthesis_job_provider"
 PUBLISHED = str(ROOT / "tests" / "blackbox" / "compose" / "published.yml")
 RELEASE = {"MODELBOX_RELEASE": PREVIOUS}
 
-#: This release's columns that a downgrade drops, as (table, column).
-_DROPPED_COLUMNS = (("synthesis_jobs", "provider"), ("synthesis_jobs", "also_contacted"))
-#: The append-only tables this release adds.
+#: The append-only tables of the decision record.
 _LEDGERS = ("decision_events", "decision_evidence", "separation_exceptions")
-#: Every table whose rows the downgrade must leave exactly as they were.
+#: Every table whose rows the rollback must leave exactly as they were.
 _KEPT_TABLES = ("decisions", "decision_elements", *_LEDGERS, "mapping_documents", "mapping_entries",
-                "mapping_entry_sources", "mapping_decisions")
-#: This release's audit actions that the test causes.
+                "mapping_entry_sources", "mapping_decisions", "synthesis_jobs")
+#: The audit actions that the test causes.
 _AUDITED = ("DECISION_OPENED", "DECISION_PROPOSED", "DECISION_RECORDED", "DECISION_CHANGED", "DECISION_SIGNED_OFF",
             "SEPARATION_EXCEPTION_RECORDED")
 
@@ -81,11 +78,6 @@ VALUES (:'job', :'ws', :'user', 'COMPLETED', 'track employees', '3NF', :'model',
 
 def _exists(table: str) -> bool:
     return sql_ok(f"SELECT to_regclass('public.{table}') IS NOT NULL;") == "t"
-
-
-def _has_column(table: str, column: str) -> bool:
-    return sql_ok("SELECT count(*) FROM information_schema.columns WHERE table_name = :'t' AND column_name = :'c';",
-                  variables={"t": table, "c": column}) == "1"
 
 
 def _rows(table: str) -> str:
@@ -142,6 +134,11 @@ def _approved_mapping(client: httpx.Client, owner: dict[str, str], model: str) -
     return path
 
 
+def _task_models(health: dict) -> list[str]:
+    """The tasks whose entry on /health has a ``model`` field, set or not."""
+    return [task for task, entry in health["providers"]["tasks"].items() if "model" in entry]
+
+
 def _status(response: httpx.Response, what: str) -> str:
     check(response.status_code == 200, f"v{PREVIOUS} {what}: HTTP {response.status_code}")
     return response.json()["document"]["status"]
@@ -156,14 +153,14 @@ def roll_back(client: httpx.Client, world: World, *, downgrade_options: tuple[st
     downgrades, and only the negative control passes any."""
     owner = bearer(token(client, world.owner.email, world.owner.password))
 
-    # --- What this release adds -------------------------------------------------
+    # --- What a person made on this release -------------------------------------
+    assert _task_models(wait_for_health()), "fixture sanity: this release's /health names each task's model"
     hr = import_fixture(client, world, "oracle/hr.sql", "oracle")["model_id"]
     decision = _signed_off_decision(client, world, owner, hr)
     mapping = _approved_mapping(client, owner, hr)
     job = str(uuid.uuid4())
     sql_ok(_JOB, variables={"job": job, "ws": world.workspace_a, "user": world.owner.user_id, "model": hr})
 
-    assert all(_has_column(t, c) for t, c in _DROPPED_COLUMNS), "fixture sanity: this release's columns exist"
     named = _ok(client.get(f"/api/v1/jobs/{job}", headers=owner), "reading the job", 200)
     assert (named["provider"], named["also_contacted"]) == ("anthropic_cloud", ["openai_cloud"]), \
         "fixture sanity: the job names its providers"
@@ -182,15 +179,13 @@ def roll_back(client: httpx.Client, world: World, *, downgrade_options: tuple[st
     at = sql_ok("SELECT version_num FROM alembic_version;")
     check(at == PREVIOUS_HEAD, f"after the downgrade the database is at {at!r}")
 
-    # --- What the downgrade gives up, and keeps, read by SQL -------------------
-    columns = [f"{t}.{c}" for t, c in _DROPPED_COLUMNS if _has_column(t, c)]
-    check(columns == [], f"columns still present after the downgrade: {columns}")
+    # --- That nothing is given up, read by SQL ---------------------------------
     # Owner, H3 (0032): a rollback loses no decision history.
     gone = [t for t in _KEPT_TABLES if not _exists(t)]
     check(gone == [], f"tables the downgrade dropped, which it keeps: {gone}")
     changed = [t for t, rows in before.items() if _rows(t) != rows]
     check(changed == [], f"tables whose rows the downgrade changed: {changed}")
-    check(_audit_counts() == audited, f"audit events of this release's actions: {audited} before, {_audit_counts()}")
+    check(_audit_counts() == audited, f"audit events of the test's actions: {audited} before, {_audit_counts()}")
 
     # --- The previous release's published images, on the same database ---------
     pulled = compose("-f", PUBLISHED, "pull", "modelbox-ui", "modelbox-backend", "modelbox-worker",
@@ -200,6 +195,7 @@ def roll_back(client: httpx.Client, world: World, *, downgrade_options: tuple[st
     check(started.returncode == 0, f"v{PREVIOUS} did not start: {started.stderr[-800:]}")
     health = wait_for_health()
     check(health.get("status") == "ok" and health.get("version") == PREVIOUS, f"/health from v{PREVIOUS}: {health}")
+    check(_task_models(health) == [], f"v{PREVIOUS} names a model per task: this is not the previous release")
     at = sql_ok("SELECT version_num FROM alembic_version;")
     check(at == PREVIOUS_HEAD, f"v{PREVIOUS}'s migrate service left the database at {at!r}")
 
@@ -209,16 +205,18 @@ def roll_back(client: httpx.Client, world: World, *, downgrade_options: tuple[st
     check(len(read_hr.json()["entities"]) == 7, f"v{PREVIOUS} read {len(read_hr.json()['entities'])} HR tables")
     read_job = client.get(f"/api/v1/jobs/{job}", headers=owner)
     check(read_job.status_code == 200, f"v{PREVIOUS} reading the synthesis job: HTTP {read_job.status_code}")
-    check("provider" not in read_job.json(), f"v{PREVIOUS} names a provider: this is not the previous release")
-    # The previous release has no decisions: the rows are kept, and not served.
-    check(client.get(decision, headers=owner).status_code == 404, f"v{PREVIOUS} serves decisions")
+    kept_job = (read_job.json().get("provider"), read_job.json().get("also_contacted"))
+    check(kept_job == ("anthropic_cloud", ["openai_cloud"]), f"v{PREVIOUS} reads the job's providers as {kept_job}")
+    read_decision = client.get(decision, headers=owner)
+    check(read_decision.status_code == 200, f"v{PREVIOUS} reading the decision: HTTP {read_decision.status_code}")
+    settled_by = read_decision.json().get("settled_by")
+    check(settled_by == "single_operator_exception", f"v{PREVIOUS} reads the decision as settled by {settled_by}")
 
-    # The ledgers hold on the previous release too. Its start-up grants the
-    # application role every table it does not know as a ledger, so what
-    # refuses here is the trigger, which the message shows.
+    # The ledgers hold on the previous release too. It knows them as ledgers,
+    # so its start-up withholds the privilege from the application role.
     for ledger in _LEDGERS:
         refused = psql(f"DELETE FROM {ledger};", role="app")
-        check(refused.returncode != 0 and "append-only" in refused.stderr,
+        check(refused.returncode != 0 and "permission denied" in refused.stderr,
               f"{ledger} accepted a DELETE on v{PREVIOUS}: {refused.stderr[-300:]}")
     changed = [t for t, rows in before.items() if _rows(t) != rows]
     check(changed == [], f"tables whose rows v{PREVIOUS} changed by starting: {changed}")
@@ -228,5 +226,5 @@ def roll_back(client: httpx.Client, world: World, *, downgrade_options: tuple[st
     check(_status(read, "reading the mapping") == "approved", f"v{PREVIOUS} shows the stored approval")
     key = next(r["entry"]["mapping_key"] for r in read.json()["rows"] if r["entry"])
     edited = client.delete(f"{mapping}/entries/{key}", headers=owner)
-    check(_status(edited, "removing a mapping entry") == "approved",
-          f"v{PREVIOUS} returned an edited mapping to draft: the notes say it does not")
+    check(_status(edited, "removing a mapping entry") == "draft",
+          f"v{PREVIOUS} kept an edited mapping approved: the notes say it returns to draft")

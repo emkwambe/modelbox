@@ -11,10 +11,11 @@ a provider's `AuthenticationError` included, as `InstructorRetryException`
 chained from the original. `classify_provider_failure` walks that chain, so an
 auth failure is `ProviderAuthError` and not a schema error.
 
-**One ledger attempt per request.** Instructor runs with `max_retries=0`, and
-the gateway re-asks after a schema failure itself, so each HTTP request is its
-own ATTEMPT with its own outcome. Invalid JSON twice and then valid JSON is
-three requests, and three attempt rows.
+**A schema re-ask is its own ledger attempt.** Instructor runs with
+`max_retries=0`, and the gateway re-asks after a schema failure itself, so each
+re-ask is an ATTEMPT with its own outcome. Invalid JSON twice and then valid
+JSON is three requests, and three attempt rows. (A resend after a transient
+failure is not a re-ask, and stays under one row: `test_provider_refusals.py`.)
 
 Negative controls (Amendment 2), each disabling exactly the fix in-process:
 without the chain walk the same exception classifies as a schema error; with
@@ -85,7 +86,7 @@ def _tool_call_response(arguments: str) -> litellm.ModelResponse:
 
 
 class FakeCompletion:
-    """Stands in for `litellm.acompletion`: records each request, then raises
+    """Stands in for `litellm.acompletion`: keeps what it was sent, then raises
     or returns the next scripted outcome.
 
     Instructor picks its async path with `inspect.iscoroutinefunction`, which is

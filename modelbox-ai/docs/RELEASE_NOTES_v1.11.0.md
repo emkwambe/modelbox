@@ -12,8 +12,8 @@ green)  ·  **Supersedes:** v1.10.0, which was never tagged.
 **This is the release that is secure by default and proven from outside.** The
 installed appliance refuses the credentials this repository publishes, publishes
 one port, enforces a declared role on every route, keeps append-only ledgers
-under a least-privilege database role, and records every provider request. CI
-checks all of it against the running containers (`tests/blackbox`), and a tag is
+under a least-privilege database role, and records every prompt before it goes
+to a provider. CI checks all of it against the running containers (`tests/blackbox`), and a tag is
 published only from a green `main`.
 
 ---

@@ -605,11 +605,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: docker compose -p modelbox-ai down -v --remove-orphans
 
-      - name: "Rollback: downgrade to v1.13.0 and run its published images"
+      - name: "Rollback: return to v1.14.0 and run its published images"
         # This release's appliance is given a signed-off decision, an approved
-        # mapping and a synthesis job that names its provider, downgraded to
-        # v1.13.0's migration head, and then run by the v1.13.0 images pulled
-        # from GHCR (tests/blackbox/test_rollback.py).
+        # mapping and a synthesis job that names its provider, taken to v1.14.0's
+        # migration head (the same as this release's), and then run by the
+        # v1.14.0 images pulled from GHCR (tests/blackbox/test_rollback.py).
         if: ${{ !cancelled() }}
         env:
           BLACKBOX_PROFILE: hardened

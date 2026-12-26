@@ -1,7 +1,7 @@
 # ModelBox AI — state
 
-*Regenerated 2026-12-26 on `release/v1.14.0-records`, branched from `main` at
-`c682bde`. This file is rewritten at every stop, merge, deploy and
+*Regenerated 2026-12-26 on `fix/v1.14.1`, branched from `main` at
+`20e1444`. This file is rewritten at every stop, merge, deploy and
 tag; a figure here is the output of a command run for it, not a copy from
 another document.*
 
@@ -9,19 +9,41 @@ another document.*
 
 | Ref | Commit | Notes |
 | :-- | :-- | :-- |
-| `main` | `c682bde` | the v1.14.0 release preparation (#49), on claims, a tested rollback to v1.13.0 and the records for v1.14.0 (#48), on one dialect for linting and export (#47), on the polish fixes (#46), the provider each synthesis job used (#45), provider configuration (#44), the background worker (#43), mapping approval (#42), draft and final labels (#41), who may settle a decision (#40), a decision's domain owner (#39), the decision API (#38), the decision record (#37), the v1.13.0 release preparation (#36), what the semantic exports sum, and MetricFlow on imported schemas (#35), on claims, a tested rollback to v1.12.0 and the records for v1.13.0 (#34), on PII and aggregation-time suggestions (#33), on source-to-target mapping with proposals, and the collation gap (#32), on T-SQL `LIKE` character classes kept in PostgreSQL (#31), on the dbt export on imported schemas and seed data under every constraint (#30), on computed columns as PostgreSQL generated columns (#29), on type, identity and sequence mappings to PostgreSQL (#28), on STATE.md and OUTSTANDING_ISSUES.md for the released v1.12.0 (#27), on the v1.12.0 release preparation (#26), on claims, a tested rollback to v1.11.1 and the records for v1.12.0 (#25), the engagement journey, the Verify control and the drift panel (#24), two silent-loss fixes and workspace members (#23), the drift report (#22), dictionary fields, a classification scale and per-field verification (#21), exported DDL applied to PostgreSQL and the data dictionary rebuilt (#20), keys, constraints and the saved-model journey (#19), SQL Server import and original type text (#18), the offline DDL import for Oracle, PostgreSQL and Snowflake (#17), the PostgreSQL and Snowflake fixtures (#16), the Oracle and SQL Server fixtures (#15) and records and CI hygiene (#14) |
+| `main` | `20e1444` | public documents brought up to date with v1.14.0 (#51), on the records for the released v1.14.0 (#50), on the v1.14.0 release preparation (#49), on claims, a tested rollback to v1.13.0 and the records for v1.14.0 (#48), on one dialect for linting and export (#47), on the polish fixes (#46), the provider each synthesis job used (#45), provider configuration (#44), the background worker (#43), mapping approval (#42), draft and final labels (#41), who may settle a decision (#40), a decision's domain owner (#39), the decision API (#38), the decision record (#37), the v1.13.0 release preparation (#36), what the semantic exports sum, and MetricFlow on imported schemas (#35), on claims, a tested rollback to v1.12.0 and the records for v1.13.0 (#34), on PII and aggregation-time suggestions (#33), on source-to-target mapping with proposals, and the collation gap (#32), on T-SQL `LIKE` character classes kept in PostgreSQL (#31), on the dbt export on imported schemas and seed data under every constraint (#30), on computed columns as PostgreSQL generated columns (#29), on type, identity and sequence mappings to PostgreSQL (#28), on STATE.md and OUTSTANDING_ISSUES.md for the released v1.12.0 (#27), on the v1.12.0 release preparation (#26), on claims, a tested rollback to v1.11.1 and the records for v1.12.0 (#25), the engagement journey, the Verify control and the drift panel (#24), two silent-loss fixes and workspace members (#23), the drift report (#22), dictionary fields, a classification scale and per-field verification (#21), exported DDL applied to PostgreSQL and the data dictionary rebuilt (#20), keys, constraints and the saved-model journey (#19), SQL Server import and original type text (#18), the offline DDL import for Oracle, PostgreSQL and Snowflake (#17), the PostgreSQL and Snowflake fixtures (#16), the Oracle and SQL Server fixtures (#15) and records and CI hygiene (#14) |
 | `v1.14.0` | `c682bde` | the latest release; tagged 2026-12-26 09:23 -05:00; published by the gated release workflow (run 51960685182: gate, backend and frontend images all green); verified on the published images (run 51961168445, below) |
 | `v1.13.0` | `038e882` | published by run 36783660978; superseded by v1.14.0, tag and images kept |
 | `v1.12.0` | `d38d6ec` | tagged 2026-09-29 22:28 -04:00, published by run 36659993511; superseded by v1.13.0, tag and images kept |
 | `v1.11.1` | `e8d9ac1` | tagged 2026-09-29 (UTC), published by run 36516574170; superseded by v1.12.0, tag and images kept |
 | `v1.11.0` | `d5822f1` | tagged 2026-09-29 (UTC), published by run 36511971512; superseded by v1.11.1, tag and images kept |
-| `release/v1.14.0-records` | this branch | records for the released v1.14.0 (below) |
-| `release/v1.14.0`, `release/v1.14.0-claims`, `sprint-10a/step-2-decision-ledger`, `sprint-10a/step-3-decision-api`, `sprint-10a/step-3b-domain-owner`, `sprint-10a/step-4-separation`, `sprint-10a/step-5-draft-labels`, `sprint-10a/step-6-mapping-approval`, `fix/worker-path`, `fix/provider-config`, `fix/job-provider`, `fix/polish`, `fix/export-dialect`, `scratch/rename-interactions`, `release/v1.13.0`, `sprint-9/step-5a1-money-measures`, `sprint-9/step-5a-claims-and-records`, `sprint-9/step-4-suggestions`, `sprint-9/step-3-mapping`, `sprint-9/step-2c-like-patterns`, `sprint-9/step-2b-dbt-export`, `sprint-9/step-1b-computed-columns`, `sprint-9/step-1a-type-mappings`, `sprint-9/step-0-state`, `release/v1.12.0`, `sprint-8/step-8a-claims-and-records`, `sprint-8/step-7-engagement-journey`, `sprint-8/step-6-members-and-fixes`, `sprint-8/step-5-drift-report`, `sprint-8/step-4b-dictionary-verification`, `sprint-8/step-4a-dictionary-export`, `sprint-8/step-3-journey`, `sprint-8/step-2b-sqlserver`, `sprint-8/step-2a-import-core`, `sprint-8/step-1-5-pg-snowflake-fixtures`, `sprint-8/step-1-export-fixtures`, `sprint-8/engagement-toolkit`, `sprint-7/secure-by-default`, `sprint-7/records`, `release/v1.11.0`, `fix/v1.11.1`, `sprint-7/close` | kept | the records cite their commits and runs |
+| `fix/v1.14.1` | this branch | the v1.14.1 patch (below) |
+| `records/sales-readiness`, `release/v1.14.0-records`, `release/v1.14.0`, `release/v1.14.0-claims`, `sprint-10a/step-2-decision-ledger`, `sprint-10a/step-3-decision-api`, `sprint-10a/step-3b-domain-owner`, `sprint-10a/step-4-separation`, `sprint-10a/step-5-draft-labels`, `sprint-10a/step-6-mapping-approval`, `fix/worker-path`, `fix/provider-config`, `fix/job-provider`, `fix/polish`, `fix/export-dialect`, `scratch/rename-interactions`, `release/v1.13.0`, `sprint-9/step-5a1-money-measures`, `sprint-9/step-5a-claims-and-records`, `sprint-9/step-4-suggestions`, `sprint-9/step-3-mapping`, `sprint-9/step-2c-like-patterns`, `sprint-9/step-2b-dbt-export`, `sprint-9/step-1b-computed-columns`, `sprint-9/step-1a-type-mappings`, `sprint-9/step-0-state`, `release/v1.12.0`, `sprint-8/step-8a-claims-and-records`, `sprint-8/step-7-engagement-journey`, `sprint-8/step-6-members-and-fixes`, `sprint-8/step-5-drift-report`, `sprint-8/step-4b-dictionary-verification`, `sprint-8/step-4a-dictionary-export`, `sprint-8/step-3-journey`, `sprint-8/step-2b-sqlserver`, `sprint-8/step-2a-import-core`, `sprint-8/step-1-5-pg-snowflake-fixtures`, `sprint-8/step-1-export-fixtures`, `sprint-8/engagement-toolkit`, `sprint-7/secure-by-default`, `sprint-7/records`, `release/v1.11.0`, `fix/v1.11.1`, `sprint-7/close` | kept | the records cite their commits and runs |
 
-## In progress on this branch: records for the released v1.14.0
+## In progress on this branch: the v1.14.1 patch
+
+- **Default model.** The Anthropic default is `claude-sonnet-5`: v1.14.0's was
+  retired by its provider on 2026-11-30. Start-up and `/health` name the model
+  each task asks for.
+- **Refusals.** A 400, 401, 403, 404 or 413 is read by the provider's own HTTP
+  status, has its own plain message, and is one request. A 429, a 5xx, a timeout
+  or a lost connection is sent again, up to three times, under one ledger row
+  (`test_provider_refusals.py`, requests counted at a local HTTP server).
+- **Limits.** One request may take 180 seconds, and each provider's
+  `max_output_tokens` is sent.
+- **Claims.** PL-008, PL-009, PL-035 and PL-036 are narrowed, and the claims guard
+  bars wording that reads the egress ledger as a count of requests.
+- **Release checklist** (`docs/RELEASE_CHECKLIST.md`): every default model with
+  the date it was checked. DeepSeek's and Moonshot's defaults are no longer
+  offered, and `gpt-4o` shuts down on 2027-01-14; none of the three is changed
+  here.
+- **Rollback to v1.14.0.** No migration is added, so the check runs v1.14.0's
+  published images on this release's database, with nothing given up.
+
+## Records for the released v1.14.0 and public documents (on `main`, #50, #51)
 
 STATE.md and OUTSTANDING_ISSUES.md name v1.14.0 as the latest release, and
-OUTSTANDING_ISSUES.md states which rollback checks have a negative control.
+OUTSTANDING_ISSUES.md states which rollback checks have a negative control. The
+README, the Security FAQ, the availability page and the Proof Log were brought
+up to date with it.
 
 ## The v1.14.0 release preparation (on `main`, #49)
 
@@ -456,7 +478,7 @@ Migration head: `0034_synthesis_job_provider` on `main` and this branch
 ## Versions
 
 - Latest tag on the remote: **`v1.14.0`**, at `c682bde`.
-- Version stamp in the code: **1.14.0** on `main` and this branch
+- Version stamp in the code: **1.14.0** on `main`, **1.14.1** on this branch
   (`scripts/check_versions.py`: all version stamps agree).
 - Published images: `ghcr.io/emkwambe/modelbox-backend` and
   `ghcr.io/emkwambe/modelbox-frontend`, `1.14.0` (also `1.14` and `latest`).
@@ -465,7 +487,9 @@ Migration head: `0034_synthesis_job_provider` on `main` and this branch
 ## Status
 
 Not for deployment on a shared network before v1.11.0 (README, Status).
-v1.14.0 is the latest release, and the one to use.
+v1.14.0 is the latest release, and the one to use, with one change: with an
+Anthropic key, set `default_model: "claude-sonnet-5"` under `anthropic_cloud` in
+`config/model_router.yaml`, because the model it names was retired.
 
 ## Repository contents
 
@@ -513,8 +537,8 @@ start-up, the first account from `create-owner`, no self-registration in
 production, one published port, a declared minimum role on every route with API
 keys scoped to their workspace, an audit trail with an appliance owner and
 failed writes reported on `/health`, append-only ledgers under a
-least-privilege database role, and a gateway that records every provider
-request and records failures as fields (v1.11.0). Every API request that writes
+least-privilege database role, and a gateway that records every attempt at a
+provider and records failures as fields (v1.11.0). Every API request that writes
 commits, or fails, before its response is sent, and the frontend image runs
 package install scripts after every package is installed (v1.11.1).
 

@@ -575,6 +575,8 @@ export interface JobStatus {
 export interface ProviderSupport {
   provider: string;
   label: string;
+  /** The model this appliance asks it for. */
+  model?: string;
   /** Unset for a local runtime, which has no key. */
   key: string | null;
 }
@@ -585,6 +587,8 @@ export interface TaskReadiness {
   ready: boolean;
   /** The configured providers it will try, in order. */
   providers: string[];
+  /** The model the first of them is asked for; null when none is configured. */
+  model?: string | null;
   supports: ProviderSupport[];
   problem?: string;
 }

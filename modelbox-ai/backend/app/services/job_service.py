@@ -23,8 +23,12 @@ from app.services.llm_gateway import (
     LLMRouterError,
     NoConfiguredProviderError,
     ProviderAuthError,
+    ProviderBadRequestError,
     ProviderCallsDisabledError,
+    ProviderNotFoundError,
+    ProviderPermissionError,
     ProviderRateLimitError,
+    ProviderRequestTooLargeError,
     ProviderSchemaError,
     ProviderTrace,
     describe_supported,
@@ -53,6 +57,40 @@ _USER_MESSAGES: tuple[tuple[type[BaseException], str], ...] = (
         (
             "The AI provider refused this appliance's key. An operator should "
             "check the provider key in the appliance's configuration, then try again."
+        ),
+    ),
+    (
+        ProviderPermissionError,
+        (
+            "The AI provider accepted this appliance's key but did not permit the "
+            "request. An operator should check what the key, its account and its "
+            "workspace are allowed to use, then try again."
+        ),
+    ),
+    (
+        ProviderNotFoundError,
+        (
+            "The AI provider could not find the model or the workspace this "
+            "appliance asked for. An operator should check that the provider still "
+            "offers the configured model, which /health names, and that the "
+            "workspace ID is right if one is set, then try again."
+        ),
+    ),
+    (
+        ProviderRequestTooLargeError,
+        (
+            "The request was too large for the AI provider. Shorten the "
+            "description, then try again. An operator can check the configured "
+            "model's input limit."
+        ),
+    ),
+    (
+        ProviderBadRequestError,
+        (
+            "The AI provider refused the request as invalid. An operator should "
+            "check that the configured model, which /health names, accepts this "
+            "appliance's requests, and that the provider account has credit. The "
+            "provider's reply is in the worker log."
         ),
     ),
     (
