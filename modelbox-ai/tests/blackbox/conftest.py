@@ -86,6 +86,7 @@ def pytest_configure(config: pytest.Config) -> None:
         "config_b: configuration B, and the insecure profile",
         "upgrade: an upgraded database; manages its own stack",
         "rollback: a database downgraded to the previous release, run by its published images",
+        "rollback_control: the rollback check, given a downgrade that loses history, must fail",
         "config_c: configuration C (AIRGAPPED, egress-deny network)",
     ):
         config.addinivalue_line("markers", marker)
