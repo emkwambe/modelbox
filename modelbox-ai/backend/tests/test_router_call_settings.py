@@ -19,11 +19,18 @@ and whatever is waiting upstream gives up first. The user sees a client-side
 timeout naming no provider, which describes the caller's budget rather than what
 happened to the work.
 
-**The load-bearing test here is the third one.** The first two would pass
-against an implementation that hard-codes 60 and 3 — exactly the plausible wrong
-implementation, and exactly what register standard 1 says a test must be able to
-tell apart. Two configs declaring *different* values is what distinguishes
-"reads the config" from "happens to agree with it".
+``num_retries`` is honoured by the gateway and not handed to LiteLLM, whose own
+retry repeats refusals too. So it is tested by counting requests, and the client
+is always told not to retry.
+
+**The load-bearing tests are the ones with two configs.** The others would pass
+against an implementation that hard-codes the shipped values — exactly the
+plausible wrong implementation, and exactly what register standard 1 says a test
+must be able to tell apart. Two configs declaring *different* values is what
+distinguishes "reads the config" from "happens to agree with it".
+
+**The output limit** (``max_output_tokens``, per provider) follows the same rule:
+it is sent as declared, and the shipped router declares one for every provider.
 """
 
 from __future__ import annotations
@@ -35,7 +42,7 @@ import yaml
 from pydantic import BaseModel
 
 from app.core.config import Settings
-from app.services.llm_gateway import LLMGateway
+from app.services.llm_gateway import LLMGateway, LLMRouterError
 from tests._egress_doubles import RecordingLedger, StubProviderClient
 
 SHIPPED_ROUTER = (
@@ -49,16 +56,24 @@ class Trivial(BaseModel):
     ok: bool = True
 
 
-def _router_file(tmp_path: Path, settings_block: dict | None) -> str:
+class APIConnectionError(Exception):
+    """Named like litellm's, which the gateway classifies as transient."""
+
+
+# The longest synthesis answer measured, in output tokens. Every shipped limit
+# must leave room above it.
+MEASURED_ANSWER_TOKENS = 5136
+
+
+def _router_file(
+    tmp_path: Path, settings_block: dict | None, output_limit: int | None = None
+) -> str:
+    provider: dict = {"type": "ollama", "default_model": "m", "egress": "local"}
+    if output_limit is not None:
+        provider["max_output_tokens"] = output_limit
     spec: dict = {
         "version": "1.0",
-        "providers": {
-            "p_local": {
-                "type": "ollama",
-                "default_model": "m",
-                "egress": "local",
-            }
-        },
+        "providers": {"p_local": provider},
         "egress_policy": {"local": ["local"]},
         "task_routing": {
             "synthesis": {"primary": "p_local", "max_egress_class": "local"}
@@ -100,42 +115,48 @@ async def test_the_declared_timeout_reaches_the_provider_call(
     assert kwargs["timeout"] == 42.0
 
 
+async def _requests_while_unreachable(router: str) -> int:
+    """How many requests one attempt makes when every one fails to connect."""
+    gateway, _ = _gateway(router)
+    client = StubProviderClient([APIConnectionError("unreachable")] * 20)
+    gateway._client = client
+    with pytest.raises(LLMRouterError):
+        await gateway.structured_completion("synthesis", "hello", Trivial)
+    return len(client.calls)
+
+
 @pytest.mark.asyncio
-async def test_the_declared_retry_budget_reaches_the_provider_call(
-    tmp_path: Path,
+@pytest.mark.parametrize("declared", [0, 1, 5])
+async def test_the_declared_retry_budget_is_the_number_of_resends(
+    tmp_path: Path, declared: int
 ) -> None:
-    kwargs = await _call(
-        _router_file(tmp_path, {"request_timeout_seconds": 42, "num_retries": 5})
-    )
-    assert kwargs["num_retries"] == 5
+    router = _router_file(tmp_path, {"num_retries": declared})
+    assert await _requests_while_unreachable(router) == 1 + declared
+
+
+@pytest.mark.asyncio
+async def test_the_client_library_is_told_not_to_retry(tmp_path: Path) -> None:
+    """Its own retry repeats a refusal, and would multiply the gateway's."""
+    kwargs = await _call(_router_file(tmp_path, {"num_retries": 5}))
+    assert kwargs["num_retries"] == 0
 
 
 @pytest.mark.asyncio
 async def test_the_values_are_read_rather_than_restated(tmp_path: Path) -> None:
     """The discriminating case: two configs, two different results.
 
-    An implementation that hard-codes the shipped 60 and 3 passes both tests
-    above and fails this one. Without it the suite could not tell "honours the
-    configuration" from "carries a copy of the same numbers", which is the
-    failure the gateway already had — the file and the behaviour agreed on
-    nothing, and no test could see it either way.
-
-    **Mutation run, 2026-08-28.** Replacing the config read in
-    ``LLMGateway._call_settings`` with the literal
-    ``{"request_timeout_seconds": 60, "num_retries": 3}`` — the shipped values,
-    so the deployment's own behaviour is unchanged — fails four of the five
-    tests in this module, this one among them. The survivor is
-    ``test_the_shipped_router_declares_both_settings``, which reads the YAML
-    rather than the code and is not expected to see it.
+    An implementation that hard-codes the shipped values fails here. Without
+    this the suite could not tell "honours the configuration" from "carries a
+    copy of the same numbers".
     """
     first = await _call(
-        _router_file(tmp_path / "a", {"request_timeout_seconds": 7, "num_retries": 1})
+        _router_file(tmp_path / "a", {"request_timeout_seconds": 7}, output_limit=9000)
     )
     second = await _call(
-        _router_file(tmp_path / "b", {"request_timeout_seconds": 99, "num_retries": 9})
+        _router_file(tmp_path / "b", {"request_timeout_seconds": 99}, output_limit=12345)
     )
-    assert (first["timeout"], first["num_retries"]) == (7.0, 1)
-    assert (second["timeout"], second["num_retries"]) == (99.0, 9)
+    assert (first["timeout"], first["max_tokens"]) == (7.0, 9000)
+    assert (second["timeout"], second["max_tokens"]) == (99.0, 12345)
 
 
 @pytest.mark.asyncio
@@ -146,11 +167,23 @@ async def test_an_undeclared_setting_is_left_to_the_client_default(
 
     Substituting an invented default for a setting the deployment did not make
     would be this module's own defect restated: the code deciding a behaviour
-    the operator never declared. A key that is not there is not passed.
+    the operator never declared. A key that is not there is not passed, and
+    with no retry budget declared nothing is sent again.
     """
-    kwargs = await _call(_router_file(tmp_path, None))
+    router = _router_file(tmp_path, None)
+    kwargs = await _call(router)
     assert "timeout" not in kwargs
-    assert "num_retries" not in kwargs
+    assert "max_tokens" not in kwargs
+    assert await _requests_while_unreachable(router) == 1
+
+
+def test_the_shipped_router_limits_every_answer_with_room_to_spare() -> None:
+    providers = yaml.safe_load(SHIPPED_ROUTER.read_text(encoding="utf-8"))["providers"]
+    assert providers
+    limits = {name: spec.get("max_output_tokens") for name, spec in providers.items()}
+    short = {name: limit for name, limit in limits.items()
+             if not isinstance(limit, int) or limit < 1.5 * MEASURED_ANSWER_TOKENS}
+    assert not short, f"too short, or not declared: {short}"
 
 
 def test_the_shipped_router_declares_both_settings() -> None:
@@ -163,7 +196,5 @@ def test_the_shipped_router_declares_both_settings() -> None:
     """
     spec = yaml.safe_load(SHIPPED_ROUTER.read_text(encoding="utf-8"))
     block = spec.get("settings", {})
-    assert isinstance(block.get("request_timeout_seconds"), (int, float))
-    assert block["request_timeout_seconds"] > 0
-    assert isinstance(block.get("num_retries"), int)
-    assert block["num_retries"] >= 0
+    assert block.get("request_timeout_seconds") == 180
+    assert block.get("num_retries") == 3

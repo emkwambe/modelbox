@@ -57,8 +57,12 @@ from app.services.llm_gateway import (
     LLMGateway,
     LLMRouterError,
     ProviderAuthError,
+    ProviderBadRequestError,
     ProviderCallsDisabledError,
+    ProviderNotFoundError,
+    ProviderPermissionError,
     ProviderRateLimitError,
+    ProviderRequestTooLargeError,
     ProviderSchemaError,
     UnclassifiedProviderError,
 )
@@ -364,6 +368,10 @@ def test_negative_control_storing_the_exception_text_shows_developer_detail(
     [
         (ProviderCallsDisabledError("gate closed"), "Synthesis needs an AI provider"),
         (ProviderAuthError("401"), "The AI provider refused this appliance's key"),
+        (ProviderPermissionError("403"), "The AI provider accepted this appliance's key but"),
+        (ProviderNotFoundError("404"), "The AI provider could not find the model or the workspace"),
+        (ProviderRequestTooLargeError("413"), "The request was too large for the AI provider"),
+        (ProviderBadRequestError("400"), "The AI provider refused the request as invalid"),
         (ProviderRateLimitError("429"), "The AI provider is limiting requests"),
         (ProviderSchemaError("bad json"), "The AI provider answered, but"),
         (EgressResidencyError("eu only"), "No AI provider allowed by this appliance's"),

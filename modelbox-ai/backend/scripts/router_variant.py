@@ -57,8 +57,8 @@ def patch(text: str, model: str, *, keep_headers: bool, timeout: int | None = No
             out.append(f'{pad}default_model: "{model}"')
             continue
         # A conformance run is a batch job, not somebody waiting at a canvas.
-        # The shipped 60s is right for the product and wrong here: the first run
-        # lost a whole half to a timeout, having already paid for the call.
+        # The shipped limit suits the product and can be too short here: the first
+        # run lost a whole half to a timeout, having already paid for the call.
         if timeout and stripped.startswith("request_timeout_seconds:"):
             pad = line[: len(line) - len(line.lstrip())]
             out.append(f"{pad}request_timeout_seconds: {timeout}")

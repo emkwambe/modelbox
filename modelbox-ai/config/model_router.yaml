@@ -22,11 +22,23 @@ settings:
   # gateway strips every non-local provider from each task's chain below.
   # Enforce zero-retention vendor parameters where supported (NFR-3.3 / GDPR).
   enforce_zero_retention: true
-  request_timeout_seconds: 60
+  # The longest one request may take. A synthesis answer of about 5,000 tokens
+  # took a minute; each provider's `max_output_tokens` below fits in this.
+  request_timeout_seconds: 180
+  # How often the same request is sent again after a failure that can pass: a
+  # 429, a 5xx, a timeout or a lost connection. A refusal (400, 401, 403, 404,
+  # 413) is never sent again.
   num_retries: 3
 
 # -----------------------------------------------------------------------------
 # Provider definitions
+#
+# `default_model` names a model its provider can retire, after which every task
+# that asks for it fails with a 404. docs/RELEASE_CHECKLIST.md records when each
+# was last checked, and a test holds that list to this file.
+#
+# `max_output_tokens` is the longest answer to accept, sized per model. A
+# synthesis answer has used 5,136 tokens, so each allows at least 8,000.
 # -----------------------------------------------------------------------------
 providers:
   anthropic_cloud:
@@ -34,7 +46,10 @@ providers:
     region: "us"
     type: "anthropic"
     api_key_env: "ANTHROPIC_API_KEY"
-    default_model: "claude-sonnet-4-5-20250929"
+    # Newer Sonnet models (5.5 and later) refuse the forced tool call the gateway
+    # uses to get a structured answer, so they need a code change first.
+    default_model: "claude-sonnet-5"
+    max_output_tokens: 16000
     # Sent only when ANTHROPIC_WORKSPACE_ID is set. An Anthropic
     # **identity-linked** key refuses every request that does not name the
     # workspace it acts in; a standard key needs nothing more. An entry under
@@ -49,6 +64,7 @@ providers:
     type: "openai"
     api_key_env: "OPENAI_API_KEY"
     default_model: "gpt-4o"
+    max_output_tokens: 16000  # the model's own maximum is 16,384
     egress: "cloud"
 
   gemini_cloud:
@@ -62,6 +78,7 @@ providers:
     # throughout. Pinned model names expire; re-check this one when a route
     # starts 404ing rather than assuming the key.
     default_model: "gemini-3.6-flash"
+    max_output_tokens: 32000  # its thinking counts towards this
     egress: "cloud"
 
   mistral_cloud:
@@ -72,6 +89,7 @@ providers:
     # EU-sovereign endpoint for GDPR-constrained workloads.
     base_url: "https://api.mistral.ai/v1"
     default_model: "mistral-large-latest"
+    max_output_tokens: 16000
     egress: "cloud_eu"
 
   # APAC cloud providers (OpenAI-compatible). Opt-in fallbacks — NOT primaries
@@ -83,6 +101,7 @@ providers:
     base_url: "https://api.deepseek.com/v1"
     api_key_env: "DEEPSEEK_API_KEY"
     default_model: "deepseek-chat"
+    max_output_tokens: 8192  # the model's own maximum
     egress: "cloud_apac"
 
   kimi_cloud:
@@ -92,6 +111,7 @@ providers:
     base_url: "https://api.moonshot.ai/v1"
     api_key_env: "MOONSHOT_API_KEY"
     default_model: "kimi-k2-0711-preview"
+    max_output_tokens: 16000
     egress: "cloud_apac"
 
   local_ollama:
@@ -99,6 +119,7 @@ providers:
     type: "ollama"
     base_url: "http://ollama-engine:11434"
     default_model: "qwen2.5-coder:32b"
+    max_output_tokens: 16000
     egress: "local"
 
   # Bring-your-own endpoint (D7, Blueprint §3 Q1). The appliance ships no vLLM
@@ -116,6 +137,7 @@ providers:
     base_url: "http://vllm-server.internal:8000/v1"
     api_key_env: "INTERNAL_VLLM_KEY"
     default_model: "deepseek-ai/DeepSeek-R1-Distill-Llama-70B"
+    max_output_tokens: 16000
     egress: "local"
     byo: true
 

@@ -94,8 +94,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info("Starting %s (airgapped=%s)", settings.app_name, settings.is_airgapped)
     # Eagerly construct the LLM gateway so router-config errors surface at boot,
     # and name every missing or invalid provider setting, values never quoted.
-    for problem in get_llm_gateway().configuration_problems():
+    gateway = get_llm_gateway()
+    for problem in gateway.configuration_problems():
         logger.warning("AI provider configuration: %s", problem)
+    # And the model each task asks for, so a retired one can be recognised.
+    for models in gateway.configured_models():
+        logger.info("AI model for %s", models)
     # The PII suggestion rules, with the client's file if one is configured: a
     # file that does not validate stops start-up here rather than being ignored.
     suggestion_rules.active_ruleset(settings.pii_rules_path)

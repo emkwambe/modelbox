@@ -59,6 +59,7 @@ PROVIDER_VARIABLES = sorted(
 )
 
 SECRET = "sk-ant-api03-ThisValueMustNeverAppear-0123456789"
+ANTHROPIC_MODEL = ROUTER["providers"]["anthropic_cloud"]["default_model"]
 
 
 class Trivial(BaseModel):
@@ -75,6 +76,13 @@ class APIConnectionError(Exception):
 
 class AuthenticationError(Exception):
     """Named like litellm's: a provider refusing the key, which fails over."""
+
+
+def _ollama_unreachable() -> list[object]:
+    """Every request of one attempt: the first, and each resend the router allows."""
+    return [APIConnectionError("ollama-engine unreachable")] * (
+        1 + ROUTER["settings"]["num_retries"]
+    )
 
 
 @pytest.fixture
@@ -167,7 +175,7 @@ async def _run_with_only_anthropic(task: str) -> tuple[StubProviderClient, Recor
     # The local runtime the chain prefers is not running in a default
     # deployment, so its request fails to connect, as it would there.
     gateway, client, ledger = _gateway(
-        outcomes=[APIConnectionError("ollama-engine unreachable"), _Result()]
+        outcomes=[*_ollama_unreachable(), _Result()]
     )
     await gateway.structured_completion(task, "describe the columns", Trivial)
     return client, ledger
@@ -310,8 +318,7 @@ UNLISTING_TASK = "socratic_tutoring"
 
 async def _anthropic_fails(**settings: Any) -> tuple[RecordingLedger, BaseException | None]:
     gateway, _, ledger = _gateway(
-        outcomes=[AuthenticationError("key refused"),
-                  APIConnectionError("ollama-engine unreachable"), _Result()],
+        outcomes=[AuthenticationError("key refused"), *_ollama_unreachable(), _Result()],
         **settings,
     )
     try:
@@ -369,12 +376,14 @@ def test_readiness_says_which_tasks_can_run(keys: Callable[..., None]) -> None:
     keys(ANTHROPIC_API_KEY=SECRET)
     report = _gateway()[0].readiness()
     assert all(entry["ready"] for entry in report.values()), report
+    assert report["unstructured_doc_parsing"]["model"] == ANTHROPIC_MODEL
 
     keys()
     report = _gateway()[0].readiness()
     synthesis = report["unstructured_doc_parsing"]
     assert synthesis["ready"] is False and synthesis["providers"] == []
-    assert {"provider": "anthropic_cloud", "label": "Anthropic",
+    assert synthesis["model"] is None, "no provider is configured, so no model is asked for"
+    assert {"provider": "anthropic_cloud", "label": "Anthropic", "model": ANTHROPIC_MODEL,
             "key": "ANTHROPIC_API_KEY"} in synthesis["supports"]
     # Ollama is still tried for DDL generation, but nothing confirms it runs.
     ddl = report["ddl_code_generation"]
@@ -466,6 +475,36 @@ async def test_health_carries_the_problems_and_the_readiness(
     assert providers["tasks"]["unstructured_doc_parsing"]["ready"] is False
 
 
+async def test_health_names_the_model_each_task_asks_for(
+    keys: Callable[..., None], shipped_gateway: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.main import create_app
+    from app.services import audit_log
+
+    monkeypatch.setattr(audit_log, "_failures", audit_log._WriteFailures())
+    keys(ANTHROPIC_API_KEY=SECRET)
+    async with AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://t") as c:
+        tasks = (await c.get("/health")).json()["providers"]["tasks"]
+    assert tasks["unstructured_doc_parsing"]["model"] == ANTHROPIC_MODEL
+    # The first provider's model, not one model repeated for every task.
+    assert tasks["ddl_code_generation"]["model"] == (
+        ROUTER["providers"]["local_ollama"]["default_model"]
+    )
+
+
+async def test_startup_names_the_model_each_task_asks_for(
+    keys: Callable[..., None], shipped_gateway: None
+) -> None:
+    keys(ANTHROPIC_API_KEY=SECRET)
+    lines = llm_gateway.get_llm_gateway().configured_models()
+    assert len(lines) == len(ROUTER["task_routing"]), lines
+    assert f"synthesis: {ANTHROPIC_MODEL} (Anthropic)" in lines, lines
+    # Nothing is claimed for a task no configured provider can run.
+    keys()
+    assert not any(line.startswith("synthesis:") for line in
+                   llm_gateway.get_llm_gateway().configured_models())
+
+
 async def test_startup_logs_each_problem(
     keys: Callable[..., None], shipped_gateway: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -491,4 +530,8 @@ async def test_startup_logs_each_problem(
     logged = [r.getMessage() for r in records if r.levelno == logging.WARNING]
     assert any("AI provider configuration: ANTHROPIC_API_KEY (Anthropic) has spaces" in m
                for m in logged), logged
+    models = [r.getMessage() for r in records if r.getMessage().startswith("AI model for ")]
+    assert models == [f"AI model for {line}"
+                      for line in llm_gateway.get_llm_gateway().configured_models()]
+    assert models, "start-up named no model"
     _check_no_value_quoted(repr(logged))

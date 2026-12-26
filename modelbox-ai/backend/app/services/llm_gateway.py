@@ -132,8 +132,34 @@ class ProviderAuthError(LLMRouterError):
     """
 
 
+class ProviderPermissionError(LLMRouterError):
+    """HTTP 403: the key is accepted, and may not do what was asked."""
+
+
+class ProviderNotFoundError(LLMRouterError):
+    """HTTP 404: the provider does not have the model, or the workspace, named.
+
+    Model names expire. A retired model fails here, with a working key.
+    """
+
+
+class ProviderRequestTooLargeError(LLMRouterError):
+    """HTTP 413: the request is larger than the provider accepts."""
+
+
+class ProviderBadRequestError(LLMRouterError):
+    """HTTP 400, or another 4xx with no class of its own: the request is refused.
+
+    The model does not accept something the request says, or the provider
+    account cannot make it (some report an empty balance this way).
+    """
+
+
 class ProviderRateLimitError(LLMRouterError):
-    """A provider is throttling us. Genuinely transient."""
+    """A provider is throttling us, failing, or not answering in time.
+
+    Genuinely transient, and the only class the gateway sends again.
+    """
 
 
 class ProviderSchemaError(LLMRouterError):
@@ -160,8 +186,10 @@ class UnclassifiedProviderError(LLMRouterError):
 # failure direction of this shortcut is safe.
 _FAILURE_SIGNATURES: dict[str, type[LLMRouterError]] = {
     "AuthenticationError": ProviderAuthError,
-    "PermissionDeniedError": ProviderAuthError,
+    "PermissionDeniedError": ProviderPermissionError,
     "InvalidAPIKeyError": ProviderAuthError,
+    "NotFoundError": ProviderNotFoundError,
+    "BadRequestError": ProviderBadRequestError,
     "RateLimitError": ProviderRateLimitError,
     "Timeout": ProviderRateLimitError,
     "APIConnectionError": ProviderRateLimitError,
@@ -172,11 +200,26 @@ _FAILURE_SIGNATURES: dict[str, type[LLMRouterError]] = {
     "IncompleteOutputException": ProviderSchemaError,
 }
 
+# HTTP statuses with a classification of their own. Every other 4xx is a refusal
+# of the request (`ProviderBadRequestError`), and every 5xx is transient.
+_STATUS_CLASSES: dict[int, type[LLMRouterError]] = {
+    401: ProviderAuthError,
+    403: ProviderPermissionError,
+    404: ProviderNotFoundError,
+    408: ProviderRateLimitError,
+    413: ProviderRequestTooLargeError,
+    429: ProviderRateLimitError,
+}
+
 # Which classifications may move on to the next provider. Written as an explicit
 # set so that adding a class without deciding its failover behaviour is a
 # KeyError at the decision point, not a default.
 _MAY_FAIL_OVER: dict[type[LLMRouterError], bool] = {
     ProviderAuthError: True,
+    ProviderPermissionError: True,
+    ProviderNotFoundError: True,
+    ProviderRequestTooLargeError: True,
+    ProviderBadRequestError: True,
     ProviderRateLimitError: True,
     ProviderSchemaError: True,
     UnclassifiedProviderError: False,
@@ -187,16 +230,21 @@ _MAY_FAIL_OVER: dict[type[LLMRouterError], bool] = {
 # next is merely throttled, the operator needs to hear about the key.
 _REPORTING_PRECEDENCE: tuple[type[LLMRouterError], ...] = (
     ProviderAuthError,
+    ProviderPermissionError,
+    ProviderNotFoundError,
+    ProviderRequestTooLargeError,
+    ProviderBadRequestError,
     ProviderSchemaError,
     ProviderRateLimitError,
 )
 
 
-# Instructor makes exactly one request per call; the gateway owns every retry
-# (`_call_with_schema_retries`). An Instructor-internal retry is a second HTTP
-# request under the first one's ledger row, so the ledger would show one
-# request where the network saw several.
+# Instructor and LiteLLM each make exactly one request per call; the gateway
+# owns every retry. A schema re-ask (`_call_with_schema_retries`) is a new
+# attempt with its own ledger row. A resend after a transient failure
+# (`_call_provider`) stays under the row of the attempt it repeats.
 _INSTRUCTOR_MAX_RETRIES = 0
+_LITELLM_NUM_RETRIES = 0
 
 
 def _exception_chain(exc: BaseException) -> list[BaseException]:
@@ -303,11 +351,27 @@ def _response_json(response: object) -> object:
         return None
 
 
+def _http_status(exc: BaseException) -> int | None:
+    """The HTTP status the provider answered with, or None if it did not answer.
+
+    Read from the innermost exception that carries one: LiteLLM gives some of
+    its own exceptions a status the provider did not send, such as 500 around a
+    403 from Anthropic.
+    """
+    for link in reversed(_exception_chain(exc)):
+        status = _status(getattr(link, "status_code", None)) or _status(
+            getattr(getattr(link, "response", None), "status_code", None)
+        )
+        if status is not None:
+            return status
+    return None
+
+
 def _provider_fields(exc: BaseException) -> list[str]:
     """``status=``, ``type=``, ``code=`` and ``retry_after=`` from the chain.
 
-    Each is taken from the first exception in the chain that carries a valid
-    value. The status is the exception's ``status_code``; retry-after comes
+    The status is the provider's own (`_http_status`). Each other value is taken
+    from the first exception in the chain that carries a valid one: retry-after
     from its headers or its response's. The type and code come only from the
     provider's own error object (an SDK's parsed ``body``, else the response's
     JSON): LiteLLM sets ``type`` and ``code`` attributes of its own, such as
@@ -316,6 +380,7 @@ def _provider_fields(exc: BaseException) -> list[str]:
     text.
     """
     fields: dict[str, int | str] = {}
+    status = _http_status(exc)
     for link in _exception_chain(exc):
         body = getattr(link, "body", None)
         if not isinstance(body, dict):
@@ -323,7 +388,7 @@ def _provider_fields(exc: BaseException) -> list[str]:
         error = body.get("error") if isinstance(body, dict) else None
         error = error if isinstance(error, dict) else {}
         candidates: dict[str, int | str | None] = {
-            "status": _status(getattr(link, "status_code", None)),
+            "status": status,
             "type": _token(error.get("type")),
             "code": _token(error.get("code")),
             "retry_after": _retry_after(getattr(link, "headers", None))
@@ -364,8 +429,12 @@ def describe_provider_failure(
 def classify_provider_failure(exc: BaseException) -> type[LLMRouterError]:
     """Map a provider exception to one of the typed failures.
 
-    Classifies the **innermost recognised cause first**, then works outward to
-    the exception's own class. Instructor wraps every failure of a structured
+    **The provider's HTTP status decides first**, when it answered with an
+    error one: the exception classes around it are the client libraries' own,
+    and they differ by provider for the same status.
+
+    With no status, it classifies the **innermost recognised cause first**, then
+    works outward to the exception's own class. Instructor wraps every failure of a structured
     call, a provider's ``AuthenticationError`` included, in
     ``InstructorRetryException`` raised from the original; that wrapper is a
     schema failure only when what it wraps is one. The walk goes innermost
@@ -376,12 +445,21 @@ def classify_provider_failure(exc: BaseException) -> type[LLMRouterError]:
     classifies with its parent. Anything unrecognised anywhere in the chain
     becomes :class:`UnclassifiedProviderError`, which does not fail over.
     """
+    status = _http_status(exc)
+    if status is not None and status >= 400:
+        default = ProviderRateLimitError if status >= 500 else ProviderBadRequestError
+        return _STATUS_CLASSES.get(status, default)
     for link in reversed(_exception_chain(exc)):
         for klass in type(link).__mro__:
             mapped = _FAILURE_SIGNATURES.get(klass.__name__)
             if mapped is not None:
                 return mapped
     return UnclassifiedProviderError
+
+
+def _is_transient(exc: BaseException) -> bool:
+    """Whether sending the same request again could succeed."""
+    return classify_provider_failure(exc) is ProviderRateLimitError
 
 
 @dataclass
@@ -497,6 +575,10 @@ class LLMGateway:
 
     def provider_label(self, provider_name: str) -> str:
         return str(self.providers.get(provider_name, {}).get("label") or provider_name)
+
+    def provider_model(self, provider_name: str) -> str:
+        """The model this appliance asks the provider for."""
+        return str(self.providers.get(provider_name, {}).get("default_model") or "")
 
     def task_label(self, task: str) -> str:
         return str(self._config.get("task_routing", {}).get(task, {}).get("label") or task)
@@ -647,28 +729,30 @@ class LLMGateway:
         reaches a user as "timed out waiting for synthesis" naming no provider
         at all.
 
-        ``num_retries`` is LiteLLM's transport-level retry of the *same*
-        provider, which is a different thing from this gateway's failover to
-        the *next* one. It does not touch classification: an auth failure is
-        not retryable and still fails over immediately under D8's rules. The
-        cost of honouring it is latency on a genuinely rate-limited provider,
-        which is now three attempts before the chain moves on — that is what
-        the deployment asked for, and it is a deliberate consequence rather
-        than an oversight.
-
-        A key that is absent is left to the client library's default rather
+        A timeout that is absent is left to the client library's default rather
         than given an invented one. The purpose here is to honour what the
         deployment declares, not to declare on its behalf.
+
+        ``num_retries`` is honoured by the gateway, not passed on
+        (`_transient_retries`): LiteLLM's own retry repeats every failure,
+        including a refusal that cannot succeed.
         """
         block = self._config.get("settings", {}) or {}
-        kwargs: dict[str, Any] = {}
+        kwargs: dict[str, Any] = {"num_retries": _LITELLM_NUM_RETRIES}
         timeout = block.get("request_timeout_seconds")
         if timeout is not None:
             kwargs["timeout"] = float(timeout)
-        retries = block.get("num_retries")
-        if retries is not None:
-            kwargs["num_retries"] = int(retries)
         return kwargs
+
+    def _transient_retries(self) -> int:
+        """How often a request is sent again after a transient failure.
+
+        The router's ``num_retries``: a budget for the *same* provider, which is
+        a different thing from failover to the *next* one. Undeclared, nothing
+        is sent again.
+        """
+        block = self._config.get("settings", {}) or {}
+        return max(int(block.get("num_retries") or 0), 0)
 
     def _litellm_kwargs(self, provider_name: str) -> dict[str, Any]:
         """Translate a router provider into LiteLLM call kwargs."""
@@ -684,6 +768,12 @@ class LLMGateway:
         kwargs: dict[str, Any] = {
             "model": f"{prefix}/{provider['default_model']}",
         }
+        # The longest answer to accept, declared beside the model it is sized for.
+        # Unset, LiteLLM chooses one, and for a model it does not know that is
+        # shorter than a synthesis answer.
+        output_limit = provider.get("max_output_tokens")
+        if output_limit is not None:
+            kwargs["max_tokens"] = int(output_limit)
         if "base_url" in provider:
             kwargs["api_base"] = provider["base_url"]
         api_key_env = provider.get("api_key_env")
@@ -745,12 +835,16 @@ class LLMGateway:
         call_kwargs: dict[str, Any],
         trace: ProviderTrace | None = None,
     ) -> TModel:
-        """Make one provider request, recorded on every path through it.
+        """Make one provider attempt, recorded on every path through it.
 
-        One request, not one *call*: Instructor runs with
-        ``_INSTRUCTOR_MAX_RETRIES`` (0), so it never sends a second request
-        under this attempt's row. Schema re-asks happen one level up, each
-        through here with its own attempt.
+        The request is sent again, up to ``num_retries`` times, only after a
+        transient failure: a 429, a 5xx, a timeout or a lost connection. A
+        refusal (400, 401, 403, 404, 413) fails at once, because the same
+        request would be refused again. **Every resend is under this attempt's
+        one ledger row**, so a row can stand for up to ``1 + num_retries``
+        requests, all with the same prompt to the same provider; the log names
+        each. Schema re-asks happen one level up, each through here with its
+        own attempt.
 
         **This is the only method in the application that touches
         ``self.client``, and that is a tested property**
@@ -765,8 +859,7 @@ class LLMGateway:
         exception path can skip it, and a ledger that cannot write raises rather
         than letting an unrecorded request leave. Failover happens above this
         method, so each provider tried gets its own attempt and its own outcome:
-        two providers contacted is two requests that left the network, and the
-        ledger shows two.
+        two providers contacted are two attempts in the ledger.
         """
         # ---- residency, re-checked at the moment of the call (D5) -----------
         # Not redundant with the filter in `resolve_route`. That one proves the
@@ -786,14 +879,27 @@ class LLMGateway:
         # Here, so a provider is traced exactly when the ledger has its ATTEMPT row.
         if trace is not None:
             trace.contacting(attempt.provider)
+        resends_left = self._transient_retries()
         try:
-            result: TModel = await self.client.chat.completions.create(
-                response_model=response_model,
-                messages=messages,
-                temperature=temperature,
-                max_retries=_INSTRUCTOR_MAX_RETRIES,
-                **call_kwargs,
-            )
+            while True:
+                try:
+                    result: TModel = await self.client.chat.completions.create(
+                        response_model=response_model,
+                        messages=messages,
+                        temperature=temperature,
+                        max_retries=_INSTRUCTOR_MAX_RETRIES,
+                        **call_kwargs,
+                    )
+                    break
+                except Exception as exc:
+                    if resends_left == 0 or not _is_transient(exc):
+                        raise
+                    resends_left -= 1
+                    logger.warning(
+                        "Provider '%s' failed for task '%s' and may recover (status %s); "
+                        "sending the request again",
+                        attempt.provider, attempt.task, _http_status(exc),
+                    )
         except Exception as exc:
             # The classification goes in the ledger, not just the log. "Which
             # provider failed and why" is an operator question, and the answer
@@ -1025,7 +1131,12 @@ class LLMGateway:
         return any(self._egress_class(p) not in _LOCAL_EGRESS for p in chain)
 
     def readiness(self) -> dict[str, dict[str, Any]]:
-        """Per task: whether it can run, through which providers, and what it supports.
+        """Per task: whether it can run, through which providers and models, and
+        what it supports.
+
+        ``model`` is the first configured provider's, the one the task asks
+        first; each entry in ``supports`` names its own. Configured, not checked:
+        nothing here asks the provider whether it still offers the model.
 
         Names and variable names only, never a credential's value, so it can be
         served on ``/health``.
@@ -1036,21 +1147,35 @@ class LLMGateway:
             try:
                 supported = self.candidates(task)
             except LLMRouterError as exc:
-                entry.update(ready=False, providers=[], supports=[], problem=str(exc))
+                entry.update(ready=False, providers=[], model=None, supports=[], problem=str(exc))
                 report[task] = entry
                 continue
             chain = [p for p in supported if self.is_configured(p)]
             entry.update(
                 ready=self._ready(chain),
                 providers=chain,
+                model=self.provider_model(chain[0]) if chain else None,
                 supports=[
                     {"provider": p, "label": self.provider_label(p),
+                     "model": self.provider_model(p),
                      "key": self.providers.get(p, {}).get("api_key_env")}
                     for p in supported
                 ],
             )
             report[task] = entry
         return report
+
+    def configured_models(self) -> list[str]:
+        """``synthesis: claude-sonnet-5 (Anthropic)`` per task, for the start-up log.
+
+        A task that would try several providers names each, in order.
+        """
+        return [
+            f"{entry['label']}: "
+            + ", then ".join(f"{self.provider_model(p)} ({self.provider_label(p)})" for p in entry["providers"])
+            for entry in self.readiness().values()
+            if entry["providers"]
+        ]
 
     def configuration_problems(self) -> list[str]:
         """Every missing or invalid provider setting, in plain words.

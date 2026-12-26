@@ -381,10 +381,13 @@ def test_a_bad_file_stops_start_up(tmp_path: Path) -> None:
 class _NoGateway:
     """Stands in for the LLM gateway, which these start-up tests do not build.
 
-    The lifespan asks it only for provider configuration problems.
+    The lifespan asks it only for provider configuration problems and models.
     """
 
     def configuration_problems(self) -> list[str]:
+        return []
+
+    def configured_models(self) -> list[str]:
         return []
 
 
