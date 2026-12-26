@@ -1,34 +1,39 @@
 """Rollback to the previous release: downgrade, then run its published images.
 
 The CI job starts this release's appliance (hardened) and runs this alone.
-The test gives the database what this release adds (migrations 0028 to 0031):
+The test gives the database what this release adds (migrations 0032 to 0034):
 
-* imported models whose columns hold identity seeds and computed-column
-  expressions (AdventureWorks) and whose model holds sequences (Pagila);
-* a source-to-target mapping with an entry a person wrote, and so a row in
-  the append-only decisions record;
-* suggestions run on AdventureWorks, one accepted with a PII type added in
-  0031 (`DATE_OF_BIRTH`) and one with a type the previous release reads
-  (`EMAIL`).
+* a blocking decision on an imported model, proposed, decided, cited evidence
+  for, given a domain owner (0033's event) and signed off under a
+  single-operator exception, so all five decision tables hold rows;
+* a source-to-target mapping with every target column mapped, approved under
+  the same exception;
+* a finished synthesis job that names its provider and the other it contacted.
+  No provider is reachable here, so its row is written by SQL.
 
 It then stops the application, downgrades the schema with this release's own
 Alembic to the previous release's migration head, and starts the previous
 release's images, pulled from GHCR, against that same database.
 
 What must hold: the previous release starts, serves /health naming its own
-version, and reads the models, including the column whose PII type was
-cleared. What the downgrade gives up, and what it keeps, is asserted by SQL, so
-the release notes' lists are lists of observed facts:
+version, and reads the model, the mapping and the job. What the downgrade gives
+up, and what it keeps, is asserted by SQL, so the release notes' lists are
+lists of observed facts:
 
-* lost: the mapping documents, entries and proposals; the suggestions; each
-  column's identity and computed expression, and each model's sequences; a PII
-  type the previous release cannot read (the column stays PII, and the change
-  is listed as a conversion finding);
-* kept: the mapping decisions record, a PII type the previous release reads,
-  and the audit events of this release's actions.
+* lost: each synthesis job's ``provider`` and ``also_contacted``;
+* kept: the decisions, their elements, events and evidence, the recorded
+  exceptions, the mapping with its approval, the mapping decisions record, and
+  the audit events of this release's actions. The decision ledgers still refuse
+  a change after the previous release has started on them.
+
+It also records one thing the previous release does differently with what is
+kept: it has no mapping approval, so it shows the stored ``approved`` status
+and does not return it to draft when the mapping changes.
 """
 
 from __future__ import annotations
+
+import uuid
 
 import httpx
 import pytest
@@ -39,6 +44,7 @@ from conftest import (
     check,
     compose,
     import_fixture,
+    psql,
     sql_ok,
     token,
     wait_for_health,
@@ -46,23 +52,27 @@ from conftest import (
 
 pytestmark = pytest.mark.rollback
 
-PREVIOUS = "1.12.0"
-PREVIOUS_HEAD = "0027_member_audit_actions"
+PREVIOUS = "1.13.0"
+PREVIOUS_HEAD = "0031_suggestions"
 PUBLISHED = str(ROOT / "tests" / "blackbox" / "compose" / "published.yml")
 RELEASE = {"MODELBOX_RELEASE": PREVIOUS}
 
-#: This release's tables that a downgrade to the previous head drops.
-_DROPPED_TABLES = ("mapping_documents", "mapping_entries", "mapping_entry_sources", "mapping_proposals",
-                   "model_suggestions")
 #: This release's columns that a downgrade drops, as (table, column).
-_DROPPED_COLUMNS = (("entity_columns", "identity"), ("entity_columns", "computed_expression"),
-                    ("entity_columns", "computed_persisted"), ("data_models", "sequences"),
-                    ("synthesis_jobs", "provider"), ("synthesis_jobs", "also_contacted"))
+_DROPPED_COLUMNS = (("synthesis_jobs", "provider"), ("synthesis_jobs", "also_contacted"))
+#: The append-only tables this release adds.
+_LEDGERS = ("decision_events", "decision_evidence", "separation_exceptions")
+#: Every table whose rows the downgrade must leave exactly as they were.
+_KEPT_TABLES = ("decisions", "decision_elements", *_LEDGERS, "mapping_documents", "mapping_entries",
+                "mapping_entry_sources", "mapping_decisions")
+#: This release's audit actions that the test causes.
+_AUDITED = ("DECISION_OPENED", "DECISION_PROPOSED", "DECISION_RECORDED", "DECISION_CHANGED", "DECISION_SIGNED_OFF",
+            "SEPARATION_EXCEPTION_RECORDED")
 
-_COLUMN_PII = """
-SELECT c.is_pii::text || ',' || coalesce(c.pii_type, '') FROM entity_columns c
-JOIN model_entities e ON e.entity_id = c.entity_id
-WHERE e.model_id = :'model' AND e.entity_name = :'entity' AND c.column_name = :'column';
+_JOB = """
+INSERT INTO synthesis_jobs (job_id, workspace_id, user_id, status, prompt, paradigm, result_model_id, provider,
+                            also_contacted)
+VALUES (:'job', :'ws', :'user', 'COMPLETED', 'track employees', '3NF', :'model', 'anthropic_cloud',
+        '["openai_cloud"]');
 """
 
 
@@ -75,12 +85,15 @@ def _has_column(table: str, column: str) -> bool:
                   variables={"t": table, "c": column}) == "1"
 
 
-def _count(query: str, **variables: str) -> int:
-    return int(sql_ok(query, variables=variables))
+def _rows(table: str) -> str:
+    """A table's row count and a digest of every row, whole."""
+    return sql_ok(f"SELECT count(*) || ' ' || coalesce(md5(string_agg(t::text, '|' ORDER BY t::text)), '') "
+                  f"FROM {table} t;")
 
 
-def _pii(model: str, entity: str, column: str) -> str:
-    return sql_ok(_COLUMN_PII, variables={"model": model, "entity": entity, "column": column})
+def _audit_counts() -> dict[str, int]:
+    return {a: int(sql_ok("SELECT count(*) FROM audit_event WHERE action = :'a';", variables={"a": a}))
+            for a in _AUDITED}
 
 
 def _ok(response: httpx.Response, what: str, *codes: int) -> dict:
@@ -88,12 +101,47 @@ def _ok(response: httpx.Response, what: str, *codes: int) -> dict:
     return response.json() if response.content else {}
 
 
-def _accept(client: httpx.Client, owner: dict[str, str], model: str, suggestions: list[dict], entity: str,
-            column: str, category: str) -> None:
-    found = [s for s in suggestions if (s["entity"], s["column"], s["category"]) == (entity, column, category)]
-    assert len(found) == 1, f"setup: one {category} suggestion on {entity}.{column}, got {len(found)}"
-    _ok(client.post(f"/api/v1/model/{model}/suggestions/{found[0]['suggestion_id']}/accept", headers=owner),
-        f"accepting {entity}.{column}", 200)
+def _signed_off_decision(client: httpx.Client, world: World, owner: dict[str, str], model: str) -> str:
+    """A blocking decision taken to its sign-off by the workspace's only approver."""
+    opened = _ok(client.post(f"/api/v1/workspaces/{world.workspace_a}/decisions", headers=owner,
+                             json={"question": "What identifies an employee?", "blocking": True,
+                                   "elements": [{"model_id": model, "entity_name": "EMPLOYEES"}]}),
+                 "opening a decision", 201)
+    path = f"/api/v1/decisions/{opened['decision_id']}"
+    proposed = _ok(client.post(f"{path}/proposals", headers=owner, json={"hypothesis": "EMPLOYEE_ID"}),
+                   "proposing an answer", 200, 201)
+    _ok(client.post(f"{path}/evidence", headers=owner, json={"kind": "note", "ref_text": "The HR export's key"}),
+        "citing evidence", 200, 201)
+    _ok(client.put(f"{path}/domain-owner", headers=owner, json={"domain_owner": "Human Resources"}),
+        "naming the domain owner", 200)
+    accepts = next(e["event_id"] for e in proposed["events"] if e["kind"] == "proposed")
+    _ok(client.post(f"{path}/decide", headers=owner, json={"accepts": accepts}), "deciding", 200, 201)
+    settled = _ok(client.post(f"{path}/sign-off", headers=owner, json={"single_operator_exception": True}),
+                  "signing off under the exception", 200, 201)
+    assert settled["settled_by"] == "single_operator_exception", f"fixture sanity: {settled['settled_by']}"
+    return path
+
+
+def _approved_mapping(client: httpx.Client, owner: dict[str, str], model: str) -> str:
+    """The model mapped to itself, every column, and approved under the exception."""
+    made = _ok(client.post(f"/api/v1/model/{model}/mappings", headers=owner,
+                           json={"source_model_id": model, "title": "HR to itself"}), "creating a mapping", 201)
+    path = f"/api/v1/mappings/{made['document']['document_id']}"
+    entities = _ok(client.get(f"/api/v1/model/{model}", headers=owner), "reading the model", 200)["entities"]
+    picks = [{"entity": e["entity_name"], "column": c["name"]} for e in entities for c in e["columns"]]
+    assert len(picks) == 35, f"fixture sanity: HR has 35 columns, got {len(picks)}"
+    for pick in picks:
+        _ok(client.post(f"{path}/entries", headers=owner, json={"target": pick, "kind": "mapped", "sources": [pick]}),
+            f"mapping {pick['entity']}.{pick['column']}", 201)
+    approved = _ok(client.post(f"{path}/approve", headers=owner, json={"single_operator_exception": True}),
+                   "approving the mapping", 200)
+    assert approved["document"]["status"] == "approved", "fixture sanity: the mapping is approved"
+    return path
+
+
+def _status(response: httpx.Response, what: str) -> str:
+    check(response.status_code == 200, f"v{PREVIOUS} {what}: HTTP {response.status_code}")
+    return response.json()["document"]["status"]
 
 
 def test_the_previous_release_runs_on_a_downgraded_database(client: httpx.Client, world: World) -> None:
@@ -101,36 +149,20 @@ def test_the_previous_release_runs_on_a_downgraded_database(client: httpx.Client
 
     # --- What this release adds -------------------------------------------------
     hr = import_fixture(client, world, "oracle/hr.sql", "oracle")["model_id"]
-    aw = import_fixture(client, world, "tsql/adventureworks.sql", "tsql")["model_id"]
-    pagila = import_fixture(client, world, "postgres/pagila.sql", "postgres")["model_id"]
+    decision = _signed_off_decision(client, world, owner, hr)
+    mapping = _approved_mapping(client, owner, hr)
+    job = str(uuid.uuid4())
+    sql_ok(_JOB, variables={"job": job, "ws": world.workspace_a, "user": world.owner.user_id, "model": hr})
 
-    document = _ok(client.post(f"/api/v1/model/{hr}/mappings", headers=owner,
-                               json={"source_model_id": hr, "title": "HR to itself"}), "creating a mapping", 201)
-    _ok(client.post(f"/api/v1/mappings/{document['document']['document_id']}/entries", headers=owner,
-                    json={"target": {"entity": "EMPLOYEES", "column": "EMAIL"}, "kind": "mapped",
-                          "sources": [{"entity": "EMPLOYEES", "column": "EMAIL"}]}),
-        "writing a mapping entry", 201)
-
-    run = _ok(client.post(f"/api/v1/model/{aw}/suggestions", headers=owner, timeout=120),
-              "running the suggestion rules", 200)
-    _accept(client, owner, aw, run["suggestions"], "Employee", "BirthDate", "DATE_OF_BIRTH")
-    _accept(client, owner, aw, run["suggestions"], "EmailAddress", "EmailAddress", "EMAIL")
-
-    assert all(_exists(t) for t in _DROPPED_TABLES), "fixture sanity: this release's tables exist"
     assert all(_has_column(t, c) for t, c in _DROPPED_COLUMNS), "fixture sanity: this release's columns exist"
-    assert _count("SELECT count(*) FROM mapping_entries;") == 1, "fixture sanity: one mapping entry"
-    assert _count("SELECT count(*) FROM model_suggestions;") > 0, "fixture sanity: suggestions are stored"
-    assert _count("SELECT count(identity) FROM entity_columns;") > 0, "fixture sanity: identity seeds are stored"
-    assert _count("SELECT count(computed_expression) FROM entity_columns;") > 0, \
-        "fixture sanity: computed expressions are stored"
-    assert _count("SELECT count(*) FROM data_models WHERE model_id = :'m' AND sequences IS NOT NULL;", m=pagila) == 1, \
-        "fixture sanity: Pagila's sequences are stored"
-    assert _pii(aw, "Employee", "BirthDate") == "true,DATE_OF_BIRTH", "fixture sanity: the newer type is stored"
-    assert _pii(aw, "EmailAddress", "EmailAddress") == "true,EMAIL", "fixture sanity: the older type is stored"
-    decisions = _count("SELECT count(*) FROM mapping_decisions;")
-    assert decisions >= 1, "fixture sanity: the decision is recorded"
-    audited = _count("SELECT count(*) FROM audit_event WHERE action IN ('MAPPING_DECIDED', 'SUGGESTION_DECIDED');")
-    assert audited >= 3, "fixture sanity: the decisions are audit events"
+    named = _ok(client.get(f"/api/v1/jobs/{job}", headers=owner), "reading the job", 200)
+    assert (named["provider"], named["also_contacted"]) == ("anthropic_cloud", ["openai_cloud"]), \
+        "fixture sanity: the job names its providers"
+    before = {t: _rows(t) for t in _KEPT_TABLES}
+    empty = [t for t, rows in before.items() if rows.startswith("0 ")]
+    assert empty == [], f"fixture sanity: these tables hold no row: {empty}"
+    audited = _audit_counts()
+    assert all(audited.values()), f"fixture sanity: each action was audited: {audited}"
 
     # --- Downgrade with this release's Alembic, the application stopped ---------
     stopped = compose("stop", "modelbox-ui", "modelbox-backend", "modelbox-worker")
@@ -142,21 +174,14 @@ def test_the_previous_release_runs_on_a_downgraded_database(client: httpx.Client
     check(at == PREVIOUS_HEAD, f"after the downgrade the database is at {at!r}")
 
     # --- What the downgrade gives up, and keeps, read by SQL -------------------
-    remaining = [t for t in _DROPPED_TABLES if _exists(t)]
-    check(remaining == [], f"tables still present after the downgrade: {remaining}")
     columns = [f"{t}.{c}" for t, c in _DROPPED_COLUMNS if _has_column(t, c)]
     check(columns == [], f"columns still present after the downgrade: {columns}")
-    check(_pii(aw, "Employee", "BirthDate") == "true,", "the newer PII type is cleared and the column stays PII")
-    check(_pii(aw, "EmailAddress", "EmailAddress") == "true,EMAIL", "a PII type the previous release reads is kept")
-    listed = _count("SELECT count(*) FROM model_conversion_findings WHERE model_id = :'m' "
-                    "AND revision = '0031_suggestions' AND kind = 'pii_type_cleared';", m=aw)
-    check(listed == 1, f"the cleared PII type is listed once, found {listed}")
-    # Owner, H3 (0030): the record of who decided what is kept.
-    check(_exists("mapping_decisions"), "the downgrade dropped mapping_decisions, which it keeps")
-    kept = _count("SELECT count(*) FROM mapping_decisions;")
-    check(kept == decisions, f"mapping_decisions held {decisions} rows and now holds {kept}")
-    still = _count("SELECT count(*) FROM audit_event WHERE action IN ('MAPPING_DECIDED', 'SUGGESTION_DECIDED');")
-    check(still >= audited, f"audit events of this release's decisions: {audited} before, {still} after")
+    # Owner, H3 (0032): a rollback loses no decision history.
+    gone = [t for t in _KEPT_TABLES if not _exists(t)]
+    check(gone == [], f"tables the downgrade dropped, which it keeps: {gone}")
+    changed = [t for t, rows in before.items() if _rows(t) != rows]
+    check(changed == [], f"tables whose rows the downgrade changed: {changed}")
+    check(_audit_counts() == audited, f"audit events of this release's actions: {audited} before, {_audit_counts()}")
 
     # --- The previous release's published images, on the same database ---------
     pulled = compose("-f", PUBLISHED, "pull", "modelbox-ui", "modelbox-backend", "modelbox-worker",
@@ -173,11 +198,26 @@ def test_the_previous_release_runs_on_a_downgraded_database(client: httpx.Client
     read_hr = client.get(f"/api/v1/model/{hr}", headers=owner)
     check(read_hr.status_code == 200, f"v{PREVIOUS} reading the HR model: HTTP {read_hr.status_code}")
     check(len(read_hr.json()["entities"]) == 7, f"v{PREVIOUS} read {len(read_hr.json()['entities'])} HR tables")
-    read_pagila = client.get(f"/api/v1/model/{pagila}", headers=owner, timeout=120)
-    check(read_pagila.status_code == 200, f"v{PREVIOUS} reading the Pagila model: HTTP {read_pagila.status_code}")
-    read_aw = client.get(f"/api/v1/model/{aw}", headers=owner, timeout=120)
-    check(read_aw.status_code == 200, f"v{PREVIOUS} reading the AdventureWorks model: HTTP {read_aw.status_code}")
-    employee = next(e for e in read_aw.json()["entities"] if e["entity_name"] == "Employee")
-    birth = next(c for c in employee["columns"] if c["name"] == "BirthDate")
-    check((birth["is_pii"], birth["pii_type"]) == (True, None),
-          f"v{PREVIOUS} reads the cleared column as PII with no type: {(birth['is_pii'], birth['pii_type'])}")
+    read_job = client.get(f"/api/v1/jobs/{job}", headers=owner)
+    check(read_job.status_code == 200, f"v{PREVIOUS} reading the synthesis job: HTTP {read_job.status_code}")
+    check("provider" not in read_job.json(), f"v{PREVIOUS} names a provider: this is not the previous release")
+    # The previous release has no decisions: the rows are kept, and not served.
+    check(client.get(decision, headers=owner).status_code == 404, f"v{PREVIOUS} serves decisions")
+
+    # The ledgers hold on the previous release too. Its start-up grants the
+    # application role every table it does not know as a ledger, so what
+    # refuses here is the trigger, which the message shows.
+    for ledger in _LEDGERS:
+        refused = psql(f"DELETE FROM {ledger};", role="app")
+        check(refused.returncode != 0 and "append-only" in refused.stderr,
+              f"{ledger} accepted a DELETE on v{PREVIOUS}: {refused.stderr[-300:]}")
+    changed = [t for t, rows in before.items() if _rows(t) != rows]
+    check(changed == [], f"tables whose rows v{PREVIOUS} changed by starting: {changed}")
+
+    # What the previous release does with a kept approval, as the notes say.
+    read = client.get(mapping, headers=owner)
+    check(_status(read, "reading the mapping") == "approved", f"v{PREVIOUS} shows the stored approval")
+    key = next(r["entry"]["mapping_key"] for r in read.json()["rows"] if r["entry"])
+    edited = client.delete(f"{mapping}/entries/{key}", headers=owner)
+    check(_status(edited, "removing a mapping entry") == "approved",
+          f"v{PREVIOUS} returned an edited mapping to draft: the notes say it does not")
