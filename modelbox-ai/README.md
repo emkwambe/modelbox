@@ -63,7 +63,8 @@ one: it prompts twice for the password (12 characters or more), never takes it
 as an argument, and makes you OWNER of a new workspace. It refuses once any
 owner exists; from then on an owner adds people. For scripted installs,
 `--password-stdin` reads the password from standard input instead of the
-prompt. Set `MODELBOX_ALLOW_REGISTRATION=true` in `.env` only if you want open
+prompt, without the byte-order mark some shells put in front of it. Set
+`MODELBOX_ALLOW_REGISTRATION=true` in `.env` only if you want open
 self-registration on this appliance.
 
 **Step 1 comes first.** The init script writes `.env` from `.env.example`

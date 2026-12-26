@@ -496,7 +496,7 @@ export default function ExportPanel({ onClose }: { onClose: () => void }) {
         <select
           value={activeFile ?? ''}
           onChange={(e) => setActiveFile(e.target.value)}
-          style={{ ...selectStyle, margin: 8, background: color.neutral[800], color: color.neutral[200] }}
+          style={{ ...selectStyle, margin: 8 }}
         >
           {fileNames.map((name) => (
             <option key={name} value={name}>
@@ -620,10 +620,17 @@ const approvalBanner = (final: boolean): React.CSSProperties => ({
   lineHeight: type.caption.lineHeight,
 });
 
+/**
+ * Both colours are stated, as the `body on panel` pair. A select with neither
+ * takes its text colour from the dark panel and its ground from the browser,
+ * which is white: light grey on white. Its options take the select's colours.
+ */
 const selectStyle: React.CSSProperties = {
   padding: '4px 8px',
   borderRadius: 6,
   border: `1px solid ${color.neutral[300]}`,
+  background: surface.panel,
+  color: color.neutral[200],
   fontSize: 12,
 };
 

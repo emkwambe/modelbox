@@ -135,10 +135,16 @@ async def designate_appliance_owner(session: AsyncSession, email: str) -> User:
     return user
 
 
+def _without_bom(text: str) -> str:
+    """``text`` without a leading byte-order mark, which some shells
+    (PowerShell among them) can put in front of piped input."""
+    return text.removeprefix("\ufeff")
+
+
 def read_password(from_stdin: bool, prompt: Callable[[str], str] = getpass.getpass) -> str:
     """The password from a prompt (entered twice) or from standard input."""
     if from_stdin:
-        return sys.stdin.readline().rstrip("\r\n")
+        return _without_bom(sys.stdin.readline()).rstrip("\r\n")
     first = prompt("Password for the new owner: ")
     second = prompt("Repeat the password: ")
     if first != second:

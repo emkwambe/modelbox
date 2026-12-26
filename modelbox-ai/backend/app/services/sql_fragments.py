@@ -25,12 +25,27 @@ from __future__ import annotations
 
 import sqlglot
 from sqlglot import exp
+from sqlglot.dialects.dialect import Dialect
 
 INVALID_DATA_TYPE = "INVALID_DATA_TYPE"
 INVALID_DEFAULT = "INVALID_DEFAULT"
 
 # The dialect model output is authored in (see ExporterService._source_dialect).
 DEFAULT_DIALECT = "snowflake"
+
+# Names a model's dialect goes by that SQLGlot spells differently.
+_DIALECT_ALIASES = {"postgresql": "postgres", "sqlserver": "tsql", "mssql": "tsql"}
+
+
+def lint_dialect(name: str) -> str:
+    """The SQLGlot dialect for a model's ``target_dialect``.
+
+    A model's dialect is free text, so a name SQLGlot does not know is read as
+    the default rather than raising while a graph is being checked.
+    """
+    key = name.strip().lower()
+    key = _DIALECT_ALIASES.get(key, key)
+    return key if key and Dialect.get(key) is not None else DEFAULT_DIALECT
 
 
 def _has_comments(tree: exp.Expression) -> bool:
