@@ -1,7 +1,7 @@
 # Availability, backup and restore
 
 *The appliance's honest availability position (register G12). Written
-2026-09-02. Every number here is either a measurement or a stated limitation —
+2026-09-02; restore last tested 2026-12-26. Every number here is either a measurement or a stated limitation —
 there are no targets in this document that nothing has been tested against.*
 
 **This is not a high-availability claim, and it is deliberately not written as
@@ -24,7 +24,7 @@ does not:
 | `postgres-db` | **All of it.** Users, workspaces, models, entities, columns, relationships, jobs, connections, API keys, trainer progress, the egress ledger, the audit trail | Everything. This is the backup target |
 | `ollama-engine` (air-gap only) | Downloaded model weights | Re-pullable, but not over an air gap — treat as a restore input, not as data |
 | `redis-cache` | Job queue and cache | Nothing durable. In-flight synthesis jobs are lost and must be re-run |
-| `modelbox-api`, `modelbox-worker`, `modelbox-ui` | None | Nothing |
+| `modelbox-backend`, `modelbox-worker`, `modelbox-ui` | None | Nothing |
 
 So the recovery question is a single question: **can `postgres-db` be restored
 from a dump into a new volume, at a revision the application will start
@@ -72,23 +72,32 @@ failure: a database restored at the wrong revision accepts connections, serves
 reads, and then fails the *next* deployment — so the damage surfaces days later
 and looks like a release problem.
 
-### Result, 2026-09-02
+### Result, 2026-12-26, at v1.14.0
+
+Schema head `0034_synthesis_job_provider`, the migrations v1.14.0 ships.
 
 ```
 1. starting a database
 2. migrating to head
-   at revision 0017_extend_roles
+   at revision 0034_synthesis_job_provider
 3. writing a known row
 4. pg_dump
-   899 lines, 29766 bytes
+   2430 lines, 88837 bytes
 5. destroying the database AND its volume
 6. restoring into a new database
    marker rows: 1 (want 1)
-   revision:    0017_extend_roles (want 0017_extend_roles)
+   revision:    0034_synthesis_job_provider (want 0034_synthesis_job_provider)
 RESTORE VERIFIED
 ```
 
-Docker 29.6.1, `postgres:16-alpine`, Windows host. Exit code 0.
+Docker 29.6.1, `postgres:16.15-alpine` at the digest the compose file pins,
+Windows host. Exit code 0.
+
+**What this run covers:** the database, its schema and its data. It does not
+start the rest of the appliance on the restored database.
+
+The previous result, on 2026-09-02, was `RESTORE VERIFIED` at revision
+`0017_extend_roles`.
 
 ---
 
