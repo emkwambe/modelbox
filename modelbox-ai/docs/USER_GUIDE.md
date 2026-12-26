@@ -232,6 +232,16 @@ earlier approval no longer covers it. The export panel shows the label above the
 files, which cannot carry it themselves. See the API reference for where each
 format carries it.
 
+**Decisions.** A decision is a question about the model, its proposed answers
+and who decided, kept as a history. While a *blocking* decision about a model is
+open, that model's exports read draft. Whoever shaped a blocking decision cannot
+settle it, whatever their role. This is a process control, and people are
+compared by account: one person with two unlinked accounts counts as two, so
+give each person one account. Where nobody else could settle a decision, the one
+approver can ask for a single-operator exception, which is recorded. Decisions
+are available through the API (the API reference, "Decisions"); no screen shows
+them yet.
+
 Open **Export artifacts** on the canvas. Tabs:
 
 - **Artifacts** — multi-dialect SQL DDL, a **dbt** project (staging models +

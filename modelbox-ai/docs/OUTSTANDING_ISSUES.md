@@ -1,9 +1,9 @@
 # Outstanding issues
 
-**As of 2026-09-30, `main` at `56667b4` (Sprint 9 merged through pull request
-#33); the latest release is v1.12.0**, tagged at `d38d6ec`, published by the
-gated release run 36659993511 and verified on the published images by Verify
-Release run 36660321337. Companion to
+**As of 2026-12-26, `main` at `1eea5e9` (Sprint 10a and the fix sprint merged
+through pull request #47); the latest release is v1.13.0**, tagged at `038e882`,
+published by the gated release run 36783660978 and verified on the published
+images by Verify Release run 36784012173. Companion to
 `BUILD_EVIDENCE_REVIEW.md`, which argues the evidence; this one is the list.
 The previous edition was written on 2026-09-03 on `sprint/6-product-experience`;
 entries that have not been re-measured since say so rather than being carried
@@ -95,6 +95,16 @@ an answer. Unchanged since 2026-09-03 except where marked.
 | **A rollback to v1.11.1 loses this release's data.** The downgrade is tested (`test_rollback.py`), and what it deletes is listed in the v1.12.0 notes: composite keys beyond the first pair, multi-column constraints, dictionary fields and every field status. | Stated so a rollback is a decision taken knowing the cost, after a backup. |
 | **Three computed columns are not exported.** A PostgreSQL DDL export writes a SQL Server computed column as a generated column where its expression translates. Seven of AdventureWorks' ten are written that way (`test_generated_columns`, `test_generated_columns_on_postgres`), each labelled as stored in the target. The other three are named export gaps that quote their expressions: two call the `hierarchyid` method `GetLevel()`, and one calls a user function (`dbo.ufnLeadingZeros`) that the model does not hold. Other targets name every computed column as a gap. | Those three columns' definitions are not in the export, and a column that SQL Server computes on read is stored in PostgreSQL. |
 | **Collation is not captured.** The importer does not record a column's collation. SQL Server's default collations compare text case-insensitively and PostgreSQL's default compares it case-sensitively. A PostgreSQL export of a SQL Server model therefore names a `collation` export gap on each table with a text key, a UNIQUE constraint on text, or a pattern CHECK: 16 of AdventureWorks' 71 tables (`test_sql_server_text_comparisons_are_a_named_collation_gap_in_postgres`). Capturing collations and mapping them to PostgreSQL's ICU collations is in the backlog. | The difference runs both ways: a UNIQUE on a case-insensitive column refuses `'abc'` beside `'ABC'` in SQL Server, and PostgreSQL accepts both; a pattern or `=` comparison can be stricter in PostgreSQL. |
+| **A type word borrowed from another dialect is not flagged outside PostgreSQL and DuckDB.** Only those two have a type list checked against the engine (`test_the_postgresql_types_are_the_ones_postgresql_has`, `test_the_duckdb_types_are_the_ones_duckdb_has`). In BigQuery, MySQL, Redshift, Databricks and ClickHouse models an invented name is refused, but `VARIANT`, for example, is not. Oracle and SQL Server names are warnings only. | Such a model lints clean and exports a type its database refuses. |
+| **An unknown function in a default or a CHECK is not flagged**, in any dialect, and a CHECK is not translated from Snowflake. | The same: clean in the linter, refused by the database. |
+| **Under separation of duties, people are compared by account.** One person with two unlinked accounts counts as two. Model sign-off is not subject to separation of duties, and a workspace with one approver can use a recorded single-operator exception. | It is a process control. One account per person is for the organisation's identity provider to enforce. |
+| **Decisions and mapping approval have no screen.** They are used through the API. | A reviewer who does not use the API sees decisions only as lines on an export's label. |
+| **A meeting agenda of open decisions is not built.** | Open decisions can be listed through the API, one workspace at a time, not exported as a document. |
+| **A completed synthesis linked to no model was reported once and has not been reproduced.** Two consecutive jobs in one worker each link to a stored model (`test_two_consecutive_jobs_in_one_worker_both_complete_on_the_real_ledger`). The one known way to lose the link is deleting the model afterwards, by design. | It stays open until it is reproduced or explained. |
+| **The home page does not link Import, Mapping or Drift.** | They are reached by address or from the canvas. |
+| **A rollback to v1.13.0 loses each synthesis job's provider fields, and that release does not lapse a mapping approval.** Asserted by `test_rollback.py` and stated in the v1.14.0 notes. Every decision, exception and approval is kept. | On v1.13.0 a mapping edited after its approval still reads `approved`. |
+| **A full downgrade to an empty schema does not work** from migration 0032 on: the decision tables are kept, and their foreign keys stop the earliest migrations. | Rollback to a released version is what is supported and tested. |
+
 ---
 
 ## 5. Never run

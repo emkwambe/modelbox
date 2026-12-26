@@ -3,6 +3,33 @@
 One entry per version. Each release's full notes, breaking changes and upgrade
 steps are in `docs/RELEASE_NOTES_v<version>.md`; this file is the index.
 
+## Unreleased (for v1.14.0)
+
+Draft notes: [`docs/RELEASE_NOTES_v1.14.0-draft.md`](docs/RELEASE_NOTES_v1.14.0-draft.md).
+Sprint 10a and the fix sprint, pull requests #37 to #47, and the claims-and-records
+change; migrations 0032 to 0034, run by the migrate service on start, with no required
+configuration change. **Compatibility:** an AI task can fall through to another configured
+provider in an allowed region, every export carries a draft or final label, exports default
+to the model's own dialect, a decimal with no precision keeps its decimal places, and the
+linter checks a model in its own dialect (the notes' "Compatibility" section).
+
+- **Decisions (API):** an append-only record of who proposed and decided what in a model.
+  Whoever shaped a blocking decision cannot settle it, except under a recorded
+  single-operator exception.
+- **Mapping approval (API):** by an approver who did not shape the document; it lapses when
+  the mapping or either model's schema changes.
+- **Draft or final:** every export says which, and why.
+- **AI providers:** fall-through only to regions on `MODELBOX_FALLTHROUGH_REGIONS` (`us,eu`
+  by default); settings checked at start-up and reported on `/health`; a standard Anthropic
+  key needs no workspace id.
+- **Synthesis jobs:** the background worker runs job after job, a failed job is reported as
+  failed in plain language, and each job names the provider whose output it kept.
+- **Dialects:** the linter and the exporters read a model in one dialect, its own. A type
+  PostgreSQL or DuckDB does not have is a lint finding, and is exported there as `TEXT` with
+  a named gap.
+- **Rollback:** a tested downgrade to v1.13.0, which keeps every decision and approval and
+  loses only each job's provider fields.
+
 ## v1.13.0 — 2026-09-30
 
 Full notes: [`docs/RELEASE_NOTES_v1.13.0.md`](docs/RELEASE_NOTES_v1.13.0.md).

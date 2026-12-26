@@ -1282,6 +1282,313 @@ become verified, or if an accuracy figure appears on a public surface.
 
 ---
 
+## PL-031 — A modelling decision is a history nobody can rewrite, and an AI can propose but not decide
+
+**Claim:** "ModelBox records a modelling decision as a series of events: who
+opened the question, who proposed an answer, who decided, on what evidence, and
+who entered each step. The events are append-only for every database role, the
+application's and the owner's. A decision's current state is what its events add up
+to. The person who entered an event is always the signed-in caller, and an AI
+actor may open, propose and comment, never decide."
+
+**Evidence** (CI run 51901662461 on `main` at `1eea5e9`; API tests sign in with
+real credentials and read stored rows back by SQL):
+
+| Property | Test |
+| :-- | :-- |
+| Every decision's row is rebuilt from its events alone, in the store and over HTTP | `test_decision_store.py::test_every_decision_row_is_rederived_from_its_events`, `test_decisions_api.py::test_a_history_driven_over_http_stays_re_derivable_and_human`; negative control `test_negative_control_a_row_changed_without_an_event_fails_the_check` |
+| Every decided row points at a decided event by a person; the AI cannot decide | `test_decision_store.py::test_every_decided_row_points_at_a_human_decided_event`, `test_the_ai_cannot_decide`; negative control `test_negative_control_a_row_decided_on_an_ai_proposal_fails_the_check` |
+| The three ledgers refuse UPDATE, DELETE and TRUNCATE, by grant for the application's role and by trigger for the owner | `test_ledger_roles_postgres.py::test_the_decision_ledgers_are_append_only_for_everyone`; negative control `test_negative_control_without_the_revoke_or_the_trigger_a_decision_event_is_rewritten` |
+| Each database CHECK refuses its case, and accepts it once dropped | `test_migration_0015_to_head_populated.py::test_0032_every_check_refuses_its_case_and_accepts_it_once_dropped` |
+| The recorder is the caller, never a field in the request | `test_decisions_api.py::test_the_recorder_is_the_caller_and_never_a_body_field` |
+| Each act writes its audit event, and a rolled-back act leaves neither | `test_decision_store.py::test_each_act_writes_its_audit_event_with_the_recorder`, `test_a_rolled_back_act_leaves_neither_its_event_nor_its_audit_event` |
+| A downgrade keeps every decision, and upgrading again adopts the tables | `test_migration_0015_to_head_populated.py::test_0032_downgrade_keeps_every_table_and_a_re_upgrade_adopts_them`, `test_0033_widens_the_kind_check_and_a_downgrade_keeps_it` |
+
+**Honest limits:**
+
+* **Decisions are reached through the API.** No screen lists or edits them yet.
+* **No AI writes a decision today.** The rule exists in the database so that a
+  later feature starts under it.
+* **A database superuser can remove a trigger.** The claim covers the roles the
+  appliance creates, not an administrator of the database server.
+
+**Verified:** 2026-12-26 · **Sprint:** 10a · **Version:** unreleased
+**Expires:** if a decision's row can differ from its events, if a ledger accepts
+a change, or if an AI actor can decide.
+**Usable in:** engagement proposal, regulated-buyer review, technical review.
+
+---
+
+## PL-032 — Whoever shaped a blocking decision cannot settle it, and the one exception is recorded and shown
+
+**Claim:** "A blocking decision is settled by someone other than the people who
+shaped it, whatever their role, an owner included. Where nobody else in the
+workspace could settle it, the one approver may ask for a single-operator
+exception: it is refused while anyone else is eligible, recorded with the
+workspace's members at that moment, and never shown as an independent
+sign-off."
+
+This is a process control (separation of duties) with the limits below, not a
+security boundary.
+
+**Evidence** (CI run 51901662461 on `main` at `1eea5e9`; the two concurrency
+tests in the Backend Pytest (Postgres) job):
+
+| Property | Test |
+| :-- | :-- |
+| On each of the four settling routes the proposer is refused and a second approver succeeds | `test_separation.py::test_the_proposer_is_refused_and_a_second_approver_settles`; negative control `test_negative_control_without_the_check_the_proposer_settles` |
+| An owner who shaped the decision is refused too | `test_separation.py::test_an_owner_who_shaped_it_is_refused_too` |
+| People are compared, not credentials: a proposal through one's own API key still excludes them; a key cannot settle | `test_separation.py::test_a_proposal_made_through_the_proposer_s_own_key_still_excludes_them`, `test_a_key_cannot_settle_and_its_creator_signed_in_can`; negative control `test_negative_control_without_the_guard_a_key_settles` |
+| Before it is decided, everyone who opened it or proposed an answer is excluded | `test_separation.py::test_an_undecided_decision_excludes_everyone_who_shaped_it` |
+| The exception is explicit, recorded and labelled, and refused while anyone else is eligible | `test_separation.py::test_the_single_operator_exception_is_explicit_recorded_and_labelled`, `test_the_exception_is_refused_while_anyone_else_is_eligible`; negative control `test_negative_control_with_eligibility_emptied_the_exception_is_granted` |
+| It never becomes an ordinary sign-off, though one may follow it | `test_separation.py::test_an_exception_never_becomes_a_normal_sign_off_but_can_be_followed_by_one` |
+| Two sign-offs at once record exactly one | `test_separation.py::test_two_concurrent_sign_offs_record_exactly_one`; negative control `test_negative_control_without_the_lock_both_sign_offs_land` |
+
+**Honest limits:**
+
+* **People are compared by account.** One person with two unlinked accounts
+  counts as two. One account per person is for the organisation's identity
+  provider to enforce.
+* **Model sign-off is not subject to separation of duties.** Whoever edited a
+  model may approve it, and every final label says so (PL-033).
+* **Only blocking decisions and mapping documents (PL-034) are covered.** A
+  non-blocking decision is superseded or narrowed without a second person, and
+  the act is recorded.
+
+**Verified:** 2026-12-26 · **Sprint:** 10a · **Version:** unreleased
+**Expires:** if anyone who shaped a blocking decision can settle it without a
+recorded exception, or if an exception is granted while someone else is
+eligible.
+**Usable in:** engagement proposal, regulated-buyer review, always with the
+three limits (the claims guard checks each document that uses the term).
+
+---
+
+## PL-033 — Every export says whether it is draft or final, and why
+
+**Claim:** "Every export is labelled. It reads final only when the model is
+approved at its current version and no blocking decision about it is open;
+otherwise it reads draft and names what is open. A decision settled by a
+single-operator exception is named as not an independent sign-off. The label
+never withholds a file. A later edit, rename or change of dialect makes a new
+version, and the exports read draft again."
+
+**Evidence** (CI run 51901662461 on `main` at `1eea5e9`; the labelled-artifact
+tests in the Artifact Fidelity Harness job, and `ExportPanel.approval.test.tsx`
+in the Frontend Lint job):
+
+| Property | Test |
+| :-- | :-- |
+| An open blocking decision makes every export draft, and is named | `test_export_label.py::test_an_open_blocking_decision_makes_every_export_draft_and_is_named`; negative control `test_negative_control_without_the_open_decision_check_it_reads_final` |
+| After a second person's sign-off and model approval, it reads final | `test_export_label.py::test_a_sign_off_clears_the_decision_and_model_approval_makes_it_final` |
+| A single-operator exception is named in every export | `test_export_label.py::test_a_single_operator_exception_is_labelled_in_every_export`; negative control `test_negative_control_without_the_single_operator_list_it_reads_independently_signed` |
+| A new dialect or title makes a new version, and the export is draft again | `test_export_label.py::test_changing_the_dialect_makes_a_new_version_and_the_export_draft_again`, `test_a_retitle_makes_a_new_version_and_the_export_draft_again`; negative controls `test_negative_control_without_the_bump_the_old_approval_still_reads_final`, `test_negative_control_without_the_bump_a_retitled_model_still_reads_final` |
+| A final label names the dialect the file was written in | `test_export_label.py::test_a_final_label_names_the_dialect_it_was_rendered_in` |
+| The label is deterministic, and a decision's title cannot end a comment or run as a template | `test_export_label.py::test_two_exports_of_one_state_are_byte_identical`, `test_a_question_cannot_escape_a_comment_or_reach_jinja`; negative control `test_negative_control_without_breaking_jinja_a_comment_carries_it` |
+| Labelled files are still accepted by the tools that read them | `test_artifact_fidelity.py::test_labelled_ddl_reparses_and_lints`, `test_labelled_ddl_executes_on_duckdb`, `test_labelled_dbt_project_with_metricflow_parses`, `test_labelled_cube_executes`, `test_labelled_odcs_keeps_its_shape`, `test_labelled_avro_parses`, `test_labelled_protobuf_compiles_with_the_same_tags` |
+
+**Honest limits:**
+
+* **Some files cannot carry a label:** dbt's `.sql` models, CSV seeds and the
+  dictionary's CSV files. The API response and the export panel show it for
+  those.
+* **Model sign-off is not subject to separation of duties**, and a final label
+  states that. People are compared by account in the decisions behind it.
+* **An ODCS contract's `status` stays `draft`**, with the label in its
+  `customProperties`: the standard has no value that means "approved".
+
+**Verified:** 2026-12-26 · **Sprint:** 10a · **Version:** unreleased
+**Expires:** if an export reads final with a blocking decision open or without
+an approval of the current version, or if a format loses its label.
+**Usable in:** export UI, engagement proposal, technical review.
+
+---
+
+## PL-034 — A mapping document is approved by someone who did not shape it, and the approval lapses when what it covers changes
+
+**Claim:** "A complete source-to-target mapping is approved by an approver who
+neither created it nor decided any of its entries. The approval covers the
+document and the schema of both models: a changed table, column, type, key or
+constraint returns the mapping to draft and the export says which changed. A
+rename alone does not. An approved export keeps the titles it was approved
+with."
+
+**Evidence** (CI run 51901662461 on `main` at `1eea5e9`; the two concurrency
+tests in the Backend Pytest (Postgres) job):
+
+| Property | Test |
+| :-- | :-- |
+| An approver who did not shape it approves, and the export reads final | `test_mapping_approval.py::test_an_approver_who_did_not_shape_it_approves_and_the_export_reads_final` |
+| Whoever shaped it is refused, an owner included | `test_mapping_approval.py::test_whoever_shaped_it_is_refused_an_owner_included`; negative control `test_negative_control_without_the_separation_check_the_creator_approves` |
+| An API key cannot approve; an incomplete document is refused | `test_mapping_approval.py::test_an_api_key_cannot_approve_and_the_same_person_signed_in_can`, `test_an_incomplete_document_is_refused`; negative control `test_negative_control_without_the_completeness_check_it_is_approved` |
+| A content change or a source column change lapses the approval | `test_mapping_approval.py::test_a_content_change_lapses_the_approval_and_a_new_approval_restores_it`, `test_a_column_change_in_the_source_model_lapses_the_approval` |
+| A rename, a description or a dialect change does not | `test_mapping_rename.py::test_a_target_retitle_leaves_the_mapping_approved_and_final`, `test_a_source_retitle_leaves_the_mapping_approved_and_final`, `test_a_description_only_graph_save_leaves_the_mapping_approved`, `test_a_retitle_and_dialect_change_together_leave_the_mapping_approved`; negative control `test_negative_control_comparing_versions_a_target_retitle_lapses_the_mapping` |
+| An approved export keeps the approved titles and notes a rename | `test_mapping_rename.py::test_an_approved_export_keeps_the_approved_titles_and_notes_a_retitle`; negative control `test_negative_control_reading_the_titles_live_names_the_new_title` |
+| The only approver uses a recorded exception, and the export says so | `test_mapping_approval.py::test_the_only_approver_approves_under_a_recorded_exception_and_the_export_says_so` |
+| Two approvals at once record exactly one | `test_mapping_approval.py::test_two_concurrent_approvals_record_exactly_one`; negative control `test_negative_control_without_the_lock_both_approvals_land` |
+
+**Honest limits:**
+
+* **Approval is available through the API.** The mapping panel does not offer
+  it yet.
+* **The limits of PL-032 apply:** people are compared by account, and a
+  single-operator exception is possible where nobody else is eligible.
+* **Rejecting a proposal does not count as shaping the document.**
+
+**Verified:** 2026-12-26 · **Sprint:** 10a · **Version:** unreleased
+**Expires:** if someone who shaped a mapping can approve it without a recorded
+exception, or if a schema change leaves an approval standing.
+**Usable in:** engagement proposal, mapping page, technical review.
+
+---
+
+## PL-035 — A background worker runs one synthesis job after another, and a failed job says so
+
+**Claim:** "Synthesis jobs run in a background worker, one after another in the
+same process, each recorded in the egress ledger and each linked to the model
+it stored. A job that fails is reported as failed, with a plain explanation and
+a reference; the technical detail goes to the worker's log."
+
+**Evidence** (CI run 51901662461 on `main` at `1eea5e9`; the consecutive-job
+tests in the Backend Pytest (Postgres) job). Each test runs the worker's own
+task, with only the AI provider replaced:
+
+| Property | Test |
+| :-- | :-- |
+| Two consecutive jobs in one process both complete, each with its ledger rows and its stored model | `test_worker_jobs.py::test_two_consecutive_jobs_in_one_worker_both_complete_on_the_real_ledger`; negative control `test_negative_control_the_process_wide_pool_fails_the_second_job` |
+| A failed job is recorded as failed by the queue too | `test_worker_jobs.py::test_a_failed_job_is_reported_to_celery_as_failed`; negative control `test_negative_control_returning_after_a_failure_reads_as_success` |
+| It stores a plain account, and the detail goes to the log | `test_worker_jobs.py::test_a_failed_job_stores_a_plain_account_and_logs_the_detail`; negative control `test_negative_control_storing_the_exception_text_shows_developer_detail` |
+| Each kind of failure has its own account, never the error's text | `test_worker_jobs.py::test_each_failure_gets_its_own_account_and_never_its_text` |
+
+**Honest limits:**
+
+* **The provider is a stand-in.** The tests show what the worker, the ledger
+  and the database do with an answer, not the quality of one.
+* **Two jobs, one process.** No load or concurrency figure is claimed.
+
+**Verified:** 2026-12-26 · **Sprint:** fix sprint after 10a · **Version:** unreleased
+**Expires:** if a second job in one worker process fails for a reason the first
+did not, or if a failed job is reported as succeeded.
+**Usable in:** technical review, operations guide.
+
+---
+
+## PL-036 — Which AI provider a task may use is the operator's choice, and a missing setting is named
+
+**Claim:** "A task uses the providers its route lists, in order, if their keys
+are set. Beyond those it may fall through only to a provider in a region the
+operator allows, `us` and `eu` by default. With that default, any single US or
+EU key makes every AI task available, and an APAC key serves only the tasks
+that list its provider. When nothing usable is configured, the task fails
+before any request and names the variables to set."
+
+**Evidence** (CI run 51901662461 on `main` at `1eea5e9`; the tests run the
+shipped `config/model_router.yaml` with every key cleared, then set exactly the
+ones each case names):
+
+| Property | Test |
+| :-- | :-- |
+| Each single US or EU key makes every task ready under the default allow-list | `test_provider_config.py::test_any_single_us_or_eu_key_makes_every_task_available` |
+| An APAC key serves only the tasks that list it | `test_provider_config.py::test_an_apac_key_serves_only_the_tasks_that_list_it` |
+| An unlisted APAC provider is not contacted by default, and is once `apac` is allowed | `test_provider_config.py::test_an_unlisted_apac_provider_is_not_a_fallthrough_by_default`, `test_with_apac_allowed_the_task_falls_through_and_the_ledger_names_it`; negative control `test_negative_control_without_the_allow_list_check_it_falls_through` |
+| Every cloud provider declares a region, and an added provider never widens a residency pin | `test_provider_config.py::test_every_cloud_provider_declares_a_region`, `test_an_added_provider_never_widens_a_residency_pin` |
+| A standard Anthropic key works without a workspace id | `test_provider_config.py::test_a_standard_anthropic_key_synthesizes_with_no_workspace_id`; negative control `test_negative_control_a_required_workspace_header_refuses_a_standard_key` |
+| With no provider, synthesis fails before any request and names what it supports | `test_provider_config.py::test_with_no_provider_configured_synthesis_names_what_it_supports` |
+| Problems are named at start-up and on `/health`, by variable and never by value | `test_provider_config.py::test_startup_logs_each_problem`, `test_health_carries_the_problems_and_the_readiness`, `test_a_padded_key_is_named_and_its_value_is_never_quoted`; negative control `test_negative_control_quoting_a_value_is_caught` |
+
+The home page says "ready to synthesize" only when synthesis has a configured
+provider (`SynthesisReadiness.test.tsx`, in the Frontend Lint job).
+
+**Honest limits:**
+
+* **"Any US or EU key" holds under the default allow-list.** With a region
+  removed, a key from it serves only the tasks that list its provider.
+* **Ready means configured, not checked.** Nothing calls a provider to test a
+  key before a task uses it.
+* **Two routes in the router, DDL generation and dictionary enrichment, are
+  called by no feature today.** No claim is made for them.
+
+**Verified:** 2026-12-26 · **Sprint:** fix sprint after 10a · **Version:** unreleased
+**Expires:** if a task contacts a provider its route does not list outside the
+allowed regions, if the shipped router's lists or regions change, or if a key's
+value appears in a report.
+**Usable in:** installation guide, security FAQ, regulated-buyer review. Never
+shortened to a claim about any key: the US or EU condition stays with it.
+
+---
+
+## PL-037 — A synthesis job names the AI provider whose output it kept, and every other it contacted
+
+**Claim:** "Each finished synthesis job records which AI provider's output became
+the model, and lists every other provider it sent a request to, including one
+that failed or whose repair was discarded. A failed job names no provider and
+lists every one contacted. The egress ledger remains the full record."
+
+**Evidence** (CI run 51901662461 on `main` at `1eea5e9`):
+
+| Property | Test |
+| :-- | :-- |
+| The job names the provider that wrote the stored model and lists the others, in seven cases | `test_job_provider.py::test_the_job_names_the_provider_whose_output_was_kept_and_lists_the_others`; negative controls `test_negative_control_naming_the_last_provider_to_answer_fails_the_check`, `test_negative_control_naming_the_first_provider_tried_fails_the_check` |
+| A job that fails after an answer names none and lists every one | `test_job_provider.py::test_a_job_that_fails_after_an_answer_names_no_provider_and_lists_every_one` |
+| A job that has not run names nothing | `test_job_provider.py::test_a_job_that_has_not_run_names_nothing` |
+| Earlier jobs are left as they were, with no provider guessed | `test_migration_0015_to_head_populated.py::test_0034_keeps_every_earlier_job_and_names_no_provider` |
+
+**Honest limits:**
+
+* **The job record is served by the API** (`GET /api/v1/jobs/{id}`). No screen
+  shows it yet.
+* **Only synthesis jobs carry it.** A paradigm transformation or a trainer
+  session is recorded in the egress ledger alone.
+
+**Verified:** 2026-12-26 · **Sprint:** fix sprint after 10a · **Version:** unreleased
+**Expires:** if a job names a provider whose output it did not keep, or omits one
+it contacted.
+**Usable in:** security FAQ, regulated-buyer review, technical review.
+
+---
+
+## PL-038 — The linter and every SQL export read a model in one dialect, its own
+
+**Claim:** "The linter and the exporters take a model's dialect from one rule: the
+dialect it was imported from, or else its target dialect. A synthesized
+PostgreSQL model that uses PostgreSQL's own types lints clean, exports, and the
+exported file runs on a real PostgreSQL. A Snowflake type in it is translated.
+A type name PostgreSQL or DuckDB does not have is a lint finding, and is
+exported as `TEXT` with a named gap."
+
+**Evidence** (CI run 51901662461 on `main` at `1eea5e9`; the tests on a real
+PostgreSQL in the Backend Pytest (Postgres) job):
+
+| Property | Test |
+| :-- | :-- |
+| A PostgreSQL model with `BIGSERIAL` raises no dialect finding, in the linter, the API, synthesis and transformation | `test_lint_dialect.py::test_a_postgresql_model_with_bigserial_raises_no_dialect_finding`, `test_saving_and_reading_a_postgresql_model_raise_no_dialect_finding`, `test_synthesis_and_transformation_lint_in_the_models_dialect`; negative controls `test_negative_control_the_snowflake_default_raises_it`, `test_negative_control_a_linter_that_ignores_the_dialect_raises_it` |
+| The same model exports as DDL, dbt, zip and seeds | `test_export_dialect.py::test_a_synthesized_postgresql_model_lints_clean_and_exports_as_postgresql`; negative control `test_negative_control_reading_the_model_as_snowflake_refuses_the_export` |
+| PostgreSQL runs the exported file and numbers its rows | `test_ddl_on_postgres.py::test_postgresql_accepts_a_synthesized_models_export_and_numbers_its_rows` |
+| PostgreSQL runs the export of a model holding Snowflake's types | `test_ddl_on_postgres.py::test_postgresql_accepts_a_model_holding_snowflakes_types`; negative controls `test_negative_control_without_the_translation_the_types_are_lost`, `test_negative_control_with_neither_rule_postgresql_refuses_the_file` |
+| An invented type name is a lint error in PostgreSQL and DuckDB models, and is exported as `TEXT` with a gap | `test_dialect_types.py::test_an_invented_type_name_is_a_lint_error`, `test_an_export_writes_an_unknown_type_as_text_and_names_it`; negative control `test_negative_control_accepting_unknown_names_finds_nothing` |
+| Both type lists are the engines' own | `test_ddl_on_postgres.py::test_the_postgresql_types_are_the_ones_postgresql_has`, `test_dialect_types.py::test_the_duckdb_types_are_the_ones_duckdb_has` |
+| A dialect chosen at export wins; one not named is the model's; an imported model keeps the dialect of its file | `test_export_dialect.py::test_a_dialect_chosen_at_export_overrides_the_models`, `test_an_export_that_names_no_dialect_is_written_in_the_models`, `test_an_imported_model_lints_and_exports_alike_after_its_dialect_is_changed` |
+
+**Honest limits:**
+
+* **A lint-clean model can still be refused by its database.** Outside
+  PostgreSQL and DuckDB, a type word that belongs to another dialect, such as
+  `VARIANT` in BigQuery, is not flagged. In every dialect, a function the
+  database does not have is not flagged in a default or a CHECK.
+* **Oracle and SQL Server type names are only warned about**: no engine in CI
+  checks those lists.
+* **Oracle, SQL Server and MySQL are not export targets.** A model in one of
+  them is written as Snowflake unless another dialect is named.
+
+**Verified:** 2026-12-26 · **Sprint:** fix sprint after 10a · **Version:** unreleased
+**Expires:** if the linter and an exporter read one model in two dialects, if
+PostgreSQL refuses either tested export, or if a type list stops matching its
+engine.
+**Usable in:** export UI, technical review. Not "every clean model runs": the
+first limit bars it.
+
+---
+
 ## Claims explicitly NOT yet provable
 
 Recorded so nobody reaches for them early. Each becomes an entry when its test
