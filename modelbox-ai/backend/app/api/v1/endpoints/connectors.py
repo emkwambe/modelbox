@@ -206,5 +206,7 @@ async def introspect_connection(
         entities=graph.entities,
         relationships=graph.relationships,
         suggested_metrics=[],
-        validation=GraphEngine().validate(graph.entities, graph.relationships),
+        validation=GraphEngine().validate(
+            graph.entities, graph.relationships, dialect=model.target_dialect
+        ),
     )

@@ -335,7 +335,7 @@ async def replace_model_graph(
     model.version_number += 1
     await session.flush()
     await _audit("MODEL_UPDATED", user, model, fields=["graph"], version=model.version_number)
-    return GraphEngine().validate(payload.entities, payload.relationships)
+    return GraphEngine().validate(payload.entities, payload.relationships, dialect=model.target_dialect)
 
 
 def _field_status(key: tuple[str, str | None, str], row: FieldAttestation | None) -> dict[str, object]:

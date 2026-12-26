@@ -130,7 +130,9 @@ class ParadigmTranslator:
             workspace_id=workspace_id,
         )
 
-        report = GraphEngine().validate(transformed.entities, transformed.relationships)
+        report = GraphEngine().validate(
+            transformed.entities, transformed.relationships, dialect=model.target_dialect
+        )
         errors = [issue for issue in report.issues if issue.severity == "error"]
         if errors:
             raise TransformLintError(errors)

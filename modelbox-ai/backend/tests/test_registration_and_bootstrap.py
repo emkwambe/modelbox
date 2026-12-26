@@ -165,6 +165,38 @@ async def test_the_command_reads_stdin_and_never_prints_the_password(
     assert signed_in.status_code == 200, "the password read from stdin is not the one stored"
 
 
+async def _check_a_password_piped_with_a_bom_signs_in(session, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The check, shared by the test and its negative control.
+
+    The bytes a shell pipes, decoded as the appliance's UTF-8 stdin does."""
+    piped = io.BytesIO(b"\xef\xbb\xbf" + PASSWORD.encode() + b"\r\n")
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(piped, encoding="utf-8"))
+    code = await cli.run(
+        ["create-owner", "--email", "owner@example.com", "--password-stdin"],
+        session.info["maker"],
+    )
+    assert code == 0, "the owner was not created"
+    async with real_client(session) as client:
+        signed_in = await client.post(
+            "/api/v1/auth/token", data={"username": "owner@example.com", "password": PASSWORD}
+        )
+    assert signed_in.status_code == 200, f"signing in without the mark got {signed_in.status_code}"
+
+
+async def test_a_password_piped_with_a_byte_order_mark_signs_in_without_it(
+    session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _check_a_password_piped_with_a_bom_signs_in(session, monkeypatch)
+
+
+async def test_negative_control_keeping_the_byte_order_mark_fails_sign_in(
+    session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli, "_without_bom", lambda text: text)
+    with pytest.raises(AssertionError, match="signing in without the mark got 401"):
+        await _check_a_password_piped_with_a_bom_signs_in(session, monkeypatch)
+
+
 async def test_designate_refuses_while_an_appliance_owner_exists(session) -> None:
     await cli.create_owner(session, "owner@example.com", PASSWORD, "Org")
     code = await cli.run(

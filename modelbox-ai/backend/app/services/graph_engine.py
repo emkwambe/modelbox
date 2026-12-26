@@ -27,6 +27,7 @@ from app.schemas.data_model import (
     ValidationIssue,
     ValidationReport,
 )
+from app.services.sql_fragments import DEFAULT_DIALECT, lint_dialect
 
 # Governance/convention lint configuration (FR-2.3, Pick 1).
 # Entity-type -> expected name prefix.
@@ -172,8 +173,14 @@ class GraphEngine:
         self,
         entities: list[EntitySchema],
         relationships: list[RelationshipSchema],
+        dialect: str = DEFAULT_DIALECT,
     ) -> ValidationReport:
-        """Run all topological + structural lints, returning a report (FR-2.3)."""
+        """Run all topological + structural lints, returning a report (FR-2.3).
+
+        ``dialect`` is the one the model is written for: its types and defaults
+        are checked against that grammar. A caller with a model passes the
+        model's; only a graph with no model takes the default.
+        """
         graph = self.build_graph(entities, relationships)
         issues: list[ValidationIssue] = []
 
@@ -282,7 +289,7 @@ class GraphEngine:
         issues.extend(self._lint_fan_out(entities, relationships))
         issues.extend(self._lint_sla(entities))
         issues.extend(self._lint_quality(entities))
-        issues.extend(self._lint_sql_fragments(entities))
+        issues.extend(self._lint_sql_fragments(entities, lint_dialect(dialect)))
 
         is_valid = not any(issue.severity == "error" for issue in issues)
         return ValidationReport(is_valid=is_valid, issues=issues)
@@ -599,7 +606,7 @@ class GraphEngine:
         return issues
 
     @staticmethod
-    def _lint_sql_fragments(entities: list[EntitySchema]) -> list[ValidationIssue]:
+    def _lint_sql_fragments(entities: list[EntitySchema], dialect: str) -> list[ValidationIssue]:
         """INVALID_DATA_TYPE / INVALID_DEFAULT — fragments the emitters would interpolate.
 
         Errors, not warnings: the DDL and dbt emitters refuse a model carrying
@@ -611,7 +618,7 @@ class GraphEngine:
         issues: list[ValidationIssue] = []
         for entity in entities:
             for column in entity.columns:
-                for code, reason in column_problems(column.data_type, column.default_value):
+                for code, reason in column_problems(column.data_type, column.default_value, dialect):
                     issues.append(
                         ValidationIssue(
                             severity="error",

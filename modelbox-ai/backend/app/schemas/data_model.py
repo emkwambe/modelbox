@@ -1395,7 +1395,10 @@ class GraphUpdateRequest(BaseModel):
 class SynthesizeRequest(BaseModel):
     """POST /api/v1/model/synthesize request body (Blueprint §6)."""
 
-    model_config = ConfigDict(use_enum_values=True)
+    # `use_enum_values` converts only values that are validated, and a default is
+    # not unless asked, so an omitted enum field would stay a member whose `str`
+    # is "Paradigm.KIMBALL", not "KIMBALL".
+    model_config = ConfigDict(use_enum_values=True, validate_default=True)
 
     source_type: SourceType = SourceType.NATURAL_LANGUAGE
     content: str = Field(..., min_length=1, description="Raw source text/PRD/DDL.")

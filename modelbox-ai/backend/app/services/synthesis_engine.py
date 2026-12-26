@@ -279,7 +279,7 @@ class SynthesisEngine:
         # Validate the graph; issues do not hard-fail synthesis, because the
         # user can fix them interactively on the canvas (FR-2.3).
         report = self._graph.validate(
-            synthesized.entities, synthesized.relationships
+            synthesized.entities, synthesized.relationships, dialect=request.dialect
         )
 
         # One repair round, if the linter found something objectively wrong.
@@ -501,7 +501,7 @@ class SynthesisEngine:
         ).scalars().all()
 
         rel_schemas = unify_foreign_keys(entity_schemas, rel_schemas)
-        report = self._graph.validate(entity_schemas, rel_schemas)
+        report = self._graph.validate(entity_schemas, rel_schemas, dialect=model.target_dialect)
         return SynthesizeResponse(
             model_id=model.model_id,
             paradigm=model.current_paradigm or Paradigm.THREE_NF,  # type: ignore[arg-type]
@@ -647,7 +647,7 @@ class SynthesisEngine:
             repaired.entities, repaired.relationships
         )
         repaired_report = self._graph.validate(
-            repaired.entities, repaired.relationships
+            repaired.entities, repaired.relationships, dialect=request.dialect
         )
         # **Deleting the table is not repairing it.**
         #
