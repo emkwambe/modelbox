@@ -29,6 +29,9 @@ lists of observed facts:
 It also records one thing the previous release does differently with what is
 kept: it has no mapping approval, so it shows the stored ``approved`` status
 and does not return it to draft when the mapping changes.
+
+``test_rollback_control.py`` runs the same check on a downgrade that loses
+history, and requires it to fail.
 """
 
 from __future__ import annotations
@@ -145,6 +148,12 @@ def _status(response: httpx.Response, what: str) -> str:
 
 
 def test_the_previous_release_runs_on_a_downgraded_database(client: httpx.Client, world: World) -> None:
+    roll_back(client, world)
+
+
+def roll_back(client: httpx.Client, world: World, *, downgrade_options: tuple[str, ...] = ()) -> None:
+    """The whole check. ``downgrade_options`` go to the `docker compose run` that
+    downgrades, and only the negative control passes any."""
     owner = bearer(token(client, world.owner.email, world.owner.password))
 
     # --- What this release adds -------------------------------------------------
@@ -167,7 +176,7 @@ def test_the_previous_release_runs_on_a_downgraded_database(client: httpx.Client
     # --- Downgrade with this release's Alembic, the application stopped ---------
     stopped = compose("stop", "modelbox-ui", "modelbox-backend", "modelbox-worker")
     assert stopped.returncode == 0, f"setup: stopping the application: {stopped.stderr[-400:]}"
-    down = compose("run", "--rm", "--no-deps", "modelbox-migrate",
+    down = compose("run", "--rm", "--no-deps", *downgrade_options, "modelbox-migrate",
                    "python", "-m", "alembic", "downgrade", PREVIOUS_HEAD)
     check(down.returncode == 0, f"alembic downgrade {PREVIOUS_HEAD}: {down.stderr[-800:]}")
     at = sql_ok("SELECT version_num FROM alembic_version;")

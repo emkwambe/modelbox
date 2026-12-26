@@ -1,6 +1,6 @@
-# ModelBox AI — v1.14.0 Release Notes (draft)
+# ModelBox AI — v1.14.0 Release Notes
 
-**Draft.** Nothing here is released until the `v1.14.0` tag exists.
+**Tag:** `v1.14.0`, on `main`, published by the gated release workflow  ·
 **Carries:** Sprint 10a and the fix sprint after it, merged to `main` in pull
 requests #37 to #47  ·  **Supersedes:** v1.13.0.
 

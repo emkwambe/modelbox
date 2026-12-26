@@ -623,6 +623,25 @@ jobs:
         if: ${{ !cancelled() }}
         run: docker compose -p modelbox-ai down -v --remove-orphans
 
+      - name: "Rollback control: a downgrade that loses history fails the check"
+        # The same check, given a downgrade that also drops a kept table, then
+        # one that changes a kept table's rows, must fail and name the table
+        # (tests/blackbox/test_rollback_control.py). Each starts from empty
+        # volumes; a -k that selects no test exits 5 and fails the step.
+        if: ${{ !cancelled() }}
+        env:
+          BLACKBOX_PROFILE: hardened
+        run: |
+          for variant in drops_a_table alters_a_table; do
+            $COMPOSE up -d
+            python -m pytest tests/blackbox -m rollback_control -k "$variant" -v --no-header -rA
+            docker compose -p modelbox-ai down -v --remove-orphans
+          done
+
+      - name: Stop the rollback control's appliance
+        if: ${{ !cancelled() }}
+        run: docker compose -p modelbox-ai down -v --remove-orphans
+
       - name: "C: AIRGAPPED, sentinel keys, egress-deny network"
         if: ${{ !cancelled() }}
         env:
