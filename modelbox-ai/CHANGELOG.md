@@ -3,15 +3,16 @@
 One entry per version. Each release's full notes, breaking changes and upgrade
 steps are in `docs/RELEASE_NOTES_v<version>.md`; this file is the index.
 
-## Unreleased (for v1.14.0)
+## v1.14.0 — 2026-12-26
 
-Draft notes: [`docs/RELEASE_NOTES_v1.14.0-draft.md`](docs/RELEASE_NOTES_v1.14.0-draft.md).
-Sprint 10a and the fix sprint, pull requests #37 to #47, and the claims-and-records
-change; migrations 0032 to 0034, run by the migrate service on start, with no required
-configuration change. **Compatibility:** an AI task can fall through to another configured
-provider in an allowed region, every export carries a draft or final label, exports default
-to the model's own dialect, a decimal with no precision keeps its decimal places, and the
-linter checks a model in its own dialect (the notes' "Compatibility" section).
+Full notes: [`docs/RELEASE_NOTES_v1.14.0.md`](docs/RELEASE_NOTES_v1.14.0.md).
+Sprint 10a and the fix sprint, pull requests #37 to #48 and the release preparation;
+migrations 0032 to 0034, run by the migrate service on start, with no required
+configuration change. Supersedes v1.13.0. **Compatibility:** an AI task can fall through
+to another configured provider in an allowed region, every export carries a draft or
+final label, exports default to the model's own dialect, a decimal with no precision keeps
+its decimal places, and the linter checks a model in its own dialect (the notes'
+"Compatibility" section).
 
 - **Decisions (API):** an append-only record of who proposed and decided what in a model.
   Whoever shaped a blocking decision cannot settle it, except under a recorded
