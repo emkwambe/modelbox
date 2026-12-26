@@ -482,7 +482,8 @@ class SyntheticSeedRequest(BaseModel):
 
     row_count_per_entity: int = Field(default=50, ge=1, le=1000)
     format: SeedFormat = SeedFormat.SQL_INSERT
-    dialect: str = Field(default="postgres", max_length=64)
+    # Unset, the model's own dialect.
+    dialect: str | None = Field(default=None, max_length=64)
 
 
 class ExportDecisionView(BaseModel):
@@ -1438,6 +1439,9 @@ class SynthesizeResponse(BaseModel):
     sequences: list[SequenceSchema] = Field(default_factory=list)
     # The model's workspace, whose classification scale its columns use (Step 4b).
     workspace_id: uuid.UUID | None = None
+    # The model's dialect as an export target, which an export that names no
+    # dialect is written in; null for one that is not a target (Oracle).
+    export_dialect: str | None = None
 
     @model_validator(mode="after")
     def _foreign_keys_have_one_source(self) -> SynthesizeResponse:

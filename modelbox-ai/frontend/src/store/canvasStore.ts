@@ -110,7 +110,8 @@ interface CanvasState {
    */
   sourcePrompt: string | null;
   paradigm: Paradigm | null;
-  dialect: string;
+  /** The open model's dialect as an export target; null if it is not one, or none is open. */
+  dialect: string | null;
   validation: ValidationReport | null;
   validating: boolean;
 
@@ -310,7 +311,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => {
     workspaceId: null,
     sourcePrompt: null,
     paradigm: null,
-    dialect: 'snowflake',
+    dialect: null,
     validation: null,
     validating: false,
     selectedNodeId: null,
@@ -580,6 +581,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => {
         // A real model supersedes whatever template seeded the canvas.
         sourcePrompt: null,
         paradigm: model.paradigm,
+        dialect: model.export_dialect ?? null,
         nodes: unplaced ? layoutNodes(placed, edges, 'TB') : placed,
         edges,
         validation: model.validation ?? null,

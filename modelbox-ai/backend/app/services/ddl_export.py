@@ -435,6 +435,39 @@ def _fit_type(column: exp.ColumnDef, entity: str, target: str, gaps: list[Export
     return None
 
 
+# PostgreSQL's serial types are shorthand for an integer that numbers its rows,
+# not types a value can be cast to. PostgreSQL and Redshift are given an
+# identity column for one; the other targets, the integer and a named gap.
+_SERIAL_TYPES: dict[str, str] = {"SMALLSERIAL": "SMALLINT", "SERIAL": "INT", "BIGSERIAL": "BIGINT"}
+_NUMBERS_SERIAL = frozenset({"postgres", "redshift"})
+
+
+def _serial_as_integer(column: exp.ColumnDef) -> str | None:
+    """Write a serial column as its integer; the serial's name, or None if it is not one."""
+    kind = column.args.get("kind")
+    name = _type_name(kind) if isinstance(kind, exp.DataType) else ""
+    if name not in _SERIAL_TYPES:
+        return None
+    column.set("kind", exp.DataType.build(_SERIAL_TYPES[name]))
+    return name
+
+
+def _state_nullable(column_def: exp.ColumnDef, column: ColumnSchema, entity: EntitySchema,
+                    source: str, target: str) -> None:
+    """Let a ClickHouse type hold NULL where the model says the column may.
+
+    In ClickHouse a type refuses NULL unless it is written ``Nullable(...)``,
+    and SQLGlot keeps that reading for a type written in ClickHouse. The
+    model states it on the column, so the type is left for SQLGlot to wrap as
+    it does one from any other dialect. ``LowCardinality`` cannot be wrapped.
+    """
+    kind = column_def.args.get("kind")
+    if (source == target == "clickhouse" and column.is_nullable and column.name not in entity.primary_key
+            and isinstance(kind, exp.DataType) and kind.args.get("nullable") is False
+            and kind.this != exp.DataType.Type.LOWCARDINALITY):
+        kind.set("nullable", None)
+
+
 # PostgreSQL accepts an identity column only on these types.
 _IDENTITY_TYPES = frozenset({exp.DataType.Type.SMALLINT, exp.DataType.Type.INT, exp.DataType.Type.BIGINT})
 _NEXTVAL_ARGUMENT = re.compile(r"\bNEXTVAL\s*\(\s*(?:CAST\s*\(\s*)?'([^']+)'", re.IGNORECASE)
@@ -755,6 +788,8 @@ def column_type(column: ColumnSchema, entity: EntitySchema, source: str, target:
         raise DdlExportError(f"column '{entity.entity_name}.{column.name}': type does not parse as {source}")
     column_def = tree.this.expressions[0]
     _fit_type(column_def, entity.entity_name, target, [], source, extensions)
+    _serial_as_integer(column_def)
+    _state_nullable(column_def, column, entity, source, target)
     kind = column_def.args.get("kind")
     return kind.sql(dialect=target) if isinstance(kind, exp.DataType) else column.data_type
 
@@ -896,7 +931,11 @@ def build_ddl(model: SynthesizedModel, target: str, source: str,
                 continue
             if _fit_type(column_def, name, target, gaps, source, extensions) == "BOOLEAN":
                 flags.add(column_def.name)
+            if target not in _NUMBERS_SERIAL and (serial := _serial_as_integer(column_def)) is not None:
+                gaps.append(ExportGap("identity", name, f"{column_def.name} {serial}: emitted for {target} as its "
+                                                        "integer type; no value is generated"))
             if column_def.name in by_column:
+                _state_nullable(column_def, by_column[column_def.name], entity, source, target)
                 _state_identity(column_def, by_column[column_def.name], name, target, gaps, generated, taken)
         text = {d.name for d in tree.this.expressions if isinstance(d, exp.ColumnDef)
                 and isinstance(d.args.get("kind"), exp.DataType) and d.args["kind"].is_type(*exp.DataType.TEXT_TYPES)}

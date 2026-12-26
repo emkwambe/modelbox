@@ -23,14 +23,19 @@ comment and passes.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import sqlglot
 from sqlglot import exp
 from sqlglot.dialects.dialect import Dialect
 
+if TYPE_CHECKING:
+    from app.models.metadata_store import DataModel
+
 INVALID_DATA_TYPE = "INVALID_DATA_TYPE"
 INVALID_DEFAULT = "INVALID_DEFAULT"
 
-# The dialect model output is authored in (see ExporterService._source_dialect).
+# The dialect a graph is read in when there is no model to say which.
 DEFAULT_DIALECT = "snowflake"
 
 # Names a model's dialect goes by that SQLGlot spells differently.
@@ -46,6 +51,17 @@ def lint_dialect(name: str) -> str:
     key = name.strip().lower()
     key = _DIALECT_ALIASES.get(key, key)
     return key if key and Dialect.get(key) is not None else DEFAULT_DIALECT
+
+
+def model_dialect(model: DataModel) -> str:
+    """The SQLGlot dialect a model's types, defaults and CHECKs are written in.
+
+    The dialect it was imported from, or else the one it was made for. The
+    linter and every exporter ask here, so what one accepts the other reads the
+    same way. An imported model keeps its file's dialect if ``target_dialect``
+    is changed later, because the change does not rewrite its types.
+    """
+    return lint_dialect((model.import_report or {}).get("dialect") or model.target_dialect)
 
 
 def _has_comments(tree: exp.Expression) -> bool:

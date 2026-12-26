@@ -33,6 +33,7 @@ from app.models.metadata_store import Base
 from app.services import ddl_export
 from app.services.ddl_import.importer import import_ddl
 from app.services.exporter_service import ExporterService
+from tests._real_auth import real_client
 from tests._test_db import DATABASE_ENV, make_test_engine
 from tests.test_ddl_round_trip import (
     CERTIFIED,
@@ -43,6 +44,7 @@ from tests.test_ddl_round_trip import (
     _manifest_tables,
     _save_and_reopen,
 )
+from tests.test_export_dialect import check_it_lints_clean, exported_ddl, synthesize
 
 ON_POSTGRES = os.environ.get("MODELBOX_TEST_DATABASE_EXPECT") == "postgresql"
 
@@ -145,3 +147,29 @@ async def test_negative_control_an_invalid_export_makes_the_check_fail(
     refused = await _apply(target, export.statements)
     assert refused, "the invalid export was accepted"
     assert any('type "utinyint" does not exist' in r.lower() for r in refused), refused[:3]
+
+
+async def test_postgresql_accepts_a_synthesized_models_export_and_numbers_its_rows(
+    session: AsyncSession, target: AsyncEngine
+) -> None:
+    """The file a synthesised PostgreSQL model exports, with no dialect named.
+
+    Its ``BIGSERIAL`` key is a type Snowflake does not have, so reading the
+    model as Snowflake refuses the export (the negative control in
+    ``test_export_dialect``). The file is run whole, as a user would run it.
+    """
+    async with real_client(session) as client:
+        made = await synthesize(session, client, "postgres")
+        await check_it_lints_clean(made)
+        body = await exported_ddl(made)
+    async with target.connect() as conn:
+        raw = await conn.get_raw_connection()
+        await raw.driver_connection.execute(body["files"]["model_postgres.sql"])  # type: ignore[union-attr]
+    async with target.begin() as conn:
+        await conn.exec_driver_sql("INSERT INTO orders (note) VALUES ('a'), ('b')")
+        rows = (await conn.exec_driver_sql("SELECT id, note FROM orders ORDER BY id")).all()
+        column = (await conn.exec_driver_sql(
+            "SELECT data_type, is_identity, is_nullable FROM information_schema.columns "
+            "WHERE table_name = 'orders' AND column_name = 'id'")).one()
+    assert [tuple(row) for row in rows] == [(1, "a"), (2, "b")]
+    assert tuple(column) == ("bigint", "YES", "NO")

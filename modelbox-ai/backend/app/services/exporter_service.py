@@ -68,6 +68,7 @@ from app.services.ddl_export import (
     column_type,
     quote,
 )
+from app.services.sql_fragments import lint_dialect
 
 if TYPE_CHECKING:
     from app.services.seed_generator import SeedResult
@@ -102,10 +103,13 @@ _SQLGLOT_DIALECTS: dict[str, str] = {
     "redshift": "redshift",
     "clickhouse": "clickhouse",
 }
-# Dialects a model's fragments may be written in: every target, and the two
-# import dialects that are not export targets. An imported model's types,
-# defaults and CHECK expressions are in the dialect it was imported from.
-_SOURCE_DIALECTS: dict[str, str] = {**_SQLGLOT_DIALECTS, "oracle": "oracle", "tsql": "tsql"}
+
+
+def export_dialect(target_dialect: str) -> str | None:
+    """A model's dialect as an export target, which an export that names no
+    dialect is written in; None for one that is not a target (Oracle, SQL
+    Server, MySQL)."""
+    return _SQLGLOT_DIALECTS.get(target_dialect.strip().lower())
 
 
 # Open Data Contract Standard version this emitter targets. Bitol, verified via
@@ -123,11 +127,9 @@ class ExporterService:
     """Generates SQL / dbt / Cube.js artifacts from a synthesized model."""
 
     def __init__(self, source_dialect: str = "snowflake") -> None:
-        # Column data types in synthesized models default to Snowflake-style
-        # (e.g. NUMBER(18,2), TIMESTAMP_NTZ); parse them as such before writing.
-        self._source_dialect = _SOURCE_DIALECTS.get(
-            source_dialect.lower(), "snowflake"
-        )
+        # The dialect the model's types, defaults and CHECKs are written in
+        # (`sql_fragments.model_dialect`), read by the rule the linter uses.
+        self._source_dialect = lint_dialect(source_dialect)
 
     # ---------------------------------------------------------------------
     # Dispatch

@@ -104,12 +104,14 @@ function languageFor(path: string | null): string {
 
 export default function ExportPanel({ onClose }: { onClose: () => void }) {
   const modelId = useCanvasStore((s) => s.modelId);
+  const modelDialect = useCanvasStore((s) => s.dialect);
 
   const [kind, setKind] = useState<Kind>('artifact');
   const [format, setFormat] = useState<ExportFormat>('ddl');
-  // Empty until the manifest arrives, then the first certified dialect. Naming
-  // one here would be the same defect in miniature: a dialect the UI asserts
-  // exists, unchecked against the appliance that has to emit it.
+  // Empty until the manifest arrives, then the model's own dialect if the
+  // manifest offers it, or else the first certified one. Naming one here would
+  // be the same defect in miniature: a dialect the UI asserts exists, unchecked
+  // against the appliance that has to emit it.
   const [dialect, setDialect] = useState('');
   const [seedFormat, setSeedFormat] = useState<SeedFormat>('sql_insert');
   const [rowCount, setRowCount] = useState(50);
@@ -143,10 +145,11 @@ export default function ExportPanel({ onClose }: { onClose: () => void }) {
       .then((rows) => {
         if (cancelled) return;
         setStatuses(rows);
-        const firstCertified = rows.find(
-          (r) => r.family === 'ddl' && r.status === 'CERTIFIED',
-        );
-        if (firstCertified) setDialect((d) => d || firstCertified.variant);
+        const offered = rows.filter((r) => r.family === 'ddl');
+        const first =
+          offered.find((r) => r.variant === modelDialect) ??
+          offered.find((r) => r.status === 'CERTIFIED');
+        if (first) setDialect((d) => d || first.variant);
       })
       .catch(() => {
         if (!cancelled) setStatuses([]);
@@ -154,7 +157,7 @@ export default function ExportPanel({ onClose }: { onClose: () => void }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [modelDialect]);
 
   const statusFor = (variant: string): ArtifactStatusInfo | undefined =>
     statuses?.find((s) => s.variant === variant);

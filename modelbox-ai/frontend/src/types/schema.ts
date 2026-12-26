@@ -251,6 +251,8 @@ export interface SynthesizeResponse {
   conversion_findings?: ConversionFinding[];
   /** The model's workspace, whose classification scale its columns use. */
   workspace_id?: string | null;
+  /** The model's dialect as an export target; null for one that is not a target. */
+  export_dialect?: string | null;
 }
 
 export interface TransformParadigmRequest {

@@ -29,6 +29,7 @@ from app.schemas.data_model import (
 )
 from app.services import audit_log
 from app.services.attestation import Actor
+from app.services.exporter_service import export_dialect
 from app.services.graph_engine import GraphEngine
 from app.services.graph_repository import GraphRepository
 from app.services.introspection import (
@@ -36,6 +37,7 @@ from app.services.introspection import (
     IntrospectionService,
     InvalidIdentifierError,
 )
+from app.services.sql_fragments import model_dialect
 
 router = APIRouter(prefix="/connectors", tags=["connectors"])
 
@@ -207,6 +209,7 @@ async def introspect_connection(
         relationships=graph.relationships,
         suggested_metrics=[],
         validation=GraphEngine().validate(
-            graph.entities, graph.relationships, dialect=model.target_dialect
+            graph.entities, graph.relationships, dialect=model_dialect(model)
         ),
+        export_dialect=export_dialect(model.target_dialect),
     )
