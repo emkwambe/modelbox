@@ -1,8 +1,8 @@
 # ModelBox AI — Security FAQ
 
 *For security reviewers, data-protection officers and platform teams assessing
-the appliance. Last reviewed 2026-09-28 against `sprint-7/secure-by-default`,
-including a black-box suite run against the installed appliance.*
+the appliance. Last reviewed 2026-12-26 against v1.14.0, whose published images
+passed the black-box suite the same day (Verify Release, run 51961168445).*
 
 **Every capability statement below carries a `PL-` identifier** pointing at
 [`marketing/PROOF_LOG.md`](marketing/PROOF_LOG.md), where the claim is written
@@ -20,9 +20,17 @@ past its evidence.
 
 ## 1. What leaves the network?
 
-**By design, one kind of thing: a prompt sent to a language-model provider.** No
-other feature is built to reach outside. ModelBox is a data *modelling* tool —
-it works on schemas, not on your rows.
+**By design, the appliance sends out one kind of thing: a prompt to a
+language-model provider.** It opens two other connections, each only if you set
+it up: to a database you register, to read its schema, and to your identity
+provider, to fetch the keys that verify its tokens. ModelBox is a data
+*modelling* tool — it works on schemas, not on your rows.
+
+**Your browser makes one kind of request the appliance does not.** The viewer that shows
+generated files loads its editor code from a public content network,
+`cdn.jsdelivr.net`. It fetches code and sends no model content. In a
+browser that cannot reach that address the viewer does not load; the files can
+still be downloaded.
 
 **Configuration C proves the appliance needs no outbound connection to start or
 run (PL-010).** Our CI installs it with every service except the web UI on a
@@ -31,29 +39,34 @@ outbound connection, and then shows that it starts, serves its API through the
 UI, refuses a request routed to a cloud provider, and records no outbound
 attempt.
 
-**On a network that allows outbound traffic, the way to guarantee nothing else
+**On a network that allows outbound traffic, the way to guarantee nothing
 leaves is air-gapped mode on a network without a route** (`AIRGAPPED=true`,
-§3). The design sends nothing else; that configuration is what makes it a
-guarantee rather than a design statement.
+§3), for the appliance and for the browsers that use it. That configuration is
+what makes the design a guarantee rather than a statement.
 
-Four features send a prompt: synthesising a model from requirements,
-transforming a model between paradigms, enriching a data dictionary, and the
-Trainer's Socratic tutor. Everything else — linting, diffing, DDL and dbt
-generation, contract and semantic-layer export, synthetic seed data — is
-deterministic local computation and reaches no network at all.
+These features send a prompt today: synthesising a model from requirements,
+transforming a model between paradigms, and the Trainer's Socratic tutor. The
+router also holds routes for DDL generation and dictionary enrichment, which no
+feature calls (PL-036). Everything else — DDL import, linting, diffing, drift
+reports, mapping proposals, PII and time-column suggestions, DDL and dbt
+generation, contract, dictionary and semantic-layer export, synthetic seed
+data — is local computation and sends no prompt.
 
-**What a prompt contains** is your requirements text plus, for a transform, the
-schema being transformed: entity names, column names, types, and the
-descriptions you wrote. **It does not contain your data**, because the appliance
-never holds your data. Reverse-engineering an existing warehouse reads
-`INFORMATION_SCHEMA`, not table contents.
+**What a prompt contains** depends on the feature. Synthesis sends your
+requirements text, and may send a second request with the drafted model and the
+linter's findings on it. A transform sends the names and kinds of the model's
+tables and the names of their columns. The tutor sends the conversation and the
+names of the tables on the canvas. **The appliance does not read your rows, so
+it cannot put them in a prompt:** a DDL import reads a file of definitions, and
+reverse-engineering reads the database's catalogue, not table contents. Text a
+person types is sent as typed, so keep data values out of it.
 
 > **Nothing reaches a provider without being recorded first (PL-008).** This is
 > structural, not a matter of remembering to log: no module outside the gateway
 > can import a provider SDK, exactly one function inside it reaches the client,
 > and the ledger write precedes every statement in that function that does. All
-> three are asserted by tests, so a fourth call site added later fails the build
-> rather than escaping the record. **Each HTTP request is its own row**, a
+> three are asserted by tests, so another path to a provider added later fails the
+> build rather than escaping the record. **Each HTTP request is its own row**, a
 > retry after an invalid response included.
 
 **The ledger stores a prompt's SHA-256 and its length, never its text**
@@ -83,6 +96,10 @@ egress_policy:
   cloud:      ["local", "cloud_eu", "cloud_apac", "cloud"]
 ```
 
+**As shipped, every task is set to `cloud`, so this setting excludes no provider
+until you tighten a task.** What limits a task by default is which keys you set
+and the regions you allow, below.
+
 **The permitted set is declared, never inferred from an ordering.** This matters
 more than it looks. Any ranking of those four names asserts either
 `cloud_eu ≤ cloud_apac` or the reverse, and both are false as residency
@@ -97,7 +114,7 @@ allowance.
 as one.** If a call to a US provider fails and the chain moves to an EU one,
 that is two requests that left your network and two rows.
 
-**A key is not consent to send every task to that provider.** A task uses the
+**A key is not consent to send every task to that provider (PL-036).** A task uses the
 providers its chain lists, in order, if their keys are set. After them it may
 fall through to a provider it does not list only if that provider's region is
 on `MODELBOX_FALLTHROUGH_REGIONS`, which you set, and which defaults to
@@ -142,8 +159,8 @@ has no credentials has not demonstrated a control.
 
 > **An operator can see what left the network, and what we cannot account for
 > (PL-009).** `/settings/egress` shows every recorded request: when, which
-> provider, which egress class, whether it succeeded, its token cost, and which
-> user and workspace caused it.
+> provider, which egress class, whether it succeeded, its token count where the
+> provider reported one, and which user and workspace caused it.
 
 Each request produces an `ATTEMPT` row before it is sent and a `SUCCESS` or
 `FAILURE` row after. A lone `ATTEMPT` means "we tried and cannot say what
@@ -163,6 +180,13 @@ Two consequences a reviewer should weigh:
 - Rows written before 2026-08-29 carry no actor, permanently. No backfill can
   invent who caused them.
 
+Two other records are kept, and both are read through the API, not a screen:
+
+- **A synthesis job names the provider whose output it kept**, and every other
+  provider it contacted (PL-037).
+- **A modelling decision is an append-only history** of who proposed, who
+  decided and on what evidence (PL-031).
+
 ---
 
 ## 5. Authentication, secrets and multi-tenancy
@@ -181,13 +205,21 @@ Two consequences a reviewer should weigh:
 - **One port is published: the web UI's (PL-015).** The API, the database, the
   cache and the local model runtime are unreachable from the host. The UI port
   is plain HTTP, so terminate TLS in front of it.
-- **Authentication** is JWT, and tokens are validated for audience and issuer,
-  not merely for signature (register D9).
+- **Authentication** is JWT. A token from your identity provider is checked for
+  audience and issuer as well as signature, and is refused unless you have
+  configured both (register D9). A token the appliance issues itself is checked
+  against its own secret, and for audience and issuer if you set them. The UI
+  signs people in with an email and password; it has no single sign-on button
+  yet.
 - **Roles are enforced by the API (PL-016).** Every route declares its minimum
   role (VIEWER, MEMBER, APPROVER, ADMIN or OWNER). An API key acts only in the
   workspace it was minted in, at no more than the role its creator gave it and
-  still holds, and a key cannot mint another key. There is no API or UI to add
-  workspace members or change their roles yet.
+  still holds, and a key cannot mint another key.
+- **Members and roles are managed in the product (PL-024).** A workspace OWNER or
+  ADMIN adds existing users, changes their roles and removes them, through the
+  API and the members page. No one grants a role above their own, a workspace
+  always keeps an OWNER, and a removed member's API keys stop at once. The users
+  themselves come from your identity provider, SCIM or `create-owner`.
 - **Sign-ins are audited (PL-017).** Sign-ins, failed sign-ins and SCIM changes
   reach the appliance owner's JSONL export. A failed audit write is logged as an
   error, and `/health` reports the appliance as degraded.
@@ -214,9 +246,11 @@ security document.
 - **What append-only means here, and where it stops.** Three statements, each
   exact:
   - *The application cannot rewrite the ledgers.* The backend and worker
-    connect as `modelbox_app`, which may read and add rows in `audit_event` and
-    `egress_audit` and may not update, delete or truncate them, or switch
-    triggers off. This holds for anyone using the application's credentials.
+    connect as `modelbox_app`, which may read and add rows in the ledgers and
+    may not update, delete or truncate them, or switch triggers off. The ledgers
+    are `audit_event`, `egress_audit`, `mapping_decisions`, `decision_events`,
+    `decision_evidence` and `separation_exceptions`. This holds for anyone using
+    the application's credentials.
   - *Changing a ledger needs the database owner, as a deliberate schema
     change.* A trigger refuses updates, deletes and truncation for every role,
     the owner included. Altering a ledger means dropping or replacing that
@@ -255,8 +289,9 @@ cd backend
   tests/test_airgap_routing.py tests/test_egress_residency_and_failover.py \
   tests/test_egress_attribution.py tests/test_egress_ledger_view.py -v
 
-# The ledger against a real PostgreSQL, by raw SQL rather than through the ORM
-.venv/Scripts/python -m pytest tests/test_migration_0015_egress_audit.py -v
+# The ledgers against a real PostgreSQL, by raw SQL rather than through the ORM
+.venv/Scripts/python -m pytest tests/test_migration_0015_egress_audit.py \
+  tests/test_ledger_roles_postgres.py -v
 ```
 
 The Proof Log entry for each claim names its tests, its expiry condition, and

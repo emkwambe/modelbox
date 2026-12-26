@@ -90,9 +90,11 @@ def start_db() -> None:
         ],
         "start postgres",
     )
+    # Asked over TCP, not the socket: while it initialises, the image runs a
+    # temporary server on the socket alone, then stops it and starts the real one.
     for _ in range(60):
         if run(
-            ["docker", "exec", CONTAINER, "pg_isready", "-U", USER, "-d", DB]
+            ["docker", "exec", CONTAINER, "pg_isready", "-h", "127.0.0.1", "-U", USER, "-d", DB]
         ).returncode == 0:
             return
         time.sleep(1)

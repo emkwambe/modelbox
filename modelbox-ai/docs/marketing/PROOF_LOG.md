@@ -857,8 +857,8 @@ regenerated in fresh containers by the DDL Fixtures workflow, run 36623075855 on
 **Expires:** if any fixture stops reconciling, if the DDL Fixtures workflow stops
 reproducing the committed exports, or if the Snowflake fixture is replaced (the
 claim is then re-scoped, not extended).
-**Usable in:** import page, engagement proposal, technical review. **Not**
-usable as a claim about Snowflake certification.
+**Usable in:** import page, engagement proposal, technical review, capability
+statement, one-pager. **Not** usable as a claim about Snowflake certification.
 
 ---
 
@@ -994,7 +994,8 @@ produced by the DDL Fixtures workflow, run 36623075855 on `main`):
 **Verified:** 2026-09-29 · **Sprint:** 8 · **Version:** unreleased
 **Expires:** if a fixture's report differs from its manifest, or if a rule
 changes class without its manifest and the user guide changing with it.
-**Usable in:** engagement proposal, drift report page, technical review.
+**Usable in:** engagement proposal, drift report page, technical review,
+capability statement, one-pager.
 
 ---
 
@@ -1085,7 +1086,8 @@ retries.
 
 **Verified:** 2026-09-29 · **Sprint:** 8 · **Version:** unreleased
 **Expires:** if the Engagement Journey check fails or stops being required.
-**Usable in:** engagement proposal, technical review.
+**Usable in:** engagement proposal, technical review, capability statement,
+one-pager.
 
 ---
 
@@ -1233,8 +1235,9 @@ real credentials and read stored rows back by SQL):
 **Expires:** if a target column can be left out of the document without being
 reported, if a proposal counts as mapped, or if a decision can be made without
 a person.
-**Usable in:** engagement proposal, mapping page, technical review, in the
-words "attribute-level lineage from source to target".
+**Usable in:** engagement proposal, mapping page, technical review, capability
+statement, one-pager, in the words "attribute-level lineage from source to
+target".
 
 ---
 
@@ -1400,7 +1403,8 @@ in the Frontend Lint job):
 **Verified:** 2026-12-26 · **Sprint:** 10a · **Version:** unreleased
 **Expires:** if an export reads final with a blocking decision open or without
 an approval of the current version, or if a format loses its label.
-**Usable in:** export UI, engagement proposal, technical review.
+**Usable in:** export UI, engagement proposal, technical review, capability
+statement, one-pager.
 
 ---
 
@@ -1439,7 +1443,8 @@ tests in the Backend Pytest (Postgres) job):
 **Verified:** 2026-12-26 · **Sprint:** 10a · **Version:** unreleased
 **Expires:** if someone who shaped a mapping can approve it without a recorded
 exception, or if a schema change leaves an approval standing.
-**Usable in:** engagement proposal, mapping page, technical review.
+**Usable in:** engagement proposal, mapping page, technical review, capability
+statement, one-pager.
 
 ---
 
@@ -1593,13 +1598,21 @@ first limit bars it.
 ## Claims explicitly NOT yet provable
 
 Recorded so nobody reaches for them early. Each becomes an entry when its test
-passes.
+passes. Brought up to date 2026-12-26.
 
-| Prospective claim | Blocked on | Sprint |
+| Prospective claim | Blocked on |
+| :-- | :-- |
+| "LookML exports are verified" | No offline LookML parser exists, so LookML stays Preview. **PL-011** covers MetricFlow and Cube only |
+
+### Listed here once, and since proven
+
+Each is now claimed by its entry, in that entry's words and within its limits.
+
+| Prospective claim, as listed | Now | Scope |
 | :-- | :-- | :-- |
-| ~~"Semantic layer exports compile in dbt"~~ **now PL-011** (2026-09-01), scoped: MetricFlow and Cube only. **LookML is still blocked**: `@preview`, no offline parser (its defect M3 was fixed in Sprint 9) | — | 3 |
-| ~~"Data contracts are wire-stable"~~ **now PL-012** (2026-09-01), scoped to Protobuf tag stability across a column *insert*; Avro parses but its compatibility rules are not asserted | — | 3 |
-| ~~"Our contracts are valid ODCS"~~ **now PL-013** (2026-09-01), with conformance and correctness asserted separately (register B15) | — | 3 |
-| ~~"Generated test data satisfies the generated contract"~~ **now PL-014** (2026-09-01) | — | 4 |
-| ~~"We can *show you* everything that left your network"~~ **now PL-009** (2026-08-29), with one wording caveat: the view is workspace-scoped, so "everything" is everything *in the workspaces you belong to*, plus a count of what cannot be attributed | — | 5 |
-| ~~"Governed contracts and semantic layers, not just schemas"~~ — both blockers are closed: **PL-013** carries the contracts half and **PL-011** the semantic-layer half. It stays listed rather than becoming an entry of its own because it is the *differentiator line*, and register **G5** puts stating it in Sprint 7. The evidence is ready; the wording is a product decision | — | 3 |
+| "Semantic layer exports compile in dbt" | **PL-011** (2026-09-01) | MetricFlow and Cube only |
+| "Data contracts are wire-stable" | **PL-012** (2026-09-01) | Protobuf tags across a column *insert*. Avro parses, but its compatibility rules are not asserted |
+| "Our contracts are valid ODCS" | **PL-013** (2026-09-01) | Conformance and correctness are asserted separately |
+| "Generated test data satisfies the generated contract" | **PL-014** (2026-09-01) | As the entry states |
+| "We can *show you* everything that left your network" | **PL-009** (2026-08-29) | Requests to model providers, in the workspaces you belong to, plus a count of what cannot be attributed |
+| "Governed contracts and semantic layers, not just schemas" | **PL-013** and **PL-011** | No entry of its own: each half is claimed by its entry |

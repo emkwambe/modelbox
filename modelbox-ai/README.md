@@ -246,10 +246,11 @@ Tagging a commit with a semver tag publishes versioned images to GHCR via the
 `Release Images` workflow (`.github/workflows/release.yml`). Cut tags from a
 green `main`.
 
-CI (`.github/workflows/ci.yml`) runs on every branch and pull request, and six
-checks are required before merging to `main`: backend `pytest`, the artifact
-fidelity harness, `tsc --noEmit`, `next build`, `next lint`, and an Alembic
-single-head check — plus a version-consistency gate.
+CI (`.github/workflows/ci.yml`) runs on every branch and pull request, and every
+required check must pass before merging to `main`: backend tests, lint and type
+checks, the artifact fidelity harness, strict TypeScript, a production build,
+migration and version gates, a leak guard, the black-box acceptance suite
+against the running appliance, and an engagement journey in a real browser.
 
 ```bash
 git tag v1.2.0

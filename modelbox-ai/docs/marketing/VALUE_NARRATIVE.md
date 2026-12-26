@@ -23,7 +23,8 @@ Both are true, and both belong on page four.
 
 > **Every schema we generate ships with proof it loads — the DDL executed, the
 > dbt project parsed, the contract validated by the tools that consume it — and
-> an append-only record of every byte that left your network to produce it.**
+> an append-only record of every request to a model provider that it took,
+> written before the request was sent.**
 
 Its two halves are the two things a data programme has to hand somebody: *the
 artifact works*, and *here is what we did to make it*.
@@ -252,5 +253,5 @@ Three sentences, in this order, and stop talking:
 > tool that consumes it — the DDL executed, the dbt project parsed, the contract
 > validated — before you see any of it.
 >
-> And every byte that left your network to do it is on an append-only record,
+> And every request to a model provider that it took is on an append-only record,
 > written before the request was sent.
