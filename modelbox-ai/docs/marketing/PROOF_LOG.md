@@ -1282,12 +1282,12 @@ become verified, or if an accuracy figure appears on a public surface.
 
 ---
 
-## PL-031 — A modelling decision is a history nobody can rewrite, and an AI can propose but not decide
+## PL-031 — A modelling decision is an append-only history, and an AI can propose but not decide
 
 **Claim:** "ModelBox records a modelling decision as a series of events: who
 opened the question, who proposed an answer, who decided, on what evidence, and
-who entered each step. The events are append-only for every database role, the
-application's and the owner's. A decision's current state is what its events add up
+who entered each step. The events are append-only for both database roles the
+appliance creates, the application's and the owner's. A decision's current state is what its events add up
 to. The person who entered an event is always the signed-in caller, and an AI
 actor may open, propose and comment, never decide."
 
@@ -1404,10 +1404,11 @@ an approval of the current version, or if a format loses its label.
 
 ---
 
-## PL-034 — A mapping document is approved by someone who did not shape it, and the approval lapses when what it covers changes
+## PL-034 — Whoever shaped a mapping document cannot approve it without a recorded exception, and the approval lapses when what it covers changes
 
 **Claim:** "A complete source-to-target mapping is approved by an approver who
-neither created it nor decided any of its entries. The approval covers the
+neither created it nor decided any of its entries, or, where nobody else is
+eligible, under a recorded single-operator exception. The approval covers the
 document and the schema of both models: a changed table, column, type, key or
 constraint returns the mapping to draft and the export says which changed. A
 rename alone does not. An approved export keeps the titles it was approved

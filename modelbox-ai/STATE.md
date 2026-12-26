@@ -44,7 +44,7 @@ in a separate change.
   duties.
 - **Export labels.** Every export says draft or final, and why.
 - **Mapping approval.** A mapping document is approved by an approver who did
-  not shape it. The approval lapses when the mapping or either model's schema
+  not shape it, or under the same recorded exception. The approval lapses when the mapping or either model's schema
   changes.
 
 Decisions and mapping approval have no screen yet.

@@ -16,8 +16,8 @@ linter checks a model in its own dialect (the notes' "Compatibility" section).
 - **Decisions (API):** an append-only record of who proposed and decided what in a model.
   Whoever shaped a blocking decision cannot settle it, except under a recorded
   single-operator exception.
-- **Mapping approval (API):** by an approver who did not shape the document; it lapses when
-  the mapping or either model's schema changes.
+- **Mapping approval (API):** by an approver who did not shape the document, or under the
+  same recorded exception; it lapses when the mapping or either model's schema changes.
 - **Draft or final:** every export says which, and why.
 - **AI providers:** fall-through only to regions on `MODELBOX_FALLTHROUGH_REGIONS` (`us,eu`
   by default); settings checked at start-up and reported on `/health`; a standard Anthropic

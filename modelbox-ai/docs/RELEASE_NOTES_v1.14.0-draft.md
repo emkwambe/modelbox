@@ -161,7 +161,8 @@ records the task as `FAILURE`, where it recorded `SUCCESS`.
   while anyone else is eligible, recorded when granted, and shown as "not an
   independent sign-off" on every export it affects.
 - **Mapping documents can be approved**, by an approver who neither created the
-  document nor decided any of its entries. The approval lapses when the mapping
+  document nor decided any of its entries, or under the same recorded
+  exception. The approval lapses when the mapping
   or either model's schema changes, and the export says which. A rename does
   not lapse it (PL-034).
 
