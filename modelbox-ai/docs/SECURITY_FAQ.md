@@ -66,8 +66,11 @@ person types is sent as typed, so keep data values out of it.
 > can import a provider SDK, exactly one function inside it reaches the client,
 > and the ledger write precedes every statement in that function that does. All
 > three are asserted by tests, so another path to a provider added later fails the
-> build rather than escaping the record. **Each HTTP request is its own row**, a
-> retry after an invalid response included.
+> build rather than escaping the record. **Each attempt is its own row**, a new
+> attempt after an invalid answer included. A request sent again after a
+> temporary failure (a 429, a 5xx, a timeout or a lost connection) stays on its
+> attempt's row, so **one row can cover up to four requests**, all with the same
+> prompt to the same provider. The ledger is not a count of requests.
 
 **The ledger stores a prompt's SHA-256 and its length, never its text**
 (`test_the_ledger_does_not_store_the_prompt`). You can prove two requests
@@ -110,9 +113,9 @@ residency check runs again inside the function that reaches the provider, and a
 task with no pin is a configuration error at load rather than an implicit
 allowance.
 
-**A failover is a second request, to a second provider, and the ledger shows it
+**A failover is a second attempt, at a second provider, and the ledger shows it
 as one.** If a call to a US provider fails and the chain moves to an EU one,
-that is two requests that left your network and two rows.
+that is two attempts that left your network and two rows.
 
 **A key is not consent to send every task to that provider (PL-036).** A task uses the
 providers its chain lists, in order, if their keys are set. After them it may
@@ -122,7 +125,7 @@ on `MODELBOX_FALLTHROUGH_REGIONS`, which you set, and which defaults to
 list it, unless you add `apac`. A provider whose key is unset is never
 contacted. The residency pin applies to the whole list as well, so neither a
 key nor the allow-list widens a task's permitted classes. The egress ledger
-records which provider each request went to. To keep a provider out of every
+records which provider each attempt went to. To keep a provider out of every
 task, leave its key unset.
 
 ---
@@ -158,12 +161,12 @@ has no credentials has not demonstrated a control.
 ## 4. What is recorded, and who can see it?
 
 > **An operator can see what left the network, and what we cannot account for
-> (PL-009).** `/settings/egress` shows every recorded request: when, which
+> (PL-009).** `/settings/egress` shows every recorded attempt: when, which
 > provider, which egress class, whether it succeeded, its token count where the
 > provider reported one, and which user and workspace caused it.
 
-Each request produces an `ATTEMPT` row before it is sent and a `SUCCESS` or
-`FAILURE` row after. A lone `ATTEMPT` means "we tried and cannot say what
+Each attempt produces an `ATTEMPT` row before anything is sent and a `SUCCESS`
+or `FAILURE` row after. A lone `ATTEMPT` means "we tried and cannot say what
 happened" — never "this did not happen". The table is append-only.
 
 The view is **scoped by workspace membership**, like every other listing. Rows

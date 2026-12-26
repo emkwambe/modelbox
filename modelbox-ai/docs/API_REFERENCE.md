@@ -510,7 +510,7 @@ The response names AI providers by their router names:
   discarded. It is empty when there was no other, and null until the job ends.
 
 Both are null for a job that ran before they were recorded. The egress ledger is
-the full record of every request.
+the full record of every attempt.
 
 **Responses:** `200` Successful Response, `422` Validation Error
 

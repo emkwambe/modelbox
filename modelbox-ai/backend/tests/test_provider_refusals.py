@@ -204,12 +204,19 @@ async def test_negative_control_without_the_status_a_refusal_is_misread(
 
 @pytest.mark.parametrize("status", [429, 500, 503, 529, 0])
 async def test_a_failure_that_can_pass_is_sent_again_under_one_row(
-    status: int, providers: list[FakeProvider], tmp_path: Path
+    status: int, providers: list[FakeProvider], tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    provider, ledger, failure = await _ask(providers, tmp_path, status)
+    # Attached here: another test's logging configuration may stop propagation.
+    llm_gateway.logger.addHandler(caplog.handler)
+    try:
+        provider, ledger, failure = await _ask(providers, tmp_path, status)
+    finally:
+        llm_gateway.logger.removeHandler(caplog.handler)
     assert len(provider.requests) == 1 + NUM_RETRIES
     _check_read_as(failure, ProviderRateLimitError)
     assert ledger.events() == ["ATTEMPT", "FAILURE"], "every resend is under one row"
+    resends = {id(r) for r in caplog.records if "sending the request again" in r.getMessage()}
+    assert len(resends) == NUM_RETRIES, "the log names each resend"
 
 
 async def test_a_failure_that_passes_is_answered(

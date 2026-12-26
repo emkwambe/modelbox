@@ -46,8 +46,8 @@ providers:
     region: "us"
     type: "anthropic"
     api_key_env: "ANTHROPIC_API_KEY"
-    # Newer Sonnet models (5.5 and later) refuse the forced tool call the gateway
-    # uses to get a structured answer, so they need a code change first.
+    # Not claude-sonnet-5-6: it refuses the forced tool call the gateway uses to
+    # get a structured answer, so it needs a code change first.
     default_model: "claude-sonnet-5"
     max_output_tokens: 16000
     # Sent only when ANTHROPIC_WORKSPACE_ID is set. An Anthropic

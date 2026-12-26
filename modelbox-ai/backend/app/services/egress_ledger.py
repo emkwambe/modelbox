@@ -3,17 +3,18 @@
 Every attempt to have a provider answer a prompt is recorded here, from inside
 the gateway choke point. An attempt is one row before the first request; a
 request the gateway sends again after a transient failure stays under it, so one
-row can stand for up to four requests (the router's ``num_retries`` plus one). The import scan in ``tests/test_egress_choke_point.py`` proves the choke
-point is the only path to a provider, so ledger completeness is a structural
-property rather than a claim about call sites someone has to keep checking.
+row can stand for up to four requests (the router's ``num_retries`` plus one).
+The import scan in ``tests/test_egress_choke_point.py`` proves the choke point
+is the only path to a provider, so ledger completeness is a structural property
+rather than a claim about call sites someone has to keep checking.
 
 Three rulings are encoded in this module, and each has a plausible-looking
 opposite that would quietly break the audit trail.
 
 **The attempt is written before the call, and a failed attempt-write blocks the
 call.** "Nothing leaves unrecorded" is only a property if the record cannot be
-missing. Writing after the call would lose every request that left
-and then crashed; writing best-effort would make the ledger a success log with
+missing. Writing after the call would lose every request that left and then
+crashed; writing best-effort would make the ledger a success log with
 an unknown number of gaps and no way to tell. So the ordering is
 record-then-call, and a sink that cannot write refuses the egress. That is the
 same fail-closed shape as ``allow_provider_calls``: no record, no request.

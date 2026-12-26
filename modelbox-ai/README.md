@@ -183,15 +183,18 @@ to a cloud provider it does not list, but only one in a region on
 `MODELBOX_FALLTHROUGH_REGIONS`, an operator-set allow-list that defaults to
 `us,eu`. Having a key configured is not consent to send every task there. So
 any single US or EU provider key (Anthropic, OpenAI, Gemini, Mistral) makes
-every AI task available. A local runtime (Ollama) is tried only where a task
+every AI task available, as long as the provider still offers the model set for
+it as `default_model`. Providers retire models: `docs/RELEASE_CHECKLIST.md`
+lists each default and when it was last checked. A local runtime (Ollama) is tried only where a task
 lists it. With no usable provider a task fails before any request, naming the
 providers it supports and the variable for each. The egress ledger records
-which provider each request went to, including the one that answered.
+which provider each attempt went to, including the one that answered.
 `ANTHROPIC_WORKSPACE_ID` is needed only for an Anthropic identity-linked key; a
 standard key works without it.
 
-`GET /health` reports, under `providers`, which AI tasks can run and any missing
-or invalid provider setting, named by variable and never by value. The backend
+`GET /health` reports, under `providers`, which AI tasks can run, the model each
+asks for, and any missing or invalid provider setting, named by variable and
+never by value. The backend
 logs the same at start-up.
 
 > **Data-residency note:** the APAC *cloud* providers (DeepSeek, Kimi) are never

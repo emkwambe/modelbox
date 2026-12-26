@@ -4,9 +4,11 @@
 row. Here the same check, `roll_back`, is given a downgrade that also drops one
 kept table, or changes the rows of one, and it must fail, naming that table.
 
-The release's own files are not changed. The variant is a copy of the newest
-migration with one statement added to its downgrade, written to a temporary
-directory and mounted over the original in the one container that downgrades.
+The release's own files are not changed. The variant is a copy of Alembic's
+`env.py` with one statement added after the migrations run, written to a
+temporary directory and mounted over the original in the one container that
+downgrades. It is `env.py` and not a migration because a release may add none:
+then the downgrade has no step to change, and still loads `env.py`.
 
 Each variant leaves its database downgraded and damaged, so the CI job runs each
 on its own appliance, from empty volumes.
@@ -23,19 +25,13 @@ from test_rollback import roll_back
 
 pytestmark = pytest.mark.rollback_control
 
-_NEWEST = "0034_synthesis_job_provider.py"
-_MIGRATION = ROOT / "backend" / "alembic" / "versions" / _NEWEST
-_IN_IMAGE = f"/app/alembic/versions/{_NEWEST}"
+_ENVIRONMENT = ROOT / "backend" / "alembic" / "env.py"
+_IN_IMAGE = "/app/alembic/env.py"
 
-_ADDED = '''
-
-_as_released = downgrade
-
-
-def downgrade() -> None:
-    _as_released()
-    op.execute("{sql}")
-'''
+_AS_RELEASED = """    context.configure(connection=connection, target_metadata=target_metadata)
+    with context.begin_transaction():
+        context.run_migrations()
+"""
 
 
 @pytest.mark.parametrize(
@@ -50,8 +46,12 @@ def downgrade() -> None:
 def test_the_rollback_check_fails_on_a_downgrade_that_loses_history(
     client: httpx.Client, world: World, tmp_path: Path, sql: str, failure: str
 ) -> None:
-    variant = tmp_path / _NEWEST
-    variant.write_text(_MIGRATION.read_text(encoding="utf-8") + _ADDED.format(sql=sql), encoding="utf-8")
+    released = _ENVIRONMENT.read_text(encoding="utf-8")
+    assert released.count(_AS_RELEASED) == 1, "fixture sanity: env.py runs the migrations in one place"
+    variant = tmp_path / "env.py"
+    variant.write_text(
+        released.replace(_AS_RELEASED, f'{_AS_RELEASED}        connection.exec_driver_sql("{sql}")\n'),
+        encoding="utf-8")
 
     with pytest.raises(CheckFailed) as failed:
         roll_back(client, world, downgrade_options=("--volume", f"{variant}:{_IN_IMAGE}:ro"))

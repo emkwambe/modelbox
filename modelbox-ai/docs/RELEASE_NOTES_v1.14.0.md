@@ -237,7 +237,7 @@ job.
 
 **What the downgrade loses:** each synthesis job's `provider` and
 `also_contacted` (0034). The jobs themselves stay, and the egress ledger still
-records every request. Upgrading again brings the two fields back empty.
+records every attempt. Upgrading again brings the two fields back empty.
 
 **What it keeps:**
 

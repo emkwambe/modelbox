@@ -283,13 +283,20 @@ writes a file into the project that the exporter did not emit.
 
 ## PL-008 — Nothing reaches a model provider without being recorded first
 
-**Claim** (reworded 2026-09-28 to its exact evidence): "Every HTTP request this
-appliance sends to a language model provider is written to a ledger *before* it
-is sent: one row per request, a schema re-ask included, and if the row cannot be
-written the request is not made. No code outside the single gateway can reach a
-provider; that is enforced structurally, not by review. The application cannot
+**Claim** (reworded 2026-12-26): "Nothing is sent to a language model provider
+until the attempt is written to a ledger. A schema re-ask is a new attempt with
+its own row. A request sent again after a temporary failure stays on the row of
+the attempt it repeats, so one row can cover up to four requests. If the row
+cannot be written, nothing is sent. No code outside the single gateway can reach
+a provider; that is enforced structurally, not by review. The application cannot
 rewrite the ledger: its database role may read and add rows, and nothing else,
 which is proven against the running appliance."
+
+~~"Every HTTP request this appliance sends to a language model provider is
+written to a ledger *before* it is sent: one row per request, a schema re-ask
+included, and if the row cannot be written the request is not made."~~ **Struck
+2026-12-26:** this wording of 2026-09-28 did not count a request sent again
+after a failure. Do not use it, in this form or shortened.
 
 **Evidence:** `test_egress_choke_point.py`, five tests carrying the structure:
 
@@ -305,10 +312,18 @@ Added in Sprint 7:
 
 | Property | Test |
 | :-- | :-- |
-| One ledger row per HTTP request: invalid JSON twice then valid is three rows, through the real Instructor client | `test_gateway_instructor.py::test_invalid_json_twice_then_valid_is_three_attempt_rows`; negative control `test_negative_control_instructor_retries_hide_requests_from_the_ledger` |
+| ~~One ledger row per HTTP request:~~ A schema re-ask has its own ledger row: invalid JSON twice then valid is three rows, through the real Instructor client (narrowed 2026-12-26) | `test_gateway_instructor.py::test_invalid_json_twice_then_valid_is_three_attempt_rows`; negative control `test_negative_control_instructor_retries_hide_requests_from_the_ledger` |
 | A failure is recorded by class and structured fields, never the model's output | `test_model_output_redaction.py::test_model_output_reaches_no_ledger_error_or_log`; `test_provider_failure_fields.py::test_a_rate_limit_records_status_type_code_and_retry_after` |
 | The application's role cannot update, delete or truncate either ledger (Postgres, raw SQL) | `test_ledger_roles_postgres.py::test_the_app_role_appends_but_cannot_rewrite_either_ledger`; negative control `test_negative_control_an_extra_ledger_grant_fails_the_check` |
 | The same, against the running appliance | black-box `test_config_b.py::test_b8_the_application_role_cannot_update_the_egress_ledger`, CI run 36501535008 |
+
+Added in v1.14.1, with requests counted at a local HTTP server standing in for
+the provider, under the real Instructor and LiteLLM:
+
+| Property | Test |
+| :-- | :-- |
+| A refusal (400, 401, 403, 404, 413) is one request and one attempt | `test_provider_refusals.py::test_a_refusal_is_one_request_and_says_what_to_check`; negative control `test_negative_control_resending_every_failure_repeats_a_refusal` |
+| A 429, a 5xx or a timeout is up to four requests under one attempt | `test_provider_refusals.py::test_a_failure_that_can_pass_is_sent_again_under_one_row` |
 
 Schema and durability: `test_migration_0015_egress_audit.py`, against a
 populated PostgreSQL 16, verified with raw SQL rather than through the ORM.
@@ -340,6 +355,12 @@ relied on. See `docs/sprint-5-progress.md`.
   **Lifted 2026-08-29 — see PL-009.** Rows written before that date carry no
   actor and never will; the view reports them as unattributable rather than
   omitting them.
+* **One row can cover up to four requests** (added 2026-12-26). After a 429, a
+  5xx, a timeout or a lost connection, the same request is sent again up to three
+  times (`num_retries` in `config/model_router.yaml`), under the row already
+  written. The row holds the last outcome; the log names each resend. So the
+  ledger proves what was sent and where, and is not a count of requests. Up to
+  v1.14.0 a refusal was sent again too, also under one row.
 * **Token counts are best-effort.** Read off the provider response when it is
   shaped as expected, recorded as null when it is not. Recording "unknown"
   honestly beats inventing a number, but they are not a billing record.
@@ -351,7 +372,7 @@ relied on. See `docs/sprint-5-progress.md`.
   a ledger by a deliberate schema change, shipped as a migration; root on the
   host is out of scope (`SECURITY_FAQ.md` §6).
 
-**Verified:** 2026-08-12, reworded and extended 2026-09-28 · **Sprint:** 5, 7 · **Version:** unreleased
+**Verified:** 2026-08-12, reworded and extended 2026-09-28, corrected 2026-12-26 · **Sprint:** 5, 7, v1.14.1 · **Version:** unreleased
 **Expires:** if any module outside `llm_gateway.py` gains a provider import, if
 a second function reaches the provider client, or if the ledger write stops
 preceding it. All three are asserted, so expiry is loud rather than silent.
@@ -362,11 +383,13 @@ review. **Not** usable as a claim about a ledger UI.
 
 ## PL-009 — An operator can see what left the network, and what we cannot account for
 
-**Claim:** "Open the egress ledger and see every request this appliance made to
-a model provider: when it went, which provider and residency class, whether it
-succeeded, how many tokens it cost, and which of your people caused it. Where we
-cannot attribute a request, the page says so and counts it rather than leaving
-it out."
+**Claim** (first sentence narrowed 2026-12-26): "Open the egress ledger and see
+every attempt this appliance made to have a model provider answer a prompt: when
+it went, which provider and residency class, whether it succeeded, how many
+tokens it cost, and which of your people caused it. Where we cannot attribute an
+attempt, the page says so and counts it rather than leaving it out." It read
+~~"see every request this appliance made to a model provider"~~, and one attempt
+can be up to four requests (PL-008).
 
 **Evidence:** `test_egress_ledger_view.py`, six passing tests over the
 operator-facing endpoint, and `test_egress_attribution.py`, four over the
@@ -1465,9 +1488,17 @@ task, with only the AI provider replaced:
 | A failed job is recorded as failed by the queue too | `test_worker_jobs.py::test_a_failed_job_is_reported_to_celery_as_failed`; negative control `test_negative_control_returning_after_a_failure_reads_as_success` |
 | It stores a plain account, and the detail goes to the log | `test_worker_jobs.py::test_a_failed_job_stores_a_plain_account_and_logs_the_detail`; negative control `test_negative_control_storing_the_exception_text_shows_developer_detail` |
 | Each kind of failure has its own account, never the error's text | `test_worker_jobs.py::test_each_failure_gets_its_own_account_and_never_its_text` |
+| From v1.14.1, a provider's refusal is read by its own HTTP status, and its account names what to check | `test_provider_refusals.py::test_a_refusal_is_one_request_and_says_what_to_check`; negative control `test_negative_control_without_the_status_a_refusal_is_misread` |
 
 **Honest limits:**
 
+* **Before v1.14.1, real provider refusals were misreported** (added
+  2026-12-26). A 400, a 404 or a 413 was shown as an answer that did not fit the
+  model's format, and a 403 as a provider limiting requests. The tests of that
+  time used stand-ins for the error, not a provider's HTTP response. The "plain
+  explanation" half of the claim holds for refusals from v1.14.1 only.
+* **A 404 does not say which.** The model and the workspace share one account,
+  which names both.
 * **The provider is a stand-in.** The tests show what the worker, the ledger
   and the database do with an answer, not the quality of one.
 * **Two jobs, one process.** No load or concurrency figure is claimed.
@@ -1484,9 +1515,11 @@ did not, or if a failed job is reported as succeeded.
 **Claim:** "A task uses the providers its route lists, in order, if their keys
 are set. Beyond those it may fall through only to a provider in a region the
 operator allows, `us` and `eu` by default. With that default, any single US or
-EU key makes every AI task available, and an APAC key serves only the tasks
-that list its provider. When nothing usable is configured, the task fails
-before any request and names the variables to set."
+EU key makes every AI task available, as long as its provider still offers the
+model configured for it, and an APAC key serves only the tasks that list its
+provider. When nothing usable is configured, the task fails before any request
+and names the variables to set. Start-up and `/health` name the model each task
+asks for." (The model condition was added 2026-12-26.)
 
 **Evidence** (CI run 51901662461 on `main` at `1eea5e9`; the tests run the
 shipped `config/model_router.yaml` with every key cleared, then set exactly the
@@ -1501,6 +1534,8 @@ ones each case names):
 | A standard Anthropic key works without a workspace id | `test_provider_config.py::test_a_standard_anthropic_key_synthesizes_with_no_workspace_id`; negative control `test_negative_control_a_required_workspace_header_refuses_a_standard_key` |
 | With no provider, synthesis fails before any request and names what it supports | `test_provider_config.py::test_with_no_provider_configured_synthesis_names_what_it_supports` |
 | Problems are named at start-up and on `/health`, by variable and never by value | `test_provider_config.py::test_startup_logs_each_problem`, `test_health_carries_the_problems_and_the_readiness`, `test_a_padded_key_is_named_and_its_value_is_never_quoted`; negative control `test_negative_control_quoting_a_value_is_caught` |
+| From v1.14.1, start-up and `/health` name the model each task asks for | `test_provider_config.py::test_health_names_the_model_each_task_asks_for`, `test_startup_names_the_model_each_task_asks_for`, `test_startup_logs_each_problem` |
+| Every default model has a dated check against its provider's own pages, and one no longer offered is named in the release notes | `test_release_checklist.py::test_every_default_model_was_checked_for_this_version`, `test_a_model_no_longer_offered_is_named_in_the_release_notes` |
 
 The home page says "ready to synthesize" only when synthesis has a configured
 provider (`SynthesisReadiness.test.tsx`, in the Frontend Lint job).
@@ -1509,15 +1544,24 @@ provider (`SynthesisReadiness.test.tsx`, in the Frontend Lint job).
 
 * **"Any US or EU key" holds under the default allow-list.** With a region
   removed, a key from it serves only the tasks that list its provider.
+* **The model must still be offered** (added 2026-12-26). A provider can retire a
+  model, and then every task that asks for it fails, with a working key. This
+  happened: v1.14.0's Anthropic default was retired on 2026-11-30, so an
+  Anthropic key alone ran no task on that release as shipped. v1.14.1 uses
+  `claude-sonnet-5`. `docs/RELEASE_CHECKLIST.md` gives each default's status and
+  the date it was checked.
+* **Two APAC defaults are no longer offered** at that check: DeepSeek's
+  `deepseek-chat` and Moonshot's `kimi-k2-0711-preview`. Either key needs a
+  current model set as `default_model` in `config/model_router.yaml`.
 * **Ready means configured, not checked.** Nothing calls a provider to test a
-  key before a task uses it.
+  key or a model before a task uses it.
 * **Two routes in the router, DDL generation and dictionary enrichment, are
   called by no feature today.** No claim is made for them.
 
 **Verified:** 2026-12-26 · **Sprint:** fix sprint after 10a · **Version:** unreleased
 **Expires:** if a task contacts a provider its route does not list outside the
-allowed regions, if the shipped router's lists or regions change, or if a key's
-value appears in a report.
+allowed regions, if the shipped router's lists or regions change, if a key's
+value appears in a report, or when a provider retires a default model.
 **Usable in:** installation guide, security FAQ, regulated-buyer review. Never
 shortened to a claim about any key: the US or EU condition stays with it.
 

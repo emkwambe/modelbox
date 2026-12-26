@@ -201,9 +201,9 @@
     <p class="lede">
       We generate the model from your requirements, then hand every artifact to the
       tool that consumes it — the DDL executed, the dbt project parsed, the contract
-      validated — <strong>before you see any of it</strong>. And every request to a
-      model provider that it took is on an append-only record, written before the
-      request was sent.
+      validated — <strong>before you see any of it</strong>. And every prompt it
+      sent to a model provider is on an append-only record, written before the prompt
+      was sent.
     </p>
   </header>
 
@@ -294,7 +294,7 @@
             <td class="id">PL-006</td>
           </tr>
           <tr>
-            <td>Every provider request recorded <em>before</em> it is sent, on a path nothing can bypass</td>
+            <td>Every prompt to a provider recorded <em>before</em> it is sent, on a path nothing can bypass</td>
             <td class="tool">AST scan</td>
             <td><span class="state s-ok">Verified</span></td>
             <td class="id">PL-008</td>
@@ -390,8 +390,8 @@
         We will not try to argue you out of that. Pick your position and we will show you
         the evidence for it: fully air-gapped, where every task resolves to a local runtime
         and cloud providers are stripped at route resolution — or governed, where every
-        request is written to an append-only ledger <strong>before it is sent</strong>, and
-        if the ledger cannot be written the request is not made. That is the distinction
+        prompt is written to an append-only ledger <strong>before it is sent</strong>, and
+        if the ledger cannot be written nothing is sent. That is the distinction
         worth keeping: <strong>the ledger is an authorisation record, not a log.</strong>
         A log tells you what happened. This decides whether it happens.
       </p>
@@ -421,8 +421,8 @@
     <p class="line">
       Your model is a document until its artifacts load.<br>
       We hand every artifact to the tool that consumes it before you see any of it.<br>
-      And every request to a model provider that it took is on a record written
-      <strong>before the request was sent</strong>.
+      And every prompt it sent to a model provider is on a record written
+      <strong>before the prompt was sent</strong>.
     </p>
   </div>
 </div>

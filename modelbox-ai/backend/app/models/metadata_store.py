@@ -942,7 +942,7 @@ def _egress_event_check() -> str:
 
 
 class EgressAudit(Base):
-    """Append-only record of every outbound provider request (D3, D4).
+    """Append-only record of every attempt at a model provider (D3, D4).
 
     **Append-only, and one row per event rather than one per request.** The
     attempt is written *before* the call and never updated; the outcome is a
