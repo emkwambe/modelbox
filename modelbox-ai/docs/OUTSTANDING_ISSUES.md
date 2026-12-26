@@ -1,9 +1,9 @@
 # Outstanding issues
 
-**As of 2026-12-26, `main` at `1eea5e9` (Sprint 10a and the fix sprint merged
-through pull request #47); the latest release is v1.13.0**, tagged at `038e882`,
-published by the gated release run 36783660978 and verified on the published
-images by Verify Release run 36784012173. Companion to
+**As of 2026-12-26, `main` at `c682bde` (the v1.14.0 release preparation, pull
+request #49); the latest release is v1.14.0**, tagged at `c682bde`,
+published by the gated release run 51960685182 and verified on the published
+images by Verify Release run 51961168445. Companion to
 `BUILD_EVIDENCE_REVIEW.md`, which argues the evidence; this one is the list.
 The previous edition was written on 2026-09-03 on `sprint/6-product-experience`;
 entries that have not been re-measured since say so rather than being carried
@@ -103,6 +103,7 @@ an answer. Unchanged since 2026-09-03 except where marked.
 | **A completed synthesis linked to no model was reported once and has not been reproduced.** Two consecutive jobs in one worker each link to a stored model (`test_two_consecutive_jobs_in_one_worker_both_complete_on_the_real_ledger`). The one known way to lose the link is deleting the model afterwards, by design. | It stays open until it is reproduced or explained. |
 | **The home page does not link Import, Mapping or Drift.** | They are reached by address or from the canvas. |
 | **A rollback to v1.13.0 loses each synthesis job's provider fields, and that release does not lapse a mapping approval.** Asserted by `test_rollback.py` and stated in the v1.14.0 notes. Every decision, exception and approval is kept. | On v1.13.0 a mapping edited after its approval still reads `approved`. |
+| **Only the kept-table checks of the rollback test have negative controls.** They have been seen to fail on a downgrade that drops a kept table and on one that changes a kept table's rows (`test_rollback_control.py`). The checks made after v1.13.0's images start have not been seen to fail. | Those later checks pass in CI, but nothing shows yet that they would catch a fault. |
 | **A full downgrade to an empty schema does not work** from migration 0032 on: the decision tables are kept, and their foreign keys stop the earliest migrations. | Rollback to a released version is what is supported and tested. |
 
 ---
