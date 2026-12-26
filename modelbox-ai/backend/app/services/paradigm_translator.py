@@ -27,6 +27,7 @@ from app.services.approval import is_current_version_approved
 from app.services.graph_engine import GraphEngine
 from app.services.graph_repository import GraphRepository
 from app.services.llm_gateway import LLMGateway
+from app.services.sql_fragments import model_dialect
 from app.services.synthesis_engine import SynthesisEngine
 
 logger = logging.getLogger(__name__)
@@ -131,7 +132,7 @@ class ParadigmTranslator:
         )
 
         report = GraphEngine().validate(
-            transformed.entities, transformed.relationships, dialect=model.target_dialect
+            transformed.entities, transformed.relationships, dialect=model_dialect(model)
         )
         errors = [issue for issue in report.issues if issue.severity == "error"]
         if errors:

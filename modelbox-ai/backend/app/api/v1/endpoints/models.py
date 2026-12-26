@@ -63,9 +63,14 @@ from app.schemas.dictionary import (
 )
 from app.services import approval, attestation, audit_log, export_label
 from app.services.diff_engine import DiffEngine
-from app.services.exporter_service import ExporterError, ExporterService
+from app.services.exporter_service import (
+    ExporterError,
+    ExporterService,
+    export_dialect,
+)
 from app.services.graph_engine import GraphEngine
 from app.services.graph_repository import GraphRepository
+from app.services.sql_fragments import model_dialect
 
 router = APIRouter(prefix="/model", tags=["models"])
 
@@ -335,7 +340,7 @@ async def replace_model_graph(
     model.version_number += 1
     await session.flush()
     await _audit("MODEL_UPDATED", user, model, fields=["graph"], version=model.version_number)
-    return GraphEngine().validate(payload.entities, payload.relationships, dialect=model.target_dialect)
+    return GraphEngine().validate(payload.entities, payload.relationships, dialect=model_dialect(model))
 
 
 def _field_status(key: tuple[str, str | None, str], row: FieldAttestation | None) -> dict[str, object]:
@@ -431,12 +436,11 @@ async def validate_model(
 )
 async def export_model(
     engine: SynthesisEngineDep,
-    exporter: ExporterServiceDep,
     session: SessionDep,
     model: ModelViewerDep,
     user: CurrentUserDep,
     export_format: ExportFormat = Query(ExportFormat.DDL, alias="format"),
-    dialect: str = "snowflake",
+    dialect: str | None = Query(None, description="The target dialect. Unset, the model's own."),
     target_has_ltree: bool = Query(False, description=(
         "The target PostgreSQL has, or may create, the ltree extension: HIERARCHYID is written as LTREE "
         "and the file starts with CREATE EXTENSION IF NOT EXISTS ltree. Off: it is a named gap.")),
@@ -447,7 +451,8 @@ async def export_model(
     """Generate downloadable artifacts from a persisted model (FR-4)."""
     result = await engine.get_model(model.model_id)
     assert result is not None  # guaranteed by AuthorizedModelDep
-    exporter = _exporter_for(model, exporter)
+    exporter = _exporter_for(model)
+    dialect = dialect or export_dialect(model.target_dialect) or "snowflake"
     extensions = frozenset(name for name, stated in (("ltree", target_has_ltree), ("postgis", target_has_postgis))
                            if stated)
     if extensions and export_format != ExportFormat.DDL:
@@ -490,11 +495,9 @@ def _approval_view(state: export_label.ExportApproval) -> ExportApprovalView:
     return ExportApprovalView.model_validate(state.as_dict())
 
 
-def _exporter_for(model: DataModel, exporter: ExporterService) -> ExporterService:
-    """An imported model's types, defaults and CHECKs are written in the dialect
-    it was imported from; anything else is read as the exporter's default."""
-    source = (model.import_report or {}).get("dialect")
-    return ExporterService(source_dialect=source) if source else exporter
+def _exporter_for(model: DataModel) -> ExporterService:
+    """An exporter that reads the model in its own dialect, as the linter does."""
+    return ExporterService(source_dialect=model_dialect(model))
 
 
 @router.post(
@@ -505,7 +508,6 @@ def _exporter_for(model: DataModel, exporter: ExporterService) -> ExporterServic
 async def export_synthetic_data(
     payload: SyntheticSeedRequest,
     engine: SynthesisEngineDep,
-    exporter: ExporterServiceDep,
     session: SessionDep,
     model: ModelViewerDep,
     user: CurrentUserDep,
@@ -514,19 +516,19 @@ async def export_synthetic_data(
     result = await engine.get_model(model.model_id)
     assert result is not None  # guaranteed by AuthorizedModelDep
 
-    # Read in the dialect the model was imported from, as the DDL export is.
-    seed = _exporter_for(model, exporter).generate_synthetic_seed(
+    dialect = payload.dialect or export_dialect(model.target_dialect) or "postgres"
+    seed = _exporter_for(model).generate_synthetic_seed(
         _to_synthesized(result),
         row_count=payload.row_count_per_entity,
         seed_format=payload.format,
-        dialect=payload.dialect,
+        dialect=dialect,
     )
-    state = (await approval.export_state(session, model)).rendered_for(payload.dialect)
+    state = (await approval.export_state(session, model)).rendered_for(dialect)
     await _audit("ARTIFACT_GENERATED", user, model, artifact="synthetic-data", format=payload.format)
     return SyntheticSeedResponse(
         model_id=model.model_id,
         format=payload.format,
-        dialect=payload.dialect,
+        dialect=dialect,
         row_count_per_entity=payload.row_count_per_entity,
         generation_order=seed.generation_order,
         # SQL takes the label as comments; CSV seeds are data and carry nothing.
@@ -648,17 +650,17 @@ async def export_dictionary(
 )
 async def export_model_zip(
     engine: SynthesisEngineDep,
-    exporter: ExporterServiceDep,
     session: SessionDep,
     model: ModelViewerDep,
     user: CurrentUserDep,
     export_format: ExportFormat = Query(ExportFormat.DBT, alias="format"),
-    dialect: str = "snowflake",
+    dialect: str | None = Query(None, description="The target dialect. Unset, the model's own."),
 ) -> Response:
     """Pack a model's export artifacts into an in-memory zip archive (FR-4)."""
     result = await engine.get_model(model.model_id)
     assert result is not None  # guaranteed by AuthorizedModelDep
-    exporter = _exporter_for(model, exporter)
+    exporter = _exporter_for(model)
+    dialect = dialect or export_dialect(model.target_dialect) or "snowflake"
     try:
         files = exporter.export(_to_synthesized(result), export_format.value, dialect)
     except ExporterError as exc:

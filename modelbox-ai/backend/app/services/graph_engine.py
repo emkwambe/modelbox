@@ -612,16 +612,27 @@ class GraphEngine:
         Errors, not warnings: the DDL and dbt emitters refuse a model carrying
         either, so a graph with one cannot be exported and must not replace a
         stored graph (see `app.services.sql_fragments`).
+
+        INVALID_DATA_TYPE is also a type name the dialect does not have. An
+        export can only write that as TEXT, so it is an error too, or a warning
+        where the name may be real (`app.services.dialect_types.type_finding`).
         """
-        from app.services.sql_fragments import column_problems
+        from app.services.dialect_types import type_finding
+        from app.services.sql_fragments import INVALID_DATA_TYPE, column_problems
 
         issues: list[ValidationIssue] = []
         for entity in entities:
             for column in entity.columns:
-                for code, reason in column_problems(column.data_type, column.default_value, dialect):
+                found: list[tuple[str, str, str]] = [
+                    ("error", code, reason)
+                    for code, reason in column_problems(column.data_type, column.default_value, dialect)
+                ]
+                if (finding := type_finding(column.data_type, dialect)) is not None:
+                    found.append((finding[0], INVALID_DATA_TYPE, finding[1]))
+                for severity, code, reason in found:
                     issues.append(
                         ValidationIssue(
-                            severity="error",
+                            severity=severity,
                             code=code,
                             message=f"Column '{entity.entity_name}.{column.name}': {reason}.",
                             entities=[entity.entity_name],

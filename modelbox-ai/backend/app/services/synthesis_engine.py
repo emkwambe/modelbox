@@ -48,9 +48,11 @@ from app.schemas.data_model import (
     ValidationReport,
     unify_foreign_keys,
 )
+from app.services.exporter_service import export_dialect
 from app.services.graph_engine import GraphEngine
 from app.services.graph_repository import GraphRepository
 from app.services.llm_gateway import LLMGateway, ProviderTrace
+from app.services.sql_fragments import model_dialect
 
 logger = logging.getLogger(__name__)
 
@@ -397,6 +399,7 @@ class SynthesisEngine:
             suggested_metrics=synthesized.suggested_metrics,
             validation=report,
             workspace_id=model.workspace_id,
+            export_dialect=export_dialect(model.target_dialect),
         )
 
     async def _record_created(self, model: DataModel, user_id: uuid.UUID | None) -> None:
@@ -501,7 +504,7 @@ class SynthesisEngine:
         ).scalars().all()
 
         rel_schemas = unify_foreign_keys(entity_schemas, rel_schemas)
-        report = self._graph.validate(entity_schemas, rel_schemas, dialect=model.target_dialect)
+        report = self._graph.validate(entity_schemas, rel_schemas, dialect=model_dialect(model))
         return SynthesizeResponse(
             model_id=model.model_id,
             paradigm=model.current_paradigm or Paradigm.THREE_NF,  # type: ignore[arg-type]
@@ -517,6 +520,7 @@ class SynthesisEngine:
             validation=report,
             conversion_findings=[ConversionFinding.model_validate(f) for f in findings],
             workspace_id=model.workspace_id,
+            export_dialect=export_dialect(model.target_dialect),
             sequences=[SequenceSchema.model_validate(s) for s in (model.sequences or [])],
         )
 

@@ -175,6 +175,10 @@ them is a removal plus an addition, never guessed. Every statement that drops
 a column or table is headed by a `-- DATA LOSS:` comment, and `data_loss`
 lists the same text.
 
+`dialect` is what the statements are written in: `postgres` unless given. The
+two models may be in different dialects, so neither model's is used, and types
+are read in SQLGlot's general grammar.
+
 **Responses:** `200` Successful Response, `422` Validation Error
 
 ### `POST /api/v1/model/synthesize`
@@ -304,8 +308,27 @@ foreign keys (composite ones included) and, where the dialect has
 descriptions. Anything the model holds that the dialect cannot express, or
 that the model does not state completely, is returned in `gaps` (each with a
 `kind`, `entity` and `detail`) and listed as comments at the top of the SQL
-file; nothing is left out without a gap. A model imported from a DDL file is
-exported from the dialect it was imported from.
+file; nothing is left out without a gap.
+
+Every export reads the model's types, defaults and CHECKs in the model's own
+dialect, as the linter does: the dialect it was imported from, or else its
+`target_dialect`. `dialect` chooses what is written. Unset, that is the model's
+`target_dialect`, given as `export_dialect` when a model is read, or
+`snowflake` where that is not an export target (Oracle, SQL Server, MySQL; for
+these `export_dialect` is null). The response's `dialect` says which was used.
+
+A type or default that the model's dialect does not have and Snowflake does is
+translated: `TIMESTAMP_TZ` in a PostgreSQL model is `TIMESTAMPTZ`. For any other
+type name PostgreSQL or DuckDB does not have, the linter reports
+`INVALID_DATA_TYPE` on a model in that dialect, and an export to it writes the
+column as `TEXT` and lists it in `gaps`. The finding is an error, or a warning
+where the name may be a real type: one that is schema-qualified, or that comes
+with a PostgreSQL extension. For Oracle and SQL Server models it is always a
+warning.
+
+PostgreSQL's `SERIAL` types become identity columns in PostgreSQL and Redshift.
+In any other dialect they become their integer type, which is an export gap
+because no value is generated.
 
 For `format=dbt`, `dialect` is the warehouse the project will run on: each
 staging model casts its columns to the types the DDL export writes for that
@@ -358,7 +381,9 @@ Generate referentially-intact synthetic seed data (FR-2.4)
 **Request body:** `SyntheticSeedRequest`
 
 Rows satisfy every primary key, UNIQUE, foreign key and CHECK constraint the
-model declares, and each column is generated for its type in `dialect`. A
+model declares, and each column is generated for its type in `dialect`. Unset,
+`dialect` is chosen as for a DDL export, except that a model whose dialect is
+not an export target gets `postgres`. A
 generated (computed) column is not written. A row that no values can make
 satisfy its constraints is left out, and `rows_skipped` gives the count per
 entity; it is empty when every entity has `row_count_per_entity` rows.
@@ -375,7 +400,8 @@ Download a multi-file artifact bundle as a .zip
 | `format` | query | ExportFormat | no |
 | `dialect` | query | string | no |
 
-The files inside carry the approval label, and the response header
+Unset, `dialect` is chosen as for `GET /api/v1/model/{model_id}/export`. The
+files inside carry the approval label, and the response header
 `X-ModelBox-Approval` states it.
 
 **Responses:** `200` Successful Response, `422` Validation Error

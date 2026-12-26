@@ -33,6 +33,13 @@ from app.schemas.data_model import (
     SequenceSchema,
     SynthesizedModel,
 )
+from app.services.dialect_types import (
+    EXTENSION_TYPES,
+    KNOWN_TYPES,
+    read_default,
+    read_type,
+    unknown_type,
+)
 
 # Which table-level features each target accepts in CREATE TABLE and as
 # statements. PRIMARY KEY and FOREIGN KEY are emitted for every target, as
@@ -325,11 +332,6 @@ _UNMAPPED: dict[tuple[str | None, str], dict[str, tuple[str, str]]] = {
                                "form. Export with target_has_postgis to write it as PostGIS GEOGRAPHY")),
     },
 }
-# A schema-qualified user-defined type the model does not define (a domain or
-# enum the import listed but did not bring in) cannot be created by this file.
-_UNDEFINED_USER_TYPE: dict[str, tuple[str, str]] = {
-    "postgres": ("TEXT", "is a user-defined type the model does not define; emitted as TEXT"),
-}
 _MAX_PRECISION: dict[str, int] = {"postgres": 6}
 _TEMPORAL = frozenset({"TIMESTAMP", "TIME", "TIMESTAMPTZ", "DATETIME2", "DATETIME", "TIMETZ"})
 
@@ -390,6 +392,10 @@ def _fit_type(column: exp.ColumnDef, entity: str, target: str, gaps: list[Export
     if not isinstance(kind, exp.DataType):
         return None
     name = _type_name(kind)
+    if source == "postgres" and name in _SERIAL_ALIASES:
+        name = _SERIAL_ALIASES[name]
+        kind = exp.DataType.build(name)
+        column.set("kind", kind)
     mapping = mapping_for(name, source, target, extensions)
     if mapping is not None:
         column.set("kind", exp.DataType.build(mapping.replacement, dialect=target, udt=True))
@@ -416,16 +422,18 @@ def _fit_type(column: exp.ColumnDef, entity: str, target: str, gaps: list[Export
         if replacement is not None:
             column.set("kind", exp.DataType.build(replacement, dialect=target))
         gaps.append(ExportGap("data_type", entity, f"{column.name} {written}: {why}"))
-    elif kind.this == exp.DataType.Type.USERDEFINED:
-        if "." in kind.sql() and (undefined := _UNDEFINED_USER_TYPE.get(target)) is not None:
-            # Schema-qualified, as pg_dump writes a type it created. An
-            # unqualified name (Pagila's tsvector) is a type sqlglot does not
-            # know but the target may: written as is, and applying the export
-            # to PostgreSQL (test_ddl_on_postgres) is what checks it.
-            column.set("kind", exp.DataType.build(undefined[0], dialect=target))
-            uncast = _uncast_default(column, kind)
-            gaps.append(ExportGap("data_type", entity, f"{column.name} {written} {undefined[1]}"
-                                  + ("; the cast to it in the default is removed" if uncast else "")))
+    elif (target in KNOWN_TYPES and name not in _SERIAL_TYPES
+          and (unknown := unknown_type(kind, target)) is not None
+          and EXTENSION_TYPES.get(unknown) not in extensions):
+        # A name the target does not have, which it would refuse. The linter
+        # has flagged it, unless it is the target's own lack and not the
+        # model's dialect's.
+        column.set("kind", exp.DataType.build("TEXT", dialect=target))
+        uncast = _uncast_default(column, kind)
+        why = ("is a user-defined type the model does not define" if "." in unknown
+               else f"is not a type {target} has")
+        gaps.append(ExportGap("data_type", entity, f"{column.name} {written} {why}; emitted as TEXT"
+                              + ("; the cast to it in the default is removed" if uncast else "")))
     limit = _MAX_PRECISION.get(target)
     if limit is not None and kind.this.name in _TEMPORAL and len(params) == 1 and params[0].name.isdigit() \
             and int(params[0].name) > limit:
@@ -433,6 +441,41 @@ def _fit_type(column: exp.ColumnDef, entity: str, target: str, gaps: list[Export
         gaps.append(ExportGap("data_type", entity,
                               f"{column.name} {written}: {target} keeps at most {limit} fractional digits"))
     return None
+
+
+# PostgreSQL's serial types are shorthand for an integer that numbers its rows,
+# not types a value can be cast to. PostgreSQL and Redshift are given an
+# identity column for one; the other targets, the integer and a named gap.
+_SERIAL_TYPES: dict[str, str] = {"SMALLSERIAL": "SMALLINT", "SERIAL": "INT", "BIGSERIAL": "BIGINT"}
+# PostgreSQL's other names for them, which sqlglot reads as user-defined.
+_SERIAL_ALIASES: dict[str, str] = {"SERIAL2": "SMALLSERIAL", "SERIAL4": "SERIAL", "SERIAL8": "BIGSERIAL"}
+_NUMBERS_SERIAL = frozenset({"postgres", "redshift"})
+
+
+def _serial_as_integer(column: exp.ColumnDef) -> str | None:
+    """Write a serial column as its integer; the serial's name, or None if it is not one."""
+    kind = column.args.get("kind")
+    name = _type_name(kind) if isinstance(kind, exp.DataType) else ""
+    if name not in _SERIAL_TYPES:
+        return None
+    column.set("kind", exp.DataType.build(_SERIAL_TYPES[name]))
+    return name
+
+
+def _state_nullable(column_def: exp.ColumnDef, column: ColumnSchema, entity: EntitySchema,
+                    source: str, target: str) -> None:
+    """Let a ClickHouse type hold NULL where the model says the column may.
+
+    In ClickHouse a type refuses NULL unless it is written ``Nullable(...)``,
+    and SQLGlot keeps that reading for a type written in ClickHouse. The
+    model states it on the column, so the type is left for SQLGlot to wrap as
+    it does one from any other dialect. ``LowCardinality`` cannot be wrapped.
+    """
+    kind = column_def.args.get("kind")
+    if (source == target == "clickhouse" and column.is_nullable and column.name not in entity.primary_key
+            and isinstance(kind, exp.DataType) and kind.args.get("nullable") is False
+            and kind.this != exp.DataType.Type.LOWCARDINALITY):
+        kind.set("nullable", None)
 
 
 # PostgreSQL accepts an identity column only on these types.
@@ -748,13 +791,15 @@ def column_type(column: ColumnSchema, entity: EntitySchema, source: str, target:
         plan = plan_generated(column, entity, source, target, extensions)
         return plan.type if isinstance(plan, GeneratedColumn) else None
     try:
-        tree = sqlglot.parse_one(f"CREATE TABLE _t (_c {column.data_type})", read=source)
+        tree = sqlglot.parse_one(f"CREATE TABLE _t (_c {read_type(column.data_type, source)})", read=source)
     except sqlglot.errors.SqlglotError as exc:
         raise DdlExportError(f"column '{entity.entity_name}.{column.name}': type does not parse as {source}") from exc
     if not isinstance(tree, exp.Create) or not isinstance(tree.this, exp.Schema) or not tree.this.expressions:
         raise DdlExportError(f"column '{entity.entity_name}.{column.name}': type does not parse as {source}")
     column_def = tree.this.expressions[0]
     _fit_type(column_def, entity.entity_name, target, [], source, extensions)
+    _serial_as_integer(column_def)
+    _state_nullable(column_def, column, entity, source, target)
     kind = column_def.args.get("kind")
     return kind.sql(dialect=target) if isinstance(kind, exp.DataType) else column.data_type
 
@@ -853,15 +898,15 @@ def build_ddl(model: SynthesizedModel, target: str, source: str,
                 lines.append(f"    {quote(column.name)} INT" + ("" if column.is_nullable else " NOT NULL"))
                 gaps.append(ExportGap("generated_column", name, plan.label))
                 continue
-            problems = column_problems(column.data_type, column.default_value, source)
+            data_type, default = read_type(column.data_type, source), read_default(column.default_value, source)
+            problems = column_problems(data_type, default, source)
             if problems:
                 code, reason = problems[0]
                 raise DdlExportError(f"{code}: column '{name}.{column.name}': {reason}.")
             # NOT NULL from the declared constraint (H4): emitting nothing made
             # every column nullable, and Databricks rejected the primary keys.
-            # DEFAULT verbatim (M13): the IR stores it already quoted where
-            # quoting is needed, a literal the model authored.
-            default = column.default_value
+            # DEFAULT as the model wrote it (M13): the IR stores it already
+            # quoted where quoting is needed, a literal the model authored.
             if default and _NEXTVAL.search(default) and not (keeps_sequences and sequence_named_by(default) in held):
                 # A sequence this file does not create: PostgreSQL refuses a
                 # default that names it.
@@ -870,7 +915,7 @@ def build_ddl(model: SynthesizedModel, target: str, source: str,
                 gaps.append(ExportGap("default", name, f"{column.name} DEFAULT {default} names a sequence "
                                                        f"{why}; the default is not emitted"))
                 default = None
-            lines.append(f"    {quote(column.name)} {column.data_type}"
+            lines.append(f"    {quote(column.name)} {data_type}"
                          + (f" DEFAULT {default}" if default else "")
                          + ("" if column.is_nullable else " NOT NULL"))
 
@@ -896,7 +941,11 @@ def build_ddl(model: SynthesizedModel, target: str, source: str,
                 continue
             if _fit_type(column_def, name, target, gaps, source, extensions) == "BOOLEAN":
                 flags.add(column_def.name)
+            if target not in _NUMBERS_SERIAL and (serial := _serial_as_integer(column_def)) is not None:
+                gaps.append(ExportGap("identity", name, f"{column_def.name} {serial}: emitted for {target} as its "
+                                                        "integer type; no value is generated"))
             if column_def.name in by_column:
+                _state_nullable(column_def, by_column[column_def.name], entity, source, target)
                 _state_identity(column_def, by_column[column_def.name], name, target, gaps, generated, taken)
         text = {d.name for d in tree.this.expressions if isinstance(d, exp.ColumnDef)
                 and isinstance(d.args.get("kind"), exp.DataType) and d.args["kind"].is_type(*exp.DataType.TEXT_TYPES)}

@@ -237,7 +237,9 @@ Open **Export artifacts** on the canvas. Tabs:
 - **Artifacts** — multi-dialect SQL DDL, a **dbt** project (staging models +
   `schema.yml` with `unique`/`not_null`/`relationships` and `accepted_values`
   tests), and Cube.js. Download individual files or the dbt/Cube project `.zip`.
-  DDL states composite keys, composite foreign keys, UNIQUE and CHECK
+  The dialect starts as the model's own, or as the first certified one if the
+  model's is not an export target (Oracle, SQL Server, MySQL), and you can
+  choose another. DDL states composite keys, composite foreign keys, UNIQUE and CHECK
   constraints and, where the dialect has `COMMENT ON`, descriptions. Whatever
   a dialect cannot express is listed as an **export gap** at the top of the
   file, by table and reason — for example a CHECK in Snowflake, which has no
@@ -283,9 +285,11 @@ Open **Export artifacts** on the canvas. Tabs:
     also gives the column's type and how it was chosen. An integer or money
     result keeps its type where the operands make it exact, a string is
     `TEXT`, and any other number is an unbounded `NUMERIC`.
-  - A schema-qualified user-defined type the model does not define is
-    written as `TEXT`, without the default's cast to it, and listed as an
-    export gap.
+  - A type PostgreSQL does not have, such as a user-defined type the model
+    does not define, is written as `TEXT`, without the default's cast to
+    it, and listed as an export gap. The linter also reports it on a
+    PostgreSQL model. A Snowflake type with a PostgreSQL equivalent is
+    translated instead: `TIMESTAMP_TZ` is written `TIMESTAMPTZ`.
   - A SQL Server CHECK whose `LIKE` pattern has a character class, such as
     `[A-Za-z]` (one letter), `[0-9]` or a set like `[ABC]`, is written with
     `SIMILAR TO`, which reads those brackets the same way. PostgreSQL's own
