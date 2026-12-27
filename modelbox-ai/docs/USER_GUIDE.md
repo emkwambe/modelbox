@@ -242,6 +242,22 @@ approver can ask for a single-operator exception, which is recorded. Decisions
 are available through the API (the API reference, "Decisions"); no screen shows
 them yet.
 
+**Taking decisions away as a file.** Anyone who is a member of the workspace
+can export one decision, or all of them, as Markdown to read or JSON to
+process. Each file holds the question, the proposals, the evidence, who decided
+and who signed off, any single-operator exception (labelled "not an independent
+sign-off"), and every event in order. For a **workshop agenda**, export with
+`scope=open`: only the decisions still open, blocking ones first, then the
+oldest. With an API key, made by an administrator:
+
+```bash
+curl -H "X-API-Key: $MODELBOX_KEY" -o agenda.md \
+  "http://localhost:3000/api/v1/workspaces/<workspace id>/decisions/export?scope=open"
+```
+
+The file is a copy made at the time it states, and it holds the email addresses
+of the people who took part. Share it as you would share those.
+
 Open **Export artifacts** on the canvas. Tabs:
 
 - **Artifacts** — multi-dialect SQL DDL, a **dbt** project (staging models +

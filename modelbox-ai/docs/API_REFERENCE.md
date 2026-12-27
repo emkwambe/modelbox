@@ -915,6 +915,38 @@ becomes an ordinary sign-off, and anyone eligible later may still sign off.
 
 The workspace's decisions, newest first (VIEWER+).
 
+### `GET /api/v1/workspaces/{workspace_id}/decisions/export`
+
+The workspace's decisions as a file (VIEWER+). An API key may export the
+workspace it was made for.
+
+- `format`: `markdown` (default) or `json`.
+- `scope`: `all` (default), oldest first; or `open`, **the workshop agenda**:
+  the same export with only the open decisions, blocking first, then oldest.
+
+A decision is open while it is `open` or `proposed`, and a blocking one stays
+open until it is settled, which is the rule the export label uses. A decided
+decision that does not block is not open.
+
+Both formats carry, for each decision: the question, whether it is blocking,
+the elements it concerns and its domain owner; every proposal; the evidence
+cited, each marked withdrawn or not; who decided, who entered it and who signed
+it off; every single-operator exception, labelled `not an independent
+sign-off`; and every event, in order, with its actor, the person who entered it
+and its time in UTC. The file states when it was exported, by which ModelBox
+version, and the three limits of separation of duties: people are compared by
+account, model sign-off is not subject to separation of duties, and a
+single-operator exception exists.
+
+- **JSON** carries text exactly as it was entered. `decisions[].events` holds
+  the events with the fields of `GET /api/v1/decisions/{decision_id}`, and each
+  event's `payload.seq` is its place in the history. `format_version` is `1`.
+- **Markdown** puts entered text on one line and escapes it, so a comment
+  cannot look like one of the file's own headings or events.
+
+The file is a copy made at the time it states. It is not signed: the record is
+the one in the appliance. **Responses:** `200`, `403`, `404`, `422`.
+
 ### `POST /api/v1/workspaces/{workspace_id}/decisions`
 
 Open a decision (MEMBER+). Body: `question`, and optionally `blocking`,
@@ -928,6 +960,11 @@ workspace, or an assignee who is not a member), `422`.
 
 The decision with every event, in order, and its evidence, each marked
 `withdrawn` or not (VIEWER+).
+
+### `GET /api/v1/decisions/{decision_id}/export`
+
+One decision as a file (VIEWER+), with the content above. `format`: `markdown`
+(default) or `json`. **Responses:** `200`, `403`, `404`, `422`.
 
 ### `POST /api/v1/decisions/{decision_id}/proposals`
 

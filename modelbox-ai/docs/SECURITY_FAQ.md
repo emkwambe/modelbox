@@ -194,7 +194,8 @@ Two consequences a reviewer should weigh:
 - Rows written before 2026-08-29 carry no actor, permanently. No backfill can
   invent who caused them.
 
-Two other records are kept, and both are read through the API, not a screen:
+Two other records are kept, and both are read through the API, not a screen.
+Decisions can also be exported through it, as Markdown or JSON (PL-039):
 
 - **A synthesis job names the provider whose output it kept**, and every other
   provider it contacted (PL-037).

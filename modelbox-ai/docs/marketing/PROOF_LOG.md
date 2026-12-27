@@ -1382,7 +1382,13 @@ real credentials and read stored rows back by SQL):
 
 **Honest limits:**
 
-* **Decisions are reached through the API.** No screen lists or edits them yet.
+* ~~**Decisions are reached through the API.** No screen lists or edits them
+  yet.~~ **Narrowed 2026-12-27**, for releases after v1.14.2: a decision can also
+  be taken away as a file, with its whole history (PL-039;
+  `test_decision_export.py::test_an_export_matches_the_fixture_s_history_byte_for_byte`,
+  `test_every_member_may_export_and_nobody_else`).
+* **No screen lists, edits or exports decisions yet.** All of it is done through
+  the API.
 * **No AI writes a decision today.** The rule exists in the database so that a
   later feature starts under it.
 * **A database superuser can remove a trigger.** The claim covers the roles the
@@ -1703,6 +1709,54 @@ PostgreSQL refuses either tested export, or if a type list stops matching its
 engine.
 **Usable in:** export UI, technical review. Not "every clean model runs": the
 first limit bars it.
+
+---
+
+## PL-039 — A decision can be taken away as a file, with its whole history
+
+**Claim** (2026-12-27, for releases after v1.14.2): "Any member of a workspace
+can export one of its decisions, or all of them, as Markdown or JSON. The file
+carries the question, every proposal, the evidence cited, who decided and who
+signed off, and every event in order, with who said it, who entered it and when.
+A sign-off under a single-operator exception is labelled as not an independent
+sign-off. The same export, limited to open decisions with the blocking ones
+first and then the oldest, is a workshop agenda."
+
+**Evidence** (`test_decision_export.py`, over HTTP with real credentials, on
+SQLite and on PostgreSQL in CI):
+
+| Property | Test |
+| :-- | :-- |
+| The exported history is a fixed fixture's, byte for byte in JSON and event by event in Markdown, for every kind of event | `test_an_export_matches_the_fixture_s_history_byte_for_byte`, `test_the_fixture_covers_every_kind_of_event_and_every_field`; negative controls `test_negative_control_an_export_that_drops_or_reorders_an_event_fails`, `test_negative_control_events_in_stored_order_fail` |
+| Each Markdown file is the expected one, whole | `test_the_markdown_file_is_the_expected_one` |
+| The file carries the proposals, evidence, domain owner, decider and signer, the time and the running version | `test_an_export_carries_what_a_reader_needs`, `test_the_file_names_the_running_version_and_the_time` |
+| An agenda lists only open decisions, blocking first, then oldest | `test_an_agenda_lists_only_open_decisions_blocking_first_then_oldest`; negative controls `test_negative_control_an_agenda_with_a_settled_decision_fails`, `test_negative_control_an_agenda_in_another_order_fails` |
+| It calls the same blocking decisions open as a model's export label does | `test_the_agenda_and_the_export_label_agree_on_what_blocks` |
+| Every act under a single-operator exception is labelled, and an ordinary sign-off is not | `test_every_act_under_an_exception_is_labelled`, `test_an_ordinary_sign_off_is_not_labelled_an_exception` |
+| Every file states the three limits of separation of duties | `test_every_export_states_the_three_limits`; negative control `test_negative_control_an_export_missing_a_limit_fails` |
+| Every role in the workspace may export, and nobody outside it | `test_every_member_may_export_and_nobody_else`, `test_a_member_who_is_removed_can_no_longer_export`, `test_a_key_exports_its_own_workspace_only`; negative control `test_negative_control_without_the_role_check_an_outsider_exports` |
+| Text someone entered cannot add a heading or an event to a Markdown file | `test_entered_text_adds_no_line_to_a_markdown_file`; negative control `test_negative_control_unescaped_text_adds_an_event` |
+
+**Honest limits:**
+
+* **Through the API only.** No screen exports a decision yet.
+* **The file is a copy, and it is not signed.** It shows what the appliance held
+  at the time it states. Someone can edit it afterwards, so check it against the
+  appliance when it matters.
+* **Exporting is not recorded in the audit trail**, as reading a decision is not.
+* **It holds the email addresses** of the people who took part.
+* **Markdown puts entered text on one line.** JSON carries it exactly.
+* **Two acts recorded at the same moment can hold one place in the history.**
+  Both are listed, by time and then ID.
+* **Separation of duties keeps its three limits** (PL-032): people are compared
+  by account, model sign-off is not subject to separation of duties, and a
+  single-operator exception exists.
+
+**Verified:** 2026-12-27 · **Sprint:** 11 · **Version:** unreleased
+**Expires:** if an export omits, adds or reorders an event, if an exception is
+exported without its label, if an agenda lists a settled decision, or if anyone
+outside the workspace can export.
+**Usable in:** engagement proposal, regulated-buyer review, workshop material.
 
 ---
 
