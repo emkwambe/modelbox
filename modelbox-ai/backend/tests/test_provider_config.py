@@ -87,7 +87,7 @@ class AuthenticationError(Exception):
 
 
 def _ollama_unreachable() -> list[object]:
-    """Every request of one attempt: the first, and each resend the router allows."""
+    """Every request to it: the first, and each resend the router allows."""
     return [APIConnectionError("ollama-engine unreachable")] * (
         1 + ROUTER["settings"]["num_retries"]
     )
