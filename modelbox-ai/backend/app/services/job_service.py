@@ -31,8 +31,10 @@ from app.services.llm_gateway import (
     ProviderRequestTooLargeError,
     ProviderSchemaError,
     ProviderTrace,
+    ProviderTransportDisabledError,
     describe_supported,
 )
+from app.services.provider_transport import TRANSPORT_DISABLED_MESSAGE
 from app.services.synthesis_engine import SynthesisEngine
 
 logger = logging.getLogger(__name__)
@@ -52,6 +54,7 @@ _USER_MESSAGES: tuple[tuple[type[BaseException], str], ...] = (
             "MODELBOX_ALLOW_PROVIDER_CALLS=1."
         ),
     ),
+    (ProviderTransportDisabledError, TRANSPORT_DISABLED_MESSAGE),
     (
         ProviderAuthError,
         (

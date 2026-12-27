@@ -11,15 +11,16 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.__version__ import __version__
 from app.core.config import Settings, get_settings
 from app.core.database import dispose_engine
 from app.core.logging_config import configure_logging
 from app.services import suggestion_rules
-from app.services.llm_gateway import get_llm_gateway
+from app.services.llm_gateway import ProviderTransportDisabledError, get_llm_gateway
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -129,6 +130,11 @@ def create_app() -> FastAPI:
         # A zip download states its approval label here; the browser may read it.
         expose_headers=["X-ModelBox-Approval"],
     )
+
+    @app.exception_handler(ProviderTransportDisabledError)
+    async def transport_disabled(_: Request, exc: ProviderTransportDisabledError) -> JSONResponse:
+        """An AI feature that answers in the request says which setting stops it."""
+        return JSONResponse({"detail": str(exc)}, status_code=status.HTTP_503_SERVICE_UNAVAILABLE)
 
     @app.get("/health", tags=["system"], summary="Liveness & readiness probe")
     async def health() -> dict[str, Any]:

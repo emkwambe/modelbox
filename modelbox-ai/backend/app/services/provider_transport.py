@@ -20,6 +20,7 @@ This module imports no provider SDK. The gateway installs it.
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -29,6 +30,21 @@ from typing import Any
 import httpx
 
 logger = logging.getLogger(__name__)
+
+
+# LiteLLM's switch to a transport this module cannot count requests in.
+_TRANSPORT_VARIABLE = "DISABLE_AIOHTTP_TRANSPORT"
+TRANSPORT_DISABLED_MESSAGE = (
+    f"{_TRANSPORT_VARIABLE} is set on this appliance, so nothing is sent to an AI "
+    "provider: a request sent that way could not be counted in the egress ledger. "
+    "An operator should remove it from the appliance's .env file, then restart the "
+    "backend and worker."
+)
+
+
+def transport_disabled() -> bool:
+    """Whether the variable is set to what LiteLLM reads as true: ``true``, in any case."""
+    return os.environ.get(_TRANSPORT_VARIABLE, "").strip().lower() == "true"
 
 
 class UnrecordedRequestError(RuntimeError):
@@ -108,15 +124,20 @@ def install(handler: Any) -> None:
         inner = create(*args, **kwargs)
         if inner is None:
             # LiteLLM leaves the choice to httpx when DISABLE_AIOHTTP_TRANSPORT
-            # is set, and a transport httpx picks for itself is not counted.
-            raise UnrecordedRequestError(
-                "DISABLE_AIOHTTP_TRANSPORT is set, and requests cannot be counted without that "
-                "transport, so none is sent. Unset it."
-            )
+            # is set, and a transport httpx picks for itself is not counted. The
+            # gateway refuses before it gets here; this holds if it does not.
+            raise UnrecordedRequestError(TRANSPORT_DISABLED_MESSAGE)
         return OneRequestTransport(inner)
 
     counting.counts_requests = True  # type: ignore[attr-defined]
     handler._create_async_transport = staticmethod(counting)
 
 
-__all__ = ["OneRequestTransport", "UnrecordedRequestError", "install", "one_request"]
+__all__ = [
+    "TRANSPORT_DISABLED_MESSAGE",
+    "OneRequestTransport",
+    "UnrecordedRequestError",
+    "install",
+    "one_request",
+    "transport_disabled",
+]

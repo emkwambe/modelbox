@@ -43,7 +43,40 @@ function expectWhatIsMissing() {
   expect(status).toHaveTextContent('.env');
 }
 
+/** An appliance with a key, on which a setting stops every AI task. */
+function stopped(): HealthResponse {
+  const answer = health(true);
+  const task = answer.providers!.tasks[SYNTHESIS_TASK]!;
+  task.ready = false;
+  task.problem = 'DISABLE_AIOHTTP_TRANSPORT is set on this appliance.';
+  return answer;
+}
+
+/** The check, shared by the test and its negative control. */
+function expectWhatStopsIt() {
+  const status = screen.getByRole('status');
+  expect(status).toHaveTextContent('synthesis cannot run');
+  expect(status).toHaveTextContent('DISABLE_AIOHTTP_TRANSPORT is set');
+  expect(status).not.toHaveTextContent('Set one of');
+}
+
 describe('SynthesisReadiness', () => {
+  it('says what stops it when that is not a missing key', () => {
+    render(<SynthesisReadiness signedIn health={stopped()} />);
+    expectWhatStopsIt();
+  });
+
+  it('negative control: without the problem, it asks for a key that is there', () => {
+    render(
+      <SynthesisReadiness
+        signedIn
+        health={stopped()}
+        readinessOf={() => ({ ready: false, keys: ['ANTHROPIC_API_KEY'] })}
+      />,
+    );
+    expect(expectWhatStopsIt).toThrow();
+  });
+
   it('says ready when a provider is configured', () => {
     render(<SynthesisReadiness signedIn health={health(true)} />);
     expect(screen.getByRole('status')).toHaveTextContent('✓ Signed in — ready to synthesize.');

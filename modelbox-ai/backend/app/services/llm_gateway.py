@@ -40,7 +40,12 @@ from app.services.egress_ledger import (
     prompt_digest,
     usage_tokens,
 )
-from app.services.provider_transport import install, one_request
+from app.services.provider_transport import (
+    TRANSPORT_DISABLED_MESSAGE,
+    install,
+    one_request,
+    transport_disabled,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +105,17 @@ class EgressResidencyError(LLMRouterError):
     Distinct from ``EgressPolicyError``: the configuration is coherent and the
     request is the thing being refused.
     """
+
+
+class ProviderTransportDisabledError(LLMRouterError):
+    """A setting leaves the gateway no way to count what it sends, so it sends nothing.
+
+    Raised before any attempt, so nothing is recorded in the ledger. Its text
+    names the variable and is written for the person who sees it.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(TRANSPORT_DISABLED_MESSAGE)
 
 
 class NoConfiguredProviderError(LLMRouterError):
@@ -1063,6 +1079,8 @@ class LLMGateway:
                 "is the only path to a provider, so nothing reaches the network "
                 "while it is off."
             )
+        if transport_disabled():
+            raise ProviderTransportDisabledError
 
         chain = self.resolve_route(task, llm_override)
         temp = temperature if temperature is not None else self._resolve_task_temperature(task)
@@ -1216,6 +1234,8 @@ class LLMGateway:
                     for p in supported
                 ],
             )
+            if transport_disabled():
+                entry.update(ready=False, problem=TRANSPORT_DISABLED_MESSAGE)
             report[task] = entry
         return report
 
@@ -1237,7 +1257,8 @@ class LLMGateway:
         Logged at start-up and served on ``/health``. Each names the variable or
         the router entry to fix, and never quotes a value.
         """
-        problems: list[str] = []
+        # Once, not once per task: it stops them all.
+        problems: list[str] = [TRANSPORT_DISABLED_MESSAGE] if transport_disabled() else []
         for name, provider in self.providers.items():
             label = self.provider_label(name)
             env = provider.get("api_key_env")
@@ -1265,7 +1286,7 @@ class LLMGateway:
                         f"configuration does not define."
                     )
         for task, entry in self.readiness().items():
-            if entry["ready"]:
+            if entry["ready"] or entry.get("problem") == TRANSPORT_DISABLED_MESSAGE:
                 continue
             if "problem" in entry:
                 problems.append(f"{entry['label']}: {entry['problem']}")

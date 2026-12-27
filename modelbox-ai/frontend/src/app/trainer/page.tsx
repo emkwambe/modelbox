@@ -23,6 +23,7 @@ import {
   submitSocraticStep,
   validateGraph,
 } from '@/lib/api';
+import { errMessage } from '@/lib/errors';
 import type { Template } from '@/lib/templates';
 import { useAuthStatus, useAuthStore } from '@/store/authStore';
 import { useCanvasStore } from '@/store/canvasStore';
@@ -162,7 +163,7 @@ export default function TrainerPage() {
           : '');
       setMessages([...history, { role: 'assistant', content }]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Tutor is unavailable.');
+      setError(errMessage(err, 'Tutor is unavailable.'));
     } finally {
       setTutorBusy(false);
     }

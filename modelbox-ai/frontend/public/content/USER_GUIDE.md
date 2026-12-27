@@ -253,7 +253,8 @@ Open **Export artifacts** on the canvas. Tabs:
   constraints and, where the dialect has `COMMENT ON`, descriptions. Whatever
   a dialect cannot express is listed as an **export gap** at the top of the
   file, by table and reason — for example a CHECK in Snowflake, which has no
-  CHECK constraints, or a relationship whose columns were never chosen.
+  CHECK constraints, a Snowflake `ARRAY(INT)`, which is written `ARRAY`
+  without the type inside it, or a relationship whose columns were never chosen.
   When tables reference each other in a cycle, the foreign key that cannot be
   declared with its table is added by `ALTER TABLE` after every table exists
   (PostgreSQL, Snowflake, Redshift, Databricks); other dialects list it as an

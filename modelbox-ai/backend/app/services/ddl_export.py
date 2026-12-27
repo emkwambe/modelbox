@@ -39,6 +39,7 @@ from app.services.dialect_types import (
     read_default,
     read_type,
     unknown_type,
+    without_inner_types,
     writer_for,
 )
 
@@ -435,6 +436,10 @@ def _fit_type(column: exp.ColumnDef, entity: str, target: str, gaps: list[Export
                else f"is not a type {target} has")
         gaps.append(ExportGap("data_type", entity, f"{column.name} {written} {why}; emitted as TEXT"
                               + ("; the cast to it in the default is removed" if uncast else "")))
+    elif target == "snowflake" and (bare := without_inner_types(kind)) is not None:
+        gaps.append(ExportGap("data_type", entity, f"{column.name} {written}: emitted as {bare}, without the types "
+                              "inside it" + ("; Snowflake documents MAP only with its key and value types"
+                                             if bare == "MAP" else "")))
     limit = _MAX_PRECISION.get(target)
     if limit is not None and kind.this.name in _TEMPORAL and len(params) == 1 and params[0].name.isdigit() \
             and int(params[0].name) > limit:

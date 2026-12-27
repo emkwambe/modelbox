@@ -326,6 +326,11 @@ where the name may be a real type: one that is schema-qualified, or that comes
 with a PostgreSQL extension. For Oracle and SQL Server models it is always a
 warning.
 
+A Snowflake DDL export writes a structured type without the types inside it:
+`ARRAY(INT)` as `ARRAY`, `OBJECT(a INT)` as `OBJECT`, `MAP(VARCHAR, INT)` as
+`MAP`. Each such column is listed in `gaps`, and on a Snowflake model the linter
+reports it as an `INVALID_DATA_TYPE` warning.
+
 PostgreSQL's `SERIAL` types become identity columns in PostgreSQL and Redshift.
 In any other dialect they become their integer type, which is an export gap
 because no value is generated.
@@ -528,7 +533,8 @@ Transform a model into another modeling paradigm
 
 **Request body:** `TransformParadigmRequest`
 
-**Responses:** `200` Successful Response, `422` Validation Error
+**Responses:** `200` Successful Response, `422` Validation Error, `503`
+`DISABLE_AIOHTTP_TRANSPORT` is set, so nothing is sent to an AI provider
 
 ---
 
@@ -1061,7 +1067,8 @@ Get the tutor's next guiding question
 
 **Request body:** `SocraticStepRequest`
 
-**Responses:** `200` Successful Response, `422` Validation Error
+**Responses:** `200` Successful Response, `422` Validation Error, `503`
+`DISABLE_AIOHTTP_TRANSPORT` is set, so nothing is sent to an AI provider
 
 ---
 
