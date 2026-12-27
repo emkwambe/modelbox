@@ -13,6 +13,9 @@
  *   is the discrimination: the same assertions that pass for HR would fail
  *   here if the application let an unreconciled import through.
  *
+ * Both run with every request the browser makes recorded, and fail on one to a
+ * host other than the appliance (`network.ts`).
+ *
  * Fixtures are read from the backend's test tree, the same files its own
  * tests use; nothing is copied.
  */
@@ -20,8 +23,10 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { expect, test } from '@playwright/test';
 import type { Download, Locator, Page } from '@playwright/test';
+
+import { expect, test } from './network';
+import { signIn } from './signIn';
 
 const FIXTURES = path.resolve(__dirname, '..', '..', 'backend', 'tests', 'fixtures');
 const HR = path.join(FIXTURES, 'ddl', 'oracle', 'hr.sql');
@@ -31,13 +36,6 @@ const ADVENTUREWORKS = path.join(FIXTURES, 'ddl', 'tsql', 'adventureworks.sql');
 const SNOWFLAKE = path.join(FIXTURES, 'ddl', 'snowflake', 'ledger_schema.sql');
 
 const GAPS_HEADER = '-- Export gaps (';
-
-function required(name: string): string {
-  const value = process.env[name];
-  // Loud, not skipped: a journey that cannot sign in has verified nothing.
-  if (!value) throw new Error(`${name} is not set; the journey runs against a real appliance`);
-  return value;
-}
 
 interface Counts {
   verified: number;
@@ -53,19 +51,6 @@ function counts(statement: string | null): Counts {
 
 async function text(download: Download): Promise<string> {
   return readFileSync(await download.path(), 'utf8');
-}
-
-async function signIn(page: Page) {
-  // A save leaves nothing dirty, so this should never fire; if it does, the
-  // navigation still happens and the assertion after it decides.
-  page.on('dialog', (dialog) => void (dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss()));
-  await page.goto('/import');
-  await page.getByRole('main').getByRole('button', { name: 'Sign in' }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Email').fill(required('E2E_EMAIL'));
-  await dialog.getByLabel('Password').fill(required('E2E_PASSWORD'));
-  await dialog.locator('form').getByRole('button', { name: 'Sign in' }).click();
-  await expect(dialog).toBeHidden();
 }
 
 /** Import a file through /import and return the result section. */
@@ -149,7 +134,12 @@ async function exportDdl(page: Page, dialect: string): Promise<string> {
   const download = page.getByRole('button', { name: 'Download', exact: true });
   await expect(download).toBeEnabled({ timeout: 120_000 });
   const [file] = await Promise.all([page.waitForEvent('download'), download.click()]);
-  return text(file);
+  const ddl = await text(file);
+  // The same file is on screen: the viewer's editor came from the appliance.
+  // Its first line, because the editor renders only the lines in view.
+  const firstLine = ddl.split('\n').find((line) => line.trim() !== '')!.trim();
+  await expect(page.locator('.monaco-editor .view-lines')).toContainText(firstLine);
+  return ddl;
 }
 
 interface ExpectedDrift {

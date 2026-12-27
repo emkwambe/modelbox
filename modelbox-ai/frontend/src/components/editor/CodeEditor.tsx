@@ -3,10 +3,13 @@
 /**
  * CodeEditor — Monaco-based editor for generated artifacts (SQL DDL, dbt
  * models, Cube.js schemas). Read-only by default; pass ``onChange`` to make it
- * editable.
+ * editable. The editor is part of the application (`MonacoEditor`): opening a
+ * file asks nothing of any host but the appliance.
  */
 
-import Editor from '@monaco-editor/react';
+import dynamic from 'next/dynamic';
+
+const Editor = dynamic(() => import('./MonacoEditor'), { ssr: false });
 
 export interface CodeEditorProps {
   value: string;
