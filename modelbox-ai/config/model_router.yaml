@@ -63,8 +63,14 @@ providers:
     region: "us"
     type: "openai"
     api_key_env: "OPENAI_API_KEY"
-    default_model: "gpt-4o"
-    max_output_tokens: 16000  # the model's own maximum is 16,384
+    default_model: "gpt-6-luna"
+    max_output_tokens: 16000
+    # What gpt-6-luna needs. It refuses `max_tokens`, and it takes the forced
+    # tool call the gateway uses only with its reasoning turned off. Both belong
+    # to the model: if you set another one, check them on its own page. A model
+    # that does not reason, such as gpt-4o, needs `reasoning_effort` removed.
+    output_limit_field: "max_completion_tokens"
+    reasoning_effort: "none"
     egress: "cloud"
 
   gemini_cloud:

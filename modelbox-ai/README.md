@@ -245,8 +245,11 @@ model either of them offers today**, so try yours before you rely on it.
 
 The model must accept a **forced tool call**, which is how ModelBox asks for a
 structured answer, and return at least 8,000 tokens. Some models refuse a forced
-call while their thinking is on; Moonshot documents this for its own. A provider
-that no task lists, in a region that is not on `MODELBOX_FALLTHROUGH_REGIONS`, is
+call while their thinking is on; Moonshot documents this for its own. Two optional
+settings in the provider's entry help with models that need them:
+`reasoning_effort`, sent as written, and `output_limit_field:
+"max_completion_tokens"`, for a model that refuses `max_tokens`. The shipped
+OpenAI entry uses both. A provider that no task lists, in a region that is not on `MODELBOX_FALLTHROUGH_REGIONS`, is
 never used.
 
 ## SQL dialects

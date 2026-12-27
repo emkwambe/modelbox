@@ -1539,6 +1539,7 @@ ones each case names):
 | Problems are named at start-up and on `/health`, by variable and never by value | `test_provider_config.py::test_startup_logs_each_problem`, `test_health_carries_the_problems_and_the_readiness`, `test_a_padded_key_is_named_and_its_value_is_never_quoted`; negative control `test_negative_control_quoting_a_value_is_caught` |
 | From v1.14.1, start-up and `/health` name the model each task asks for | `test_provider_config.py::test_health_names_the_model_each_task_asks_for`, `test_startup_names_the_model_each_task_asks_for`, `test_startup_logs_each_problem` |
 | Every default model has a dated check against its provider's own pages, and one no longer offered is named in the release notes | `test_release_checklist.py::test_every_default_model_was_checked_for_this_version`, `test_a_model_no_longer_offered_is_named_in_the_release_notes` |
+| From v1.14.2, the request to OpenAI carries the two settings its default model requires, read where the request arrives | `test_openai_request_shape.py::test_the_shipped_openai_entry_sends_a_request_its_model_accepts`; negative controls `test_negative_control_without_either_setting_the_request_is_refused`, `test_negative_control_without_the_permission_the_setting_never_arrives` |
 
 The home page says "ready to synthesize" only when synthesis has a configured
 provider (`SynthesisReadiness.test.tsx`, in the Frontend Lint job).
@@ -1553,6 +1554,12 @@ provider (`SynthesisReadiness.test.tsx`, in the Frontend Lint job).
   Anthropic key alone ran no task on that release as shipped. v1.14.1 uses
   `claude-sonnet-5`. `docs/RELEASE_CHECKLIST.md` gives each default's status and
   the date it was checked.
+* **OpenAI's default is `gpt-6-luna` from v1.14.2**, because `gpt-4o`, the default
+  before it, shuts down on 2027-01-14. The stand-in server in the tests refuses
+  what OpenAI refused on 2026-12-26; it cannot show what OpenAI requires later. By
+  hand, two real syntheses on one requirement completed with it, with its
+  reasoning turned off. No other task has been tried with it, and two runs say
+  nothing about how good its models are.
 * **No model from DeepSeek or Moonshot has been tried.** The models named up to
   v1.14.1, `deepseek-chat` and `kimi-k2-0711-preview`, are no longer offered, so
   v1.14.2 removed both providers. The tests on an added provider replace the

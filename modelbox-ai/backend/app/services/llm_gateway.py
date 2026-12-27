@@ -60,6 +60,9 @@ _LITELLM_PREFIX: dict[str, str] = {
 # Provider ``egress`` values considered local / air-gap safe.
 _LOCAL_EGRESS = {"local"}
 
+# The request fields a provider's ``output_limit_field`` may name.
+_OUTPUT_LIMIT_FIELDS = frozenset({"max_tokens", "max_completion_tokens"})
+
 
 class ProviderCallsDisabledError(RuntimeError):
     """Raised when the choke point is asked to call out and has not been allowed.
@@ -773,7 +776,23 @@ class LLMGateway:
         # shorter than a synthesis answer.
         output_limit = provider.get("max_output_tokens")
         if output_limit is not None:
-            kwargs["max_tokens"] = int(output_limit)
+            # The request field that carries the limit differs by model:
+            # `gpt-6-luna` refuses `max_tokens`. LiteLLM sends the field it is
+            # given for a model it does not know, so the router says which.
+            field_name = str(provider.get("output_limit_field") or "max_tokens")
+            if field_name not in _OUTPUT_LIMIT_FIELDS:
+                raise LLMRouterError(
+                    f"provider '{provider_name}' declares output_limit_field "
+                    f"'{field_name}'; it must be one of "
+                    f"{', '.join(sorted(_OUTPUT_LIMIT_FIELDS))}."
+                )
+            kwargs[field_name] = int(output_limit)
+        effort = provider.get("reasoning_effort")
+        if effort is not None:
+            # Named in `allowed_openai_params` too: LiteLLM drops a setting it
+            # does not know the model accepts (`drop_params`), without an error.
+            kwargs["reasoning_effort"] = str(effort)
+            kwargs["allowed_openai_params"] = ["reasoning_effort"]
         if "base_url" in provider:
             kwargs["api_base"] = provider["base_url"]
         api_key_env = provider.get("api_key_env")

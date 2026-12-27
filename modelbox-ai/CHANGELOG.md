@@ -3,12 +3,17 @@
 One entry per version. Each release's full notes, breaking changes and upgrade
 steps are in `docs/RELEASE_NOTES_v<version>.md`; this file is the index.
 
-## v1.14.2 — unreleased
+## v1.14.2 — 2026-12-26
 
-Notes, in draft: [`docs/RELEASE_NOTES_v1.14.2.md`](docs/RELEASE_NOTES_v1.14.2.md).
-No migration. Supersedes v1.14.1. **Compatibility:** DeepSeek and Moonshot are no longer
-in the shipped router. An appliance that uses either key must add the provider back.
+Full notes: [`docs/RELEASE_NOTES_v1.14.2.md`](docs/RELEASE_NOTES_v1.14.2.md).
+No migration. Supersedes v1.14.1. **Compatibility:** the default OpenAI model changed,
+because its provider shuts the old one down on 2027-01-14; a router file of your own needs
+two settings beside the new model. DeepSeek and Moonshot are no longer in the shipped
+router, and an appliance that uses either key must add the provider back.
 
+- **Default model:** `gpt-6-luna` for OpenAI, in place of `gpt-4o`.
+- **Router:** a provider can name the request field for its output limit
+  (`output_limit_field`) and set `reasoning_effort`.
 - **Providers:** DeepSeek and Moonshot removed, because the models the router named are no
   longer offered. Any OpenAI-compatible provider is added by configuration, and the README
   says how.

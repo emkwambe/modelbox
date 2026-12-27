@@ -28,7 +28,7 @@ table to the code. It cannot tell whether a row is true.
 | Provider | Default model | Status | Retirement | Checked | Source |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | `anthropic_cloud` | `claude-sonnet-5` | offered | not before 2027-06-30 | 2026-12-26 | [model deprecations](https://platform.claude.com/docs/en/about-claude/model-deprecations) |
-| `openai_cloud` | `gpt-4o` | offered, deprecated | 2027-01-14 | 2026-12-26 | [deprecations](https://developers.openai.com/api/docs/deprecations) |
+| `openai_cloud` | `gpt-6-luna` | offered | none announced | 2026-12-26 | [deprecations](https://developers.openai.com/api/docs/deprecations) |
 | `gemini_cloud` | `gemini-3.6-flash` | offered | none announced | 2026-12-26 | [deprecations](https://aistudio.google.com/docs/deprecations) |
 | `mistral_cloud` | `mistral-large-latest` | offered | none: an alias, now for Mistral Large 4 | 2026-12-26 | [models](https://docs.mistral.ai/models) |
 
@@ -40,4 +40,7 @@ The local runtimes (`local_ollama`, `airgapped_vllm`) are not listed: their mode
 are files the operator holds, and nobody can retire them.
 
 `claude-sonnet-5` was also run once through the appliance before it became the
-default: one synthesis, which completed and stored a model.
+default: one synthesis, which completed and stored a model. `gpt-6-luna` was run
+twice, on the same requirement, with the same result. It needs two settings beside
+it in the router (`output_limit_field` and `reasoning_effort`): without them OpenAI
+refused the request. When a default changes, run one synthesis with it first.
