@@ -91,9 +91,17 @@ appliance. Two provider settings go back with it:
 
 ## Known limits
 
-- **`gpt-6-luna` has been tried on synthesis only**, twice, on one requirement. Both
-  completed and stored a model. The other AI tasks ask in the same way and have not
-  been tried with it.
+- **`gpt-6-luna` is OpenAI's small, low-cost model.** In three runs of one requirement
+  it gave a sound structure each time, but left the currency out twice and never
+  proposed a customer name or email. `claude-sonnet-5` included all three in each of
+  its three runs. Of two earlier `gpt-6-luna` runs, one also left the currency out,
+  and one proposed a customer name.
+- **State the currency and the personal fields you need in the requirement.** With both
+  stated, two of two `gpt-6-luna` runs put the currency on the fact table and flagged
+  the name and the email as personal data.
+- **`gpt-6-luna` has been tried on synthesis only**: those seven runs, on one requirement
+  with and without that addition. All completed and stored a model. The other AI tasks
+  ask in the same way and have not been tried with it.
 - **ModelBox uses `gpt-6-luna` with its reasoning turned off.** OpenAI accepts the way
   ModelBox asks for a structured answer only then.
 - **`claude-sonnet-5-6` cannot be set yet.** It refuses the way ModelBox asks for

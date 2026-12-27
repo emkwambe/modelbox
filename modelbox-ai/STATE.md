@@ -24,8 +24,9 @@ another document.*
 - **OpenAI's default model** is `gpt-6-luna`: `gpt-4o` shuts down on 2027-01-14.
   A provider's router entry can now name the request field for its output limit
   (`output_limit_field`) and set `reasoning_effort`, and OpenAI's declares both.
-  `test_openai_request_shape.py` reads the request where it arrives. Two real
-  syntheses completed with the model; no other task has been tried with it.
+  `test_openai_request_shape.py` reads the request where it arrives. Seven
+  real syntheses completed with the model; what it leaves out is in PL-036 and the
+  notes. No other task has been tried with it.
 - **DeepSeek and Moonshot** are no longer in the shipped router, because the
   models it named are no longer offered. README "Adding a provider" adds one back,
   and a test runs its example.

@@ -1556,10 +1556,16 @@ provider (`SynthesisReadiness.test.tsx`, in the Frontend Lint job).
   the date it was checked.
 * **OpenAI's default is `gpt-6-luna` from v1.14.2**, because `gpt-4o`, the default
   before it, shuts down on 2027-01-14. The stand-in server in the tests refuses
-  what OpenAI refused on 2026-12-26; it cannot show what OpenAI requires later. By
-  hand, two real syntheses on one requirement completed with it, with its
-  reasoning turned off. No other task has been tried with it, and two runs say
-  nothing about how good its models are.
+  what OpenAI refused on 2026-12-26; it cannot show what OpenAI requires later.
+* **`gpt-6-luna` is OpenAI's small, low-cost model.** In three runs of one
+  requirement it gave a sound structure each time, but left the currency out
+  twice and never proposed a customer name or email. `claude-sonnet-5` included
+  all three in each of its three runs. Of two earlier `gpt-6-luna` runs, one also
+  left the currency out, and one proposed a customer name. State the currency and
+  the personal fields you need in the requirement: with both stated, two of two
+  runs put the currency on the fact table and flagged the name and the email as
+  personal data. These runs were made by hand on 2026-12-26, with its reasoning
+  turned off. They are not a benchmark, and no other task has been tried with it.
 * **No model from DeepSeek or Moonshot has been tried.** The models named up to
   v1.14.1, `deepseek-chat` and `kimi-k2-0711-preview`, are no longer offered, so
   v1.14.2 removed both providers. The tests on an added provider replace the

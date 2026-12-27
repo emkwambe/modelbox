@@ -41,6 +41,9 @@ are files the operator holds, and nobody can retire them.
 
 `claude-sonnet-5` was also run once through the appliance before it became the
 default: one synthesis, which completed and stored a model. `gpt-6-luna` was run
-twice, on the same requirement, with the same result. It needs two settings beside
-it in the router (`output_limit_field` and `reasoning_effort`): without them OpenAI
-refused the request. When a default changes, run one synthesis with it first.
+seven times before it did: five on the same requirement, and two with the currency
+and the personal fields stated. All completed; what they left out is in the v1.14.2
+notes. It needs two settings beside it in the router (`output_limit_field` and
+`reasoning_effort`): without them OpenAI refused the request. When a default
+changes, run the same requirement at least three times with the new model first,
+and compare what it leaves out.
