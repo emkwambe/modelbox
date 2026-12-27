@@ -326,11 +326,11 @@
     <div class="limits">
       <div class="limit">
         <span class="state s-pre">Preview</span>
-        <p><strong>BigQuery, Databricks and ClickHouse DDL do not work.</strong> Neither does LookML — it emits <code>SUM()</code> over a foreign key. All four are labelled in the export picker <em>before</em> you choose one, not in a footnote afterwards.</p>
+        <p><strong>BigQuery, Databricks and ClickHouse DDL do not work.</strong> LookML is Preview for a different reason: no offline parser exists to check it (PL-011). All four are labelled in the export picker <em>before</em> you choose one, not in a footnote afterwards.</p>
       </div>
       <div class="limit">
         <span class="state s-no">Not yet</span>
-        <p><strong>No SSO, SCIM, RBAC or audit-log export.</strong> They are scheduled and specified. Until they ship, the honest first engagement inside a bank is a non-production enclave — and we will say so before you ask.</p>
+        <p><strong>No single sign-on.</strong> A person added through SCIM who has no local password cannot sign in. Until it ships, the honest first engagement inside a bank is a non-production enclave — and we will say so before you ask. What is there: the API enforces roles (PL-016), members and their roles are managed in the product (PL-024), and the appliance owner can export sign-ins and SCIM provisioning for a SIEM (PL-017).</p>
       </div>
       <div class="limit">
         <span class="state s-no">Not yet</span>
