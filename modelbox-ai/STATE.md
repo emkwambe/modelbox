@@ -22,7 +22,12 @@ another document.*
 
 ## In progress on this branch: the records for the released v1.14.2
 
-This file and OUTSTANDING_ISSUES.md name v1.14.2 as the latest release.
+- **This file and OUTSTANDING_ISSUES.md** name v1.14.2 as the latest release.
+- **A flaky test is fixed.** `test_worker_jobs.py` looks for a status code in a
+  message that ends with a job ID. The ID was random and could contain the code:
+  about 5% of suite runs since v1.14.1, which looks for six codes, and fewer in
+  v1.14.0, which looks for two. The test now uses a set ID, with a negative
+  control for each case. No product code changes.
 
 ## The v1.14.2 patch (on `main`, #54)
 

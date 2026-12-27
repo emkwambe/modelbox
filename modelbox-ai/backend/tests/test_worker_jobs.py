@@ -17,7 +17,8 @@ PostgreSQL), never through the ORM.
   after a failure is recorded by Celery as a success.
 - **What a person is told**: the job stores a plain account of what failed and
   what to do; the exception's own text goes to the log, not the job. Negative
-  control: storing the exception's text puts the developer detail on the job.
+  controls: storing the exception's text puts the developer detail on the job,
+  and a message with that text in it, a status code included, fails the check.
 """
 
 from __future__ import annotations
@@ -363,31 +364,52 @@ def test_negative_control_storing_the_exception_text_shows_developer_detail(
 # --- Which account each failure gets --------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("exc", "opening"),
-    [
-        (ProviderCallsDisabledError("gate closed"), "Synthesis needs an AI provider"),
-        (ProviderAuthError("401"), "The AI provider refused this appliance's key"),
-        (ProviderPermissionError("403"), "The AI provider accepted this appliance's key but"),
-        (ProviderNotFoundError("404"), "The AI provider could not find the model or the workspace"),
-        (ProviderRequestTooLargeError("413"), "The request was too large for the AI provider"),
-        (ProviderBadRequestError("400"), "The AI provider refused the request as invalid"),
-        (ProviderRateLimitError("429"), "The AI provider is limiting requests"),
-        (ProviderSchemaError("bad json"), "The AI provider answered, but"),
-        (EgressResidencyError("eu only"), "No AI provider allowed by this appliance's"),
-        (EgressPolicyError("no class"), "This appliance's provider routing is misconfigured"),
-        (EgressLedgerError("ledger down"), "The request was not sent to the AI provider"),
-        (UnclassifiedProviderError("odd"), "No AI provider could complete the synthesis"),
-        (LLMRouterError("exhausted"), "No AI provider could complete the synthesis"),
-        (KeyError("model_id"), "Synthesis failed because of an internal error"),
-    ],
-    ids=lambda value: type(value).__name__ if isinstance(value, BaseException) else "",
-)
+# The message ends with the job's ID, and a random ID can contain "403". This one
+# has no two digits together, so it contains no status code.
+_JOB_ID = uuid.UUID("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee")
+
+_ACCOUNTS: list[tuple[BaseException, str]] = [
+    (ProviderCallsDisabledError("gate closed"), "Synthesis needs an AI provider"),
+    (ProviderAuthError("401"), "The AI provider refused this appliance's key"),
+    (ProviderPermissionError("403"), "The AI provider accepted this appliance's key but"),
+    (ProviderNotFoundError("404"), "The AI provider could not find the model or the workspace"),
+    (ProviderRequestTooLargeError("413"), "The request was too large for the AI provider"),
+    (ProviderBadRequestError("400"), "The AI provider refused the request as invalid"),
+    (ProviderRateLimitError("429"), "The AI provider is limiting requests"),
+    (ProviderSchemaError("bad json"), "The AI provider answered, but"),
+    (EgressResidencyError("eu only"), "No AI provider allowed by this appliance's"),
+    (EgressPolicyError("no class"), "This appliance's provider routing is misconfigured"),
+    (EgressLedgerError("ledger down"), "The request was not sent to the AI provider"),
+    (UnclassifiedProviderError("odd"), "No AI provider could complete the synthesis"),
+    (LLMRouterError("exhausted"), "No AI provider could complete the synthesis"),
+    (KeyError("model_id"), "Synthesis failed because of an internal error"),
+]
+
+
+def _account_id(value: object) -> str:
+    return type(value).__name__ if isinstance(value, BaseException) else ""
+
+
+def _check_the_text_is_not_shown(exc: BaseException, message: str) -> None:
+    """The check, shared by the test and its negative control."""
+    assert str(exc) not in message, f"the message shows the exception's text: {message}"
+
+
+@pytest.mark.parametrize(("exc", "opening"), _ACCOUNTS, ids=_account_id)
 def test_each_failure_gets_its_own_account_and_never_its_text(
     exc: BaseException, opening: str
 ) -> None:
-    job_id = uuid.uuid4()
-    message = job_service.user_message(exc, job_id)
+    assert str(exc) not in str(_JOB_ID), "the job ID itself contains the text looked for"
+    message = job_service.user_message(exc, _JOB_ID)
     assert message.startswith(opening), message
-    assert str(exc) not in message
-    assert message.endswith(f"Reference: job {job_id}.")
+    _check_the_text_is_not_shown(exc, message)
+    assert message.endswith(f"Reference: job {_JOB_ID}.")
+
+
+@pytest.mark.parametrize("exc", [exc for exc, _ in _ACCOUNTS], ids=_account_id)
+def test_negative_control_a_message_with_the_exceptions_text_fails_the_check(
+    exc: BaseException,
+) -> None:
+    message = job_service.user_message(exc, _JOB_ID).replace("Reference:", f"{exc} Reference:")
+    with pytest.raises(AssertionError, match="the message shows the exception's text"):
+        _check_the_text_is_not_shown(exc, message)
