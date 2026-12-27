@@ -3,6 +3,17 @@
 One entry per version. Each release's full notes, breaking changes and upgrade
 steps are in `docs/RELEASE_NOTES_v<version>.md`; this file is the index.
 
+## v1.14.2 — unreleased
+
+Notes, in draft: [`docs/RELEASE_NOTES_v1.14.2.md`](docs/RELEASE_NOTES_v1.14.2.md).
+No migration. Supersedes v1.14.1. **Compatibility:** DeepSeek and Moonshot are no longer
+in the shipped router. An appliance that uses either key must add the provider back.
+
+- **Providers:** DeepSeek and Moonshot removed, because the models the router named are no
+  longer offered. Any OpenAI-compatible provider is added by configuration, and the README
+  says how.
+- **Rollback:** tested to v1.14.1.
+
 ## v1.14.1 — 2026-12-26
 
 Full notes: [`docs/RELEASE_NOTES_v1.14.1.md`](docs/RELEASE_NOTES_v1.14.1.md).

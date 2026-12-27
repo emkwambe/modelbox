@@ -14,7 +14,7 @@
 | Exporters | Multi-dialect DDL (SQLGlot), dbt staging + schema.yml, Cube.js, ZIP |
 | Platform | JWT auth, self-registration, workspace multi-tenancy, RBAC (OWNER/ADMIN/MEMBER) |
 | Infra | Docker appliance, Alembic migrations, CI on every push and PR (six required checks, `main` protected), GHCR release on tags |
-| Providers | US (OpenAI/Anthropic/Gemini) · EU (Mistral) · APAC (DeepSeek/Kimi) · local (Ollama/vLLM) |
+| Providers | US (OpenAI/Anthropic/Gemini) · EU (Mistral) · local (Ollama/vLLM) · any other OpenAI-compatible endpoint by configuration |
 
 **Honest gaps** *(revised 2026-08-11, Sprint 1)*. The previous list named six
 things as unbuilt that had since shipped — reverse-engineering, canvas

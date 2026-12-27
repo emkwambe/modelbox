@@ -14,6 +14,8 @@ headers and the ledger are the gateway's own.
   Anthropic. Negative control: the declared chains alone report no provider.
 - **With no configured provider**, a task fails before any request and names
   the providers it supports and the variable for each.
+- **An added provider**: no APAC provider ships, so those tests add the README's
+  own example to the router, and the README is held to what works.
 - **The start-up check** names missing and invalid settings in plain words, in
   the log and on ``/health``, and never quotes a value.
 """
@@ -21,6 +23,8 @@ headers and the ledger are the gateway's own.
 from __future__ import annotations
 
 import logging
+import re
+import textwrap
 import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -47,9 +51,13 @@ REPO = Path(__file__).resolve().parents[2]
 ROUTER_PATH = REPO / "config" / "model_router.yaml"
 ROUTER = yaml.safe_load(ROUTER_PATH.read_text(encoding="utf-8"))
 
-# Every variable the shipped router reads: keys and header values.
+# The variable of the provider the README adds, which the shipped router lacks.
+ADDED_KEY = "DEEPSEEK_API_KEY"
+
+# Every variable the shipped router reads, keys and header values, and that one.
 PROVIDER_VARIABLES = sorted(
-    {p["api_key_env"] for p in ROUTER["providers"].values() if p.get("api_key_env")}
+    {ADDED_KEY}
+    | {p["api_key_env"] for p in ROUTER["providers"].values() if p.get("api_key_env")}
     | {
         env
         for p in ROUTER["providers"].values()
@@ -117,6 +125,29 @@ def _router_copy(tmp_path: Path, edit: Callable[[dict[str, Any]], None]) -> Path
     path = tmp_path / "model_router.yaml"
     path.write_text(yaml.safe_dump(router), encoding="utf-8")
     return path
+
+
+def _documented_addition() -> dict[str, Any]:
+    """The YAML under the README's "Adding a provider", as written there."""
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    section = readme.split("\n### Adding a provider\n", 1)[1].split("\n## ", 1)[0]
+    block = re.search(r"^ *```yaml\n(.*?)^ *```$", section, re.DOTALL | re.MULTILINE)
+    assert block, "the README's section has no YAML example"
+    return yaml.safe_load(textwrap.dedent(block.group(1)))
+
+
+@pytest.fixture
+def router_with_deepseek(tmp_path: Path) -> Path:
+    """The shipped router with the README's example applied to it."""
+    addition = _documented_addition()
+    assert addition["providers"]["deepseek_cloud"]["api_key_env"] == ADDED_KEY, "fixture sanity"
+
+    def _add(router: dict[str, Any]) -> None:
+        router["providers"].update(addition["providers"])
+        for task, change in addition["task_routing"].items():
+            router["task_routing"][task].update(change)
+
+    return _router_copy(tmp_path, _add)
 
 
 # --- A standard Anthropic key ----------------------------------------------------
@@ -205,14 +236,15 @@ async def test_negative_control_the_declared_chain_alone_reports_no_provider(
 
 
 def test_the_declared_order_stays_the_preference(keys: Callable[..., None]) -> None:
-    keys(ANTHROPIC_API_KEY=SECRET, OPENAI_API_KEY=SECRET, DEEPSEEK_API_KEY=SECRET)
+    keys(ANTHROPIC_API_KEY=SECRET, OPENAI_API_KEY=SECRET, MISTRAL_API_KEY=SECRET)
     gateway = _gateway()[0]
-    # Listed providers first, in their order; Anthropic, unlisted, after them.
+    # Listed providers first, in their order; Anthropic, unlisted, after them,
+    # although the router defines it first.
     assert gateway.resolve_route("ddl_code_generation") == [
-        "local_ollama", "deepseek_cloud", "openai_cloud", "anthropic_cloud",
+        "local_ollama", "openai_cloud", "mistral_cloud", "anthropic_cloud",
     ]
     # An unconfigured provider is not tried at all.
-    assert "mistral_cloud" not in gateway.resolve_route("ddl_code_generation")
+    assert "gemini_cloud" not in gateway.resolve_route("ddl_code_generation")
 
 
 def test_an_added_provider_never_widens_a_residency_pin(
@@ -221,11 +253,12 @@ def test_an_added_provider_never_widens_a_residency_pin(
     def _eu(router: dict[str, Any]) -> None:
         router["task_routing"]["ddl_code_generation"]["max_egress_class"] = "cloud_eu"
 
-    keys(DEEPSEEK_API_KEY=SECRET, ANTHROPIC_API_KEY=SECRET, MISTRAL_API_KEY=SECRET)
+    # OpenAI is listed and Anthropic is not; the pin strips both.
+    keys(OPENAI_API_KEY=SECRET, ANTHROPIC_API_KEY=SECRET, MISTRAL_API_KEY=SECRET)
     gateway = _gateway(_router_copy(tmp_path, _eu))[0]
     assert gateway.resolve_route("ddl_code_generation") == ["local_ollama", "mistral_cloud"]
 
-    keys(DEEPSEEK_API_KEY=SECRET, ANTHROPIC_API_KEY=SECRET)
+    keys(OPENAI_API_KEY=SECRET, ANTHROPIC_API_KEY=SECRET)
     # Neither configured provider is in the EU, and Ollama is still declared.
     assert gateway.resolve_route("ddl_code_generation") == ["local_ollama"]
 
@@ -298,26 +331,63 @@ def test_any_single_us_or_eu_key_makes_every_task_available(
     assert report and all(entry["ready"] for entry in report.values()), report
 
 
-@pytest.mark.parametrize("key", _cloud_keys("apac"))
-def test_an_apac_key_serves_only_the_tasks_that_list_it(
-    key: str, keys: Callable[..., None]
+# --- A provider an operator adds ---------------------------------------------------
+
+
+def test_no_apac_provider_ships_and_every_listed_provider_exists() -> None:
+    assert _cloud_keys("apac") == []
+    assert not [n for n, p in ROUTER["providers"].items() if p["egress"] == "cloud_apac"]
+    listed = {name for routes in (ROUTER["task_routing"], ROUTER["airgapped_overrides"])
+              for route in routes.values() for name in [route["primary"], *route.get("fallback", [])]}
+    assert listed - set(ROUTER["providers"]) == set(), "a chain names a provider that is not defined"
+
+
+def _ready_tasks(router: Path) -> set[str]:
+    return {task for task, entry in _gateway(router)[0].readiness().items() if entry["ready"]}
+
+
+def test_the_documented_provider_serves_only_the_tasks_that_list_it(
+    keys: Callable[..., None], router_with_deepseek: Path
 ) -> None:
-    keys(**{key: SECRET})
-    provider = next(n for n, p in ROUTER["providers"].items() if p.get("api_key_env") == key)
-    for task, entry in _gateway()[0].readiness().items():
-        route = ROUTER["task_routing"][task]
-        listed = provider in [route["primary"], *route.get("fallback", [])]
-        assert entry["ready"] is listed, (task, entry)
+    keys(**{ADDED_KEY: SECRET})
+    assert _ready_tasks(router_with_deepseek) == {"unstructured_doc_parsing"}
+    # The same key does nothing on the router as shipped.
+    assert _ready_tasks(ROUTER_PATH) == set()
+
+
+def test_negative_control_listed_nowhere_the_documented_provider_serves_nothing(
+    keys: Callable[..., None], tmp_path: Path
+) -> None:
+    def _provider_only(router: dict[str, Any]) -> None:
+        router["providers"].update(_documented_addition()["providers"])
+
+    keys(**{ADDED_KEY: SECRET})
+    assert _ready_tasks(_router_copy(tmp_path, _provider_only)) == set()
+
+
+async def test_the_documented_provider_is_asked_as_the_readme_says(
+    keys: Callable[..., None], router_with_deepseek: Path
+) -> None:
+    keys(**{ADDED_KEY: SECRET})
+    gateway, client, ledger = _gateway(router_with_deepseek)
+    await gateway.structured_completion("unstructured_doc_parsing", "orders", Trivial)
+    (call,) = client.calls
+    assert (call["model"], call["api_base"], call["api_key"], call["max_tokens"]) == (
+        "openai/a-model-deepseek-offers", "https://api.deepseek.com", SECRET, 16000)
+    assert [(r["provider"], r["event"]) for r in ledger.rows] == [
+        ("deepseek_cloud", "ATTEMPT"), ("deepseek_cloud", "SUCCESS")]
 
 
 # --- Fall-through is limited to regions the operator allows ----------------------
 
-# The trainer lists Anthropic, OpenAI and Ollama, and not DeepSeek.
+# The trainer lists Anthropic, OpenAI and Ollama, and the README's example does
+# not add DeepSeek to it.
 UNLISTING_TASK = "socratic_tutoring"
 
 
-async def _anthropic_fails(**settings: Any) -> tuple[RecordingLedger, BaseException | None]:
+async def _anthropic_fails(router: Path, **settings: Any) -> tuple[RecordingLedger, BaseException | None]:
     gateway, _, ledger = _gateway(
+        router,
         outcomes=[AuthenticationError("key refused"), *_ollama_unreachable(), _Result()],
         **settings,
     )
@@ -335,32 +405,31 @@ def _check_deepseek_never_contacted(ledger: RecordingLedger) -> None:
 
 
 async def test_an_unlisted_apac_provider_is_not_a_fallthrough_by_default(
-    keys: Callable[..., None],
+    keys: Callable[..., None], router_with_deepseek: Path
 ) -> None:
-    route = ROUTER["task_routing"][UNLISTING_TASK]
-    assert "deepseek_cloud" not in [route["primary"], *route.get("fallback", [])]
+    assert UNLISTING_TASK not in _documented_addition()["task_routing"], "fixture sanity"
     keys(ANTHROPIC_API_KEY=SECRET, DEEPSEEK_API_KEY=SECRET)
-    ledger, failure = await _anthropic_fails()
+    ledger, failure = await _anthropic_fails(router_with_deepseek)
     _check_deepseek_never_contacted(ledger)
     assert failure is not None, "with Anthropic failing, nothing allowed was left"
 
 
 async def test_with_apac_allowed_the_task_falls_through_and_the_ledger_names_it(
-    keys: Callable[..., None],
+    keys: Callable[..., None], router_with_deepseek: Path
 ) -> None:
     keys(ANTHROPIC_API_KEY=SECRET, DEEPSEEK_API_KEY=SECRET)
-    ledger, failure = await _anthropic_fails(fallthrough_regions="us,eu,apac")
+    ledger, failure = await _anthropic_fails(router_with_deepseek, fallthrough_regions="us,eu,apac")
     assert failure is None
     # The ledger records which provider actually ran.
     assert [(r["provider"], r["event"]) for r in ledger.rows][-1] == ("deepseek_cloud", "SUCCESS")
 
 
 async def test_negative_control_without_the_allow_list_check_it_falls_through(
-    keys: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+    keys: Callable[..., None], monkeypatch: pytest.MonkeyPatch, router_with_deepseek: Path
 ) -> None:
     monkeypatch.setattr(LLMGateway, "_fallthrough_allowed", lambda self, provider: True)
     keys(ANTHROPIC_API_KEY=SECRET, DEEPSEEK_API_KEY=SECRET)
-    ledger, _ = await _anthropic_fails()
+    ledger, _ = await _anthropic_fails(router_with_deepseek)
     with pytest.raises(AssertionError, match="the task fell through to DeepSeek"):
         _check_deepseek_never_contacted(ledger)
 

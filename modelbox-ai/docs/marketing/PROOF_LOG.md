@@ -1516,10 +1516,12 @@ did not, or if a failed job is reported as succeeded.
 are set. Beyond those it may fall through only to a provider in a region the
 operator allows, `us` and `eu` by default. With that default, any single US or
 EU key makes every AI task available, as long as its provider still offers the
-model configured for it, and an APAC key serves only the tasks that list its
-provider. When nothing usable is configured, the task fails before any request
+model configured for it. No APAC provider ships, and one that an operator adds
+serves only the tasks that list it, unless the operator also allows its region.
+When nothing usable is configured, the task fails before any request
 and names the variables to set. Start-up and `/health` name the model each task
-asks for." (The model condition was added 2026-12-26.)
+asks for." (The model condition was added 2026-12-26. The APAC sentence was
+reworded for v1.14.2: DeepSeek and Moonshot shipped up to v1.14.1.)
 
 **Evidence** (CI run 51901662461 on `main` at `1eea5e9`; the tests run the
 shipped `config/model_router.yaml` with every key cleared, then set exactly the
@@ -1528,7 +1530,8 @@ ones each case names):
 | Property | Test |
 | :-- | :-- |
 | Each single US or EU key makes every task ready under the default allow-list | `test_provider_config.py::test_any_single_us_or_eu_key_makes_every_task_available` |
-| An APAC key serves only the tasks that list it | `test_provider_config.py::test_an_apac_key_serves_only_the_tasks_that_list_it` |
+| From v1.14.2, no APAC provider ships, and no task lists a provider the router lacks | `test_provider_config.py::test_no_apac_provider_ships_and_every_listed_provider_exists` |
+| The README's example of adding a provider works as written, and that provider serves only the tasks that list it | `test_provider_config.py::test_the_documented_provider_serves_only_the_tasks_that_list_it`, `test_the_documented_provider_is_asked_as_the_readme_says`; negative control `test_negative_control_listed_nowhere_the_documented_provider_serves_nothing` |
 | An unlisted APAC provider is not contacted by default, and is once `apac` is allowed | `test_provider_config.py::test_an_unlisted_apac_provider_is_not_a_fallthrough_by_default`, `test_with_apac_allowed_the_task_falls_through_and_the_ledger_names_it`; negative control `test_negative_control_without_the_allow_list_check_it_falls_through` |
 | Every cloud provider declares a region, and an added provider never widens a residency pin | `test_provider_config.py::test_every_cloud_provider_declares_a_region`, `test_an_added_provider_never_widens_a_residency_pin` |
 | A standard Anthropic key works without a workspace id | `test_provider_config.py::test_a_standard_anthropic_key_synthesizes_with_no_workspace_id`; negative control `test_negative_control_a_required_workspace_header_refuses_a_standard_key` |
@@ -1550,9 +1553,10 @@ provider (`SynthesisReadiness.test.tsx`, in the Frontend Lint job).
   Anthropic key alone ran no task on that release as shipped. v1.14.1 uses
   `claude-sonnet-5`. `docs/RELEASE_CHECKLIST.md` gives each default's status and
   the date it was checked.
-* **Two APAC defaults are no longer offered** at that check: DeepSeek's
-  `deepseek-chat` and Moonshot's `kimi-k2-0711-preview`. Either key needs a
-  current model set as `default_model` in `config/model_router.yaml`.
+* **No model from DeepSeek or Moonshot has been tried.** The models named up to
+  v1.14.1, `deepseek-chat` and `kimi-k2-0711-preview`, are no longer offered, so
+  v1.14.2 removed both providers. The tests on an added provider replace the
+  provider client: they show how it is routed and asked, not that it answers.
 * **Ready means configured, not checked.** Nothing calls a provider to test a
   key or a model before a task uses it.
 * **Two routes in the router, DDL generation and dictionary enrichment, are
