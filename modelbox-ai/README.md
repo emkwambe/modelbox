@@ -171,11 +171,10 @@ forwards to `modelbox-backend:8000`.
 
 ## LLM providers & regional routing
 
-`config/model_router.yaml` spans all major regions: **US** (OpenAI, Anthropic,
-Gemini), **EU-sovereign** (Mistral), **APAC** (DeepSeek, Kimi/Moonshot — cloud;
-Qwen & DeepSeek open-weights locally), and **local/air-gapped** (Ollama, vLLM).
-New providers are pure config — any OpenAI-compatible endpoint uses
-`type: openai_compatible` with a `base_url` + `api_key_env` (no code changes).
+`config/model_router.yaml` ships with **US** (OpenAI, Anthropic, Gemini),
+**EU-sovereign** (Mistral) and **local/air-gapped** (Ollama, vLLM) providers. No
+APAC provider ships. Another provider is configuration, not code: see
+[Adding a provider](#adding-a-provider).
 
 **One US or EU key is enough.** A task uses every provider its chain in the
 router lists that has a key set, in that order. After them it may fall through
@@ -197,14 +196,61 @@ asks for, and any missing or invalid provider setting, named by variable and
 never by value. The backend
 logs the same at start-up.
 
-> **Data-residency note:** the APAC *cloud* providers (DeepSeek, Kimi) are never
-> primaries, and are used only by the tasks whose chains list them, when their
-> key is set. Other tasks never fall through to them unless the operator adds
-> `apac` to `MODELBOX_FALLTHROUGH_REGIONS`. Each task's residency pin
-> (`max_egress_class`) still applies on top. Leave their keys unset to keep
-> schema metadata out of APAC entirely. Sending schema metadata to any third-party cloud
+> **Data-residency note:** as shipped, no task can reach an APAC provider. One
+> that you add is used only by the tasks whose chains list it, unless you also
+> add `apac` to `MODELBOX_FALLTHROUGH_REGIONS`. Each task's residency pin
+> (`max_egress_class`) still applies on top. Sending schema metadata to any third-party cloud
 > has residency/compliance implications — use `AIRGAPPED=true` with local
 > open-weights.
+
+### Adding a provider
+
+Any OpenAI-compatible endpoint can be added. DeepSeek and Moonshot were defaults
+up to v1.14.1 and are added back this way. **ModelBox has not been tried with a
+model either of them offers today**, so try yours before you rely on it.
+
+1. **In `config/model_router.yaml`**, add the provider under `providers:`, and its
+   name to the `fallback` list of each task that may use it. This adds DeepSeek
+   for synthesis only; everything not shown stays as it is:
+
+   ```yaml
+   providers:
+     deepseek_cloud:
+       label: "DeepSeek"
+       region: "apac"
+       type: "openai_compatible"
+       base_url: "https://api.deepseek.com"
+       api_key_env: "DEEPSEEK_API_KEY"
+       default_model: "a-model-deepseek-offers"  # from the provider's own page
+       max_output_tokens: 16000  # no more than the model's own maximum
+       egress: "cloud_apac"
+
+   task_routing:
+     unstructured_doc_parsing:
+       fallback: ["gemini_cloud", "openai_cloud", "deepseek_cloud", "airgapped_vllm"]
+   ```
+
+   For Moonshot, use a name such as `kimi_cloud`, `base_url:
+   "https://api.moonshot.ai/v1"` and `api_key_env: "MOONSHOT_API_KEY"`; the
+   region and egress class are the same.
+2. **Add the key to `.env`**, on a line of its own, under the name `api_key_env`
+   gives: `DEEPSEEK_API_KEY=` and the key.
+3. **Recreate the backend and the worker**, which read both files when they start:
+
+   ```bash
+   docker compose --env-file .env -f docker/docker-compose.appliance.yml up -d --force-recreate modelbox-backend modelbox-worker
+   ```
+4. **Check `GET /health`**: under `providers.tasks`, synthesis lists the provider,
+   and `problems` names a setting that is wrong.
+
+The model must accept a **forced tool call**, which is how ModelBox asks for a
+structured answer, and return at least 8,000 tokens. Some models refuse a forced
+call while their thinking is on; Moonshot documents this for its own. Two optional
+settings in the provider's entry help with models that need them:
+`reasoning_effort`, sent as written, and `output_limit_field:
+"max_completion_tokens"`, for a model that refuses `max_tokens`. The shipped
+OpenAI entry uses both. A provider that no task lists, in a region that is not on `MODELBOX_FALLTHROUGH_REGIONS`, is
+never used.
 
 ## SQL dialects
 

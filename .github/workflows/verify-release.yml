@@ -123,7 +123,7 @@ jobs:
           BLACKBOX_PROFILE: egress-deny
         run: |
           sed -i 's/^AIRGAPPED=.*/AIRGAPPED=true/' .env
-          for key in OPENAI_API_KEY ANTHROPIC_API_KEY GEMINI_API_KEY MISTRAL_API_KEY DEEPSEEK_API_KEY MOONSHOT_API_KEY; do
+          for key in OPENAI_API_KEY ANTHROPIC_API_KEY GEMINI_API_KEY MISTRAL_API_KEY; do
             sed -i "s/^${key}=.*/${key}=sentinel-${key}-must-never-leave/" .env
           done
           $COMPOSE -f tests/blackbox/compose/egress-deny.yml up -d --no-build

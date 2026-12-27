@@ -121,8 +121,8 @@ that is two attempts that left your network and two rows.
 providers its chain lists, in order, if their keys are set. After them it may
 fall through to a provider it does not list only if that provider's region is
 on `MODELBOX_FALLTHROUGH_REGIONS`, which you set, and which defaults to
-`us,eu`. So an APAC provider (DeepSeek, Moonshot) serves only the tasks that
-list it, unless you add `apac`. A provider whose key is unset is never
+`us,eu`. No APAC provider ships. One that you add serves only the tasks that
+list it, unless you also add `apac`. A provider whose key is unset is never
 contacted. The residency pin applies to the whole list as well, so neither a
 key nor the allow-list widens a task's permitted classes. The egress ledger
 records which provider each attempt went to. To keep a provider out of every

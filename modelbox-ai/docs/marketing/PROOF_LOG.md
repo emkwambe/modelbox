@@ -1516,10 +1516,12 @@ did not, or if a failed job is reported as succeeded.
 are set. Beyond those it may fall through only to a provider in a region the
 operator allows, `us` and `eu` by default. With that default, any single US or
 EU key makes every AI task available, as long as its provider still offers the
-model configured for it, and an APAC key serves only the tasks that list its
-provider. When nothing usable is configured, the task fails before any request
+model configured for it. No APAC provider ships, and one that an operator adds
+serves only the tasks that list it, unless the operator also allows its region.
+When nothing usable is configured, the task fails before any request
 and names the variables to set. Start-up and `/health` name the model each task
-asks for." (The model condition was added 2026-12-26.)
+asks for." (The model condition was added 2026-12-26. The APAC sentence was
+reworded for v1.14.2: DeepSeek and Moonshot shipped up to v1.14.1.)
 
 **Evidence** (CI run 51901662461 on `main` at `1eea5e9`; the tests run the
 shipped `config/model_router.yaml` with every key cleared, then set exactly the
@@ -1528,7 +1530,8 @@ ones each case names):
 | Property | Test |
 | :-- | :-- |
 | Each single US or EU key makes every task ready under the default allow-list | `test_provider_config.py::test_any_single_us_or_eu_key_makes_every_task_available` |
-| An APAC key serves only the tasks that list it | `test_provider_config.py::test_an_apac_key_serves_only_the_tasks_that_list_it` |
+| From v1.14.2, no APAC provider ships, and no task lists a provider the router lacks | `test_provider_config.py::test_no_apac_provider_ships_and_every_listed_provider_exists` |
+| The README's example of adding a provider works as written, and that provider serves only the tasks that list it | `test_provider_config.py::test_the_documented_provider_serves_only_the_tasks_that_list_it`, `test_the_documented_provider_is_asked_as_the_readme_says`; negative control `test_negative_control_listed_nowhere_the_documented_provider_serves_nothing` |
 | An unlisted APAC provider is not contacted by default, and is once `apac` is allowed | `test_provider_config.py::test_an_unlisted_apac_provider_is_not_a_fallthrough_by_default`, `test_with_apac_allowed_the_task_falls_through_and_the_ledger_names_it`; negative control `test_negative_control_without_the_allow_list_check_it_falls_through` |
 | Every cloud provider declares a region, and an added provider never widens a residency pin | `test_provider_config.py::test_every_cloud_provider_declares_a_region`, `test_an_added_provider_never_widens_a_residency_pin` |
 | A standard Anthropic key works without a workspace id | `test_provider_config.py::test_a_standard_anthropic_key_synthesizes_with_no_workspace_id`; negative control `test_negative_control_a_required_workspace_header_refuses_a_standard_key` |
@@ -1536,6 +1539,7 @@ ones each case names):
 | Problems are named at start-up and on `/health`, by variable and never by value | `test_provider_config.py::test_startup_logs_each_problem`, `test_health_carries_the_problems_and_the_readiness`, `test_a_padded_key_is_named_and_its_value_is_never_quoted`; negative control `test_negative_control_quoting_a_value_is_caught` |
 | From v1.14.1, start-up and `/health` name the model each task asks for | `test_provider_config.py::test_health_names_the_model_each_task_asks_for`, `test_startup_names_the_model_each_task_asks_for`, `test_startup_logs_each_problem` |
 | Every default model has a dated check against its provider's own pages, and one no longer offered is named in the release notes | `test_release_checklist.py::test_every_default_model_was_checked_for_this_version`, `test_a_model_no_longer_offered_is_named_in_the_release_notes` |
+| From v1.14.2, the request to OpenAI carries the two settings its default model requires, read where the request arrives | `test_openai_request_shape.py::test_the_shipped_openai_entry_sends_a_request_its_model_accepts`; negative controls `test_negative_control_without_either_setting_the_request_is_refused`, `test_negative_control_without_the_permission_the_setting_never_arrives` |
 
 The home page says "ready to synthesize" only when synthesis has a configured
 provider (`SynthesisReadiness.test.tsx`, in the Frontend Lint job).
@@ -1550,9 +1554,22 @@ provider (`SynthesisReadiness.test.tsx`, in the Frontend Lint job).
   Anthropic key alone ran no task on that release as shipped. v1.14.1 uses
   `claude-sonnet-5`. `docs/RELEASE_CHECKLIST.md` gives each default's status and
   the date it was checked.
-* **Two APAC defaults are no longer offered** at that check: DeepSeek's
-  `deepseek-chat` and Moonshot's `kimi-k2-0711-preview`. Either key needs a
-  current model set as `default_model` in `config/model_router.yaml`.
+* **OpenAI's default is `gpt-6-luna` from v1.14.2**, because `gpt-4o`, the default
+  before it, shuts down on 2027-01-14. The stand-in server in the tests refuses
+  what OpenAI refused on 2026-12-26; it cannot show what OpenAI requires later.
+* **`gpt-6-luna` is OpenAI's small, low-cost model.** In three runs of one
+  requirement it gave a sound structure each time, but left the currency out
+  twice and never proposed a customer name or email. `claude-sonnet-5` included
+  all three in each of its three runs. Of two earlier `gpt-6-luna` runs, one also
+  left the currency out, and one proposed a customer name. State the currency and
+  the personal fields you need in the requirement: with both stated, two of two
+  runs put the currency on the fact table and flagged the name and the email as
+  personal data. These runs were made by hand on 2026-12-26, with its reasoning
+  turned off. They are not a benchmark, and no other task has been tried with it.
+* **No model from DeepSeek or Moonshot has been tried.** The models named up to
+  v1.14.1, `deepseek-chat` and `kimi-k2-0711-preview`, are no longer offered, so
+  v1.14.2 removed both providers. The tests on an added provider replace the
+  provider client: they show how it is routed and asked, not that it answers.
 * **Ready means configured, not checked.** Nothing calls a provider to test a
   key or a model before a task uses it.
 * **Two routes in the router, DDL generation and dictionary enrichment, are

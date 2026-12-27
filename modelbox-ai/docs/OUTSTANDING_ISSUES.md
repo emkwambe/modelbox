@@ -1,6 +1,6 @@
 # Outstanding issues
 
-**As of 2026-12-26, `main` at `37b33a3` (the v1.14.1 patch, pull request #52);
+**As of 2026-12-26, `main` at `fe87bf5` (the v1.14.1 records, pull request #53);
 the latest release is v1.14.1**, tagged at `37b33a3`,
 published by the gated release run 52007849043 and verified on the published
 images by Verify Release run 52008276257. Companion to
@@ -105,7 +105,8 @@ an answer. Unchanged since 2026-09-03 except where marked.
 | **A rollback to v1.13.0 loses each synthesis job's provider fields, and that release does not lapse a mapping approval.** Asserted by v1.14.0's `test_rollback.py` and stated in the v1.14.0 notes. Every decision, exception and approval is kept. | On v1.13.0 a mapping edited after its approval still reads `approved`. |
 | **Only the kept-table checks of the rollback test have negative controls.** They have been seen to fail on a downgrade that drops a kept table and on one that changes a kept table's rows (`test_rollback_control.py`). The checks made after the previous release's images start have not been seen to fail. | Those later checks pass in CI, but nothing shows yet that they would catch a fault. |
 | **One egress ledger row can cover up to four requests.** A request sent again after a 429, a 5xx, a timeout or a lost connection stays on its attempt's row (`test_a_failure_that_can_pass_is_sent_again_under_one_row`). PL-008 states it, and the claims guard bars wording that says otherwise. | The ledger shows every prompt sent and where, and is not a count of requests. A row for each resend is planned. |
-| **Two default models are no longer offered, and a third ends soon.** DeepSeek's `deepseek-chat` (2026-07-24) and Moonshot's `kimi-k2-0711-preview` (2026-05-25) are gone; OpenAI's `gpt-4o` shuts down on 2027-01-14 (`docs/RELEASE_CHECKLIST.md`, checked 2026-12-26). | Neither APAC key works until an operator sets a current `default_model`. No replacement has been chosen or tried. |
+| **The OpenAI default has been tried on synthesis only.** `gpt-6-luna`, the default from v1.14.2, completed seven syntheses, with its reasoning turned off. It left the currency out of three of the five whose requirement did not state it (PL-036). Up to v1.14.1 the default is `gpt-4o`, which shuts down on 2027-01-14 (`docs/RELEASE_CHECKLIST.md`). | Paradigm transformation and the trainer ask in the same way and have not been tried with it. From 2027-01-14 an OpenAI key needs v1.14.2 or another `default_model`. |
+| **No model from DeepSeek or Moonshot has been tried.** Both left the shipped router in v1.14.2, because the models it named are no longer offered. README "Adding a provider" adds one back, and a test runs that example with the provider client replaced. | An operator who adds one is the first to try its model. |
 | **`claude-sonnet-5-6` cannot be used.** It refuses a forced tool call, which is how the gateway asks for a structured answer. | The default stays on `claude-sonnet-5`, retired no sooner than 2027-06-30. |
 | **A provider that never answers can hold a job for 12 minutes**: four requests of 180 seconds. The home page stops waiting after 5. | The job goes on, and its page or the API shows how it ended. |
 | **A full downgrade to an empty schema does not work** from migration 0032 on: the decision tables are kept, and their foreign keys stop the earliest migrations. | Rollback to a released version is what is supported and tested. |

@@ -26,8 +26,8 @@ record, the synthesis jobs and the audit events are as they were. The ledgers
 still refuse a change after the previous release has started on them, and an
 approved mapping still returns to draft when it changes.
 
-What the previous release does not do shows it is the previous one: its /health
-names no model for a task.
+The version on /health shows it is the previous release: it is built into the
+image, and this release's /health is first seen to give another one.
 
 ``test_rollback_control.py`` runs the same check on a downgrade that loses
 history, and requires it to fail.
@@ -54,7 +54,7 @@ from conftest import (
 
 pytestmark = pytest.mark.rollback
 
-PREVIOUS = "1.14.0"
+PREVIOUS = "1.14.1"
 PREVIOUS_HEAD = "0034_synthesis_job_provider"
 PUBLISHED = str(ROOT / "tests" / "blackbox" / "compose" / "published.yml")
 RELEASE = {"MODELBOX_RELEASE": PREVIOUS}
@@ -134,11 +134,6 @@ def _approved_mapping(client: httpx.Client, owner: dict[str, str], model: str) -
     return path
 
 
-def _task_models(health: dict) -> list[str]:
-    """The tasks whose entry on /health has a ``model`` field, set or not."""
-    return [task for task, entry in health["providers"]["tasks"].items() if "model" in entry]
-
-
 def _status(response: httpx.Response, what: str) -> str:
     check(response.status_code == 200, f"v{PREVIOUS} {what}: HTTP {response.status_code}")
     return response.json()["document"]["status"]
@@ -154,7 +149,8 @@ def roll_back(client: httpx.Client, world: World, *, downgrade_options: tuple[st
     owner = bearer(token(client, world.owner.email, world.owner.password))
 
     # --- What a person made on this release -------------------------------------
-    assert _task_models(wait_for_health()), "fixture sanity: this release's /health names each task's model"
+    this_version = wait_for_health().get("version")
+    assert this_version and this_version != PREVIOUS, f"fixture sanity: the appliance starts on {this_version}"
     hr = import_fixture(client, world, "oracle/hr.sql", "oracle")["model_id"]
     decision = _signed_off_decision(client, world, owner, hr)
     mapping = _approved_mapping(client, owner, hr)
@@ -195,7 +191,6 @@ def roll_back(client: httpx.Client, world: World, *, downgrade_options: tuple[st
     check(started.returncode == 0, f"v{PREVIOUS} did not start: {started.stderr[-800:]}")
     health = wait_for_health()
     check(health.get("status") == "ok" and health.get("version") == PREVIOUS, f"/health from v{PREVIOUS}: {health}")
-    check(_task_models(health) == [], f"v{PREVIOUS} names a model per task: this is not the previous release")
     at = sql_ok("SELECT version_num FROM alembic_version;")
     check(at == PREVIOUS_HEAD, f"v{PREVIOUS}'s migrate service left the database at {at!r}")
 

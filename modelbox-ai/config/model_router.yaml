@@ -63,8 +63,14 @@ providers:
     region: "us"
     type: "openai"
     api_key_env: "OPENAI_API_KEY"
-    default_model: "gpt-4o"
-    max_output_tokens: 16000  # the model's own maximum is 16,384
+    default_model: "gpt-6-luna"
+    max_output_tokens: 16000
+    # What gpt-6-luna needs. It refuses `max_tokens`, and it takes the forced
+    # tool call the gateway uses only with its reasoning turned off. Both belong
+    # to the model: if you set another one, check them on its own page. A model
+    # that does not reason, such as gpt-4o, needs `reasoning_effort` removed.
+    output_limit_field: "max_completion_tokens"
+    reasoning_effort: "none"
     egress: "cloud"
 
   gemini_cloud:
@@ -92,27 +98,10 @@ providers:
     max_output_tokens: 16000
     egress: "cloud_eu"
 
-  # APAC cloud providers (OpenAI-compatible). Opt-in fallbacks — NOT primaries
-  # for sensitive tasks; see README on data-residency considerations.
-  deepseek_cloud:
-    label: "DeepSeek"
-    region: "apac"
-    type: "openai_compatible"
-    base_url: "https://api.deepseek.com/v1"
-    api_key_env: "DEEPSEEK_API_KEY"
-    default_model: "deepseek-chat"
-    max_output_tokens: 8192  # the model's own maximum
-    egress: "cloud_apac"
-
-  kimi_cloud:
-    label: "Moonshot Kimi"
-    region: "apac"
-    type: "openai_compatible"
-    base_url: "https://api.moonshot.ai/v1"
-    api_key_env: "MOONSHOT_API_KEY"
-    default_model: "kimi-k2-0711-preview"
-    max_output_tokens: 16000
-    egress: "cloud_apac"
+  # No APAC provider ships. To add one (DeepSeek, Moonshot, or any other
+  # OpenAI-compatible endpoint), follow README "Adding a provider": an entry
+  # here with `region: "apac"` and `egress: "cloud_apac"`, its name in the chain
+  # of each task that may use it, and its key in .env.
 
   local_ollama:
     label: "Ollama"
@@ -172,16 +161,16 @@ egress_policy:
 # The declarations below are all `cloud`, which is the truthful statement about
 # where these chains route today — the pin strips nothing. Tightening a task is
 # a product decision, not a mechanical one; the mechanism is here and tested,
-# and `unstructured_doc_parsing` (customer PRD text, with an APAC fallback) is
-# the first one worth a decision.
+# and `unstructured_doc_parsing` (customer PRD text) is the first one worth a
+# decision.
 #
 # A chain is a **preference**, and fall-through beyond it is limited by region.
 # The gateway tries the providers listed here that are configured, in this
 # order, then every other configured cloud provider whose `region` is on
 # MODELBOX_FALLTHROUGH_REGIONS (default `us,eu`), in the order of the providers
 # block. A configured key is not consent to send every task to that provider:
-# APAC providers are used only by tasks that list them, unless the operator
-# adds `apac`. A cloud provider is configured when its `api_key_env` is set;
+# an APAC provider that an operator adds is used only by tasks that list it,
+# unless the operator also allows `apac`. A cloud provider is configured when its `api_key_env` is set;
 # one with no key variable (a local runtime) is tried where it is listed.
 # Residency pins and air-gapped mode apply to the whole list, so an added
 # provider never widens a pin. With no configured provider, a task fails
@@ -190,17 +179,12 @@ egress_policy:
 # -----------------------------------------------------------------------------
 task_routing:
   # Unstructured PRD/BRD parsing -> high-reasoning, large-context model.
-  # Kimi's long context is a strong fallback for very large documents.
   unstructured_doc_parsing:
     label: "synthesis"
     primary: "anthropic_cloud"
-    # `gemini_cloud` leads the fallback because it is the only chain member with
-    # a working credential on this deployment; the previous chain exhausted all
-    # four providers in 23s (anthropic: invalid key, openai: no credits, kimi:
-    # no key configured, airgapped_vllm: not shipped). Synthesis is the only
-    # caller of this route, so an unreachable chain here means no synthesis
-    # at all.
-    fallback: ["gemini_cloud", "openai_cloud", "kimi_cloud", "airgapped_vllm"]
+    # Synthesis is the only caller of this route, so an unreachable chain here
+    # means no synthesis at all.
+    fallback: ["gemini_cloud", "openai_cloud", "airgapped_vllm"]
     temperature: 0.1
     max_egress_class: "cloud"
 
@@ -221,16 +205,15 @@ task_routing:
   schema_reasoning_and_erd:
     label: "paradigm transformation"
     primary: "anthropic_cloud"
-    fallback: ["openai_cloud", "deepseek_cloud", "airgapped_vllm"]
+    fallback: ["openai_cloud", "airgapped_vllm"]
     temperature: 0.0
     max_egress_class: "cloud"
 
   # High-volume SQL DDL generation & dialect transpilation -> fast code model.
-  # DeepSeek is a cost-effective, code-strong fallback here.
   ddl_code_generation:
     label: "DDL generation"
     primary: "local_ollama"
-    fallback: ["deepseek_cloud", "openai_cloud", "mistral_cloud"]
+    fallback: ["openai_cloud", "mistral_cloud"]
     temperature: 0.0
     max_egress_class: "cloud"
 
@@ -238,7 +221,7 @@ task_routing:
   data_dictionary_enrichment:
     label: "dictionary enrichment"
     primary: "local_ollama"
-    fallback: ["gemini_cloud", "kimi_cloud", "openai_cloud"]
+    fallback: ["gemini_cloud", "openai_cloud"]
     temperature: 0.3
     max_egress_class: "cloud"
 
