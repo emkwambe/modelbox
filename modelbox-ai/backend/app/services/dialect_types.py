@@ -18,9 +18,10 @@ The PostgreSQL and DuckDB lists are checked against the engines themselves:
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, ClassVar, Literal
 
 from sqlglot import exp
+from sqlglot.dialects.snowflake import Snowflake
 
 from app.services.sql_fragments import (
     DEFAULT_DIALECT,
@@ -28,6 +29,29 @@ from app.services.sql_fragments import (
     data_type_problem,
     default_problem,
 )
+
+
+class SnowflakeAsDocumented(Snowflake):
+    """Snowflake, with its timestamp types spelled as its documentation lists them.
+
+    SQLGlot writes ``TIMESTAMPNTZ``, ``TIMESTAMPLTZ`` and ``TIMESTAMPTZ``.
+    Snowflake takes those too, but a linter that holds to the documented names,
+    such as sqlfluff, refuses them.
+    """
+
+    class Generator(Snowflake.Generator):  # type: ignore[valid-type,misc]  # SQLGlot sets it at run time
+        TYPE_MAPPING: ClassVar[dict[Any, str]] = {
+            **Snowflake.Generator.TYPE_MAPPING,
+            exp.DataType.Type.TIMESTAMPNTZ: "TIMESTAMP_NTZ",
+            exp.DataType.Type.TIMESTAMPLTZ: "TIMESTAMP_LTZ",
+            exp.DataType.Type.TIMESTAMPTZ: "TIMESTAMP_TZ",
+        }
+
+
+def writer_for(dialect: str) -> str | type[Snowflake]:
+    """What SQLGlot is asked to write for ``dialect`` in every exported file."""
+    return SnowflakeAsDocumented if dialect == "snowflake" else dialect
+
 
 # A computed column's placeholder, not a type (`ddl_export.COMPUTED`).
 _COMPUTED = "COMPUTED"

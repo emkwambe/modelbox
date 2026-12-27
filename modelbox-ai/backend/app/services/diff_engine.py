@@ -28,6 +28,7 @@ from app.schemas.data_model import (
     RelationshipSchema,
     SynthesizedModel,
 )
+from app.services.dialect_types import writer_for
 
 #: Every kind of difference :func:`compare` reports.
 CHANGE_KINDS = (
@@ -452,7 +453,7 @@ class DiffEngine:
 
     def _transpile(self, sql: str) -> str:
         try:
-            out = sqlglot.transpile(sql, write=self._dialect)
+            out = sqlglot.transpile(sql, write=writer_for(self._dialect))
             return (out[0] if out else sql) + ";"
         except Exception:  # noqa: BLE001 - fall back to raw DDL on parse failure
             return sql + ";"

@@ -39,6 +39,7 @@ from app.services.dialect_types import (
     read_default,
     read_type,
     unknown_type,
+    writer_for,
 )
 
 # Which table-level features each target accepts in CREATE TABLE and as
@@ -179,7 +180,7 @@ def translate_check(
         if problem is not None:
             return None, problem
     try:
-        written = condition.sql(dialect=target)
+        written = condition.sql(dialect=writer_for(target))
     except sqlglot.errors.SqlglotError:
         return None, f"does not translate from {source} to {target}"
     if _single_condition(f"SELECT 1 WHERE ({written})", target) is None:
@@ -404,11 +405,11 @@ def _fit_type(column: exp.ColumnDef, entity: str, target: str, gaps: list[Export
         return mapping.replacement
     unmapped = _UNMAPPED.get((source, target), {}).get(name) or _UNMAPPED.get((None, target), {}).get(name)
     if unmapped is not None:
-        written = kind.sql(dialect=target)
+        written = kind.sql(dialect=writer_for(target))
         column.set("kind", exp.DataType.build(unmapped[0], dialect=target))
         gaps.append(ExportGap("data_type", entity, f"{column.name} {written}: {unmapped[1]}"))
         return None
-    written = kind.sql(dialect=target)
+    written = kind.sql(dialect=writer_for(target))
     params = kind.expressions
     if params and all(isinstance(p, exp.DataTypeParam) and p.name.upper() == "MAX" for p in params) \
             and target == "postgres":
@@ -572,7 +573,7 @@ def _state_identity(column_def: exp.ColumnDef, column: ColumnSchema, entity: str
     generated.append(SequenceSchema(name=name, start=identity.start, increment=identity.increment))
     default = sqlglot.parse_one(f"SELECT nextval('{name}')", read="postgres").expressions[0]
     column_def.append("constraints", exp.ColumnConstraint(kind=exp.DefaultColumnConstraint(this=default)))
-    written = kind.sql(dialect=target) if isinstance(kind, exp.DataType) else "its type"
+    written = kind.sql(dialect=writer_for(target)) if isinstance(kind, exp.DataType) else "its type"
     gaps.append(ExportGap("identity", entity, "; ".join([
         (f"{column.name} {declared} on {written}: PostgreSQL allows an identity column only on smallint, integer "
          f"or bigint, so it is emitted as DEFAULT nextval('{name}') with the same start and increment"),
@@ -742,7 +743,7 @@ def plan_generated(column: ColumnSchema, entity: EntitySchema, source: str, targ
         node.replace(written_as)
     expression = concatenate_strings(expression)
     try:
-        rendered = expression.sql(dialect=target)
+        rendered = expression.sql(dialect=writer_for(target))
         reparsed = sqlglot.parse_one(f"SELECT {rendered}", read=target)
     except sqlglot.errors.SqlglotError:
         return f"{declared}: does not translate from {source} to {target}; not emitted"
@@ -801,7 +802,7 @@ def column_type(column: ColumnSchema, entity: EntitySchema, source: str, target:
     _serial_as_integer(column_def)
     _state_nullable(column_def, column, entity, source, target)
     kind = column_def.args.get("kind")
-    return kind.sql(dialect=target) if isinstance(kind, exp.DataType) else column.data_type
+    return kind.sql(dialect=writer_for(target)) if isinstance(kind, exp.DataType) else column.data_type
 
 
 # Targets that add a foreign key to an existing table with ALTER TABLE.
@@ -814,7 +815,7 @@ def _alter_foreign_key(table: str, clause: str, target: str) -> str:
     tree = sqlglot.parse_one(statement, read=target)
     if not isinstance(tree, exp.Alter):
         raise DdlExportError(f"foreign key {statement!r} does not parse as {target}")
-    return tree.sql(dialect=target)
+    return tree.sql(dialect=writer_for(target))
 
 
 def _constraint_node(text: str, target: str) -> exp.Expression:
@@ -1005,7 +1006,7 @@ def build_ddl(model: SynthesizedModel, target: str, source: str,
             tree.this.append("expressions", _constraint_node(clause, target))
         if compared and (source, target) in _COLLATION_DIFFERS:
             gaps.append(ExportGap("collation", name, _COLLATION_DIFFERS[(source, target)] + "; ".join(compared)))
-        tables.append(tree.sql(dialect=target, pretty=True))
+        tables.append(tree.sql(dialect=writer_for(target), pretty=True))
         created.add(name)
 
         descriptions = _descriptions(entity, emitted)
