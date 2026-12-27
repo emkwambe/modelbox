@@ -26,11 +26,16 @@ it up: to a database you register, to read its schema, and to your identity
 provider, to fetch the keys that verify its tokens. ModelBox is a data
 *modelling* tool — it works on schemas, not on your rows.
 
-**Your browser makes one kind of request the appliance does not.** The viewer that shows
+**The web interface loads everything it runs from the appliance (PL-010).** Our
+CI records every request the browser makes while it works through the product, and
+fails on one to any other host.
+
+~~**Your browser makes one kind of request the appliance does not.** The viewer that shows
 generated files loads its editor code from a public content network,
 `cdn.jsdelivr.net`. It fetches code and sends no model content. In a
 browser that cannot reach that address the viewer does not load; the files can
-still be downloaded.
+still be downloaded.~~ **Struck 2026-12-27:** true of v1.14.2 and earlier. In
+later releases the editor is part of the frontend image.
 
 **Configuration C proves the appliance needs no outbound connection to start or
 run (PL-010).** Our CI installs it with every service except the web UI on a
@@ -66,11 +71,17 @@ person types is sent as typed, so keep data values out of it.
 > can import a provider SDK, exactly one function inside it reaches the client,
 > and the ledger write precedes every statement in that function that does. All
 > three are asserted by tests, so another path to a provider added later fails the
-> build rather than escaping the record. **Each attempt is its own row**, a new
-> attempt after an invalid answer included. A request sent again after a
-> temporary failure (a 429, a 5xx, a timeout or a lost connection) stays on its
-> attempt's row, so **one row can cover up to four requests**, all with the same
-> prompt to the same provider. The ledger is not a count of requests.
+> build rather than escaping the record. **Each request that carries a prompt is
+> its own attempt**, one after an invalid answer and one sent again after a
+> temporary failure (a 429, a 5xx, a timeout or a lost connection) included. A
+> provider's redirect is not followed. With an Ollama provider, a library also
+> looks up the model's details by name; that lookup carries no prompt and is not
+> in the ledger.
+>
+> ~~A request sent again after a temporary failure stays on its attempt's row, so
+> **one row can cover up to four requests**, all with the same prompt to the same
+> provider. The ledger is not a count of requests.~~ **Struck 2026-12-27:** true
+> of v1.14.2 and earlier, and of the rows they wrote.
 
 **The ledger stores a prompt's SHA-256 and its length, never its text**
 (`test_the_ledger_does_not_store_the_prompt`). You can prove two requests
@@ -291,6 +302,9 @@ cd backend
 .venv/Scripts/python -m pytest tests/test_egress_choke_point.py \
   tests/test_airgap_routing.py tests/test_egress_residency_and_failover.py \
   tests/test_egress_attribution.py tests/test_egress_ledger_view.py -v
+
+# One attempt per request, counted at a local server standing in for the provider
+.venv/Scripts/python -m pytest tests/test_ledger_counts_requests.py -v
 
 # The ledgers against a real PostgreSQL, by raw SQL rather than through the ORM
 .venv/Scripts/python -m pytest tests/test_migration_0015_egress_audit.py \

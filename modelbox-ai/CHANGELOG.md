@@ -3,6 +3,22 @@
 One entry per version. Each release's full notes, breaking changes and upgrade
 steps are in `docs/RELEASE_NOTES_v<version>.md`; this file is the index.
 
+## Unreleased
+
+No migration and no required configuration change. **Compatibility:** a provider's redirect
+is no longer followed, so a `base_url` in your router file must be the provider's own
+address; the backend does not call a provider if `DISABLE_AIOHTTP_TRANSPORT` is set; and
+Snowflake DDL spells three timestamp types differently (below).
+
+- **Egress ledger:** each request that carries a prompt is an attempt of its own, one sent
+  again after a temporary failure included. Rows written by earlier releases can cover up
+  to four requests.
+- **File viewer:** its editor is part of the frontend image, and the web interface loads
+  nothing from another host. The editor adds about 4 MB of files, fetched when a viewer
+  is first opened.
+- **Snowflake export:** timestamps are written `TIMESTAMP_NTZ`, `TIMESTAMP_LTZ` and
+  `TIMESTAMP_TZ`, as Snowflake documents them, in DDL, dbt and migration scripts.
+
 ## v1.14.2 — 2026-12-26
 
 Full notes: [`docs/RELEASE_NOTES_v1.14.2.md`](docs/RELEASE_NOTES_v1.14.2.md).
