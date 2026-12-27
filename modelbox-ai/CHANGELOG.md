@@ -7,17 +7,25 @@ steps are in `docs/RELEASE_NOTES_v<version>.md`; this file is the index.
 
 No migration and no required configuration change. **Compatibility:** a provider's redirect
 is no longer followed, so a `base_url` in your router file must be the provider's own
-address; the backend does not call a provider if `DISABLE_AIOHTTP_TRANSPORT` is set; and
-Snowflake DDL spells three timestamp types differently (below).
+address; no AI task runs if `DISABLE_AIOHTTP_TRANSPORT` is set; and Snowflake DDL spells
+three timestamp types differently (below).
 
 - **Egress ledger:** each request that carries a prompt is an attempt of its own, one sent
   again after a temporary failure included. Rows written by earlier releases can cover up
   to four requests.
+- **Provider redirects are no longer followed.** A redirect counts as a refusal: the
+  next provider in the task's chain is tried, if there is one, and the log says to set
+  `base_url` if the provider's address has changed.
+- **`DISABLE_AIOHTTP_TRANSPORT`:** with it set, nothing is sent to an AI provider, because
+  the requests could not be counted. Each AI task fails with a message that names the
+  variable, and so do `/health` and the start-up log.
 - **File viewer:** its editor is part of the frontend image, and the web interface loads
   nothing from another host. The editor adds about 4 MB of files, fetched when a viewer
   is first opened.
 - **Snowflake export:** timestamps are written `TIMESTAMP_NTZ`, `TIMESTAMP_LTZ` and
-  `TIMESTAMP_TZ`, as Snowflake documents them, in DDL, dbt and migration scripts.
+  `TIMESTAMP_TZ`, as Snowflake documents them, in DDL, dbt and migration scripts. A
+  structured type that the DDL export writes without the types inside it, such as
+  `ARRAY(INT)`, is a named export gap, and a lint warning on a Snowflake model.
 
 ## v1.14.2 — 2026-12-26
 

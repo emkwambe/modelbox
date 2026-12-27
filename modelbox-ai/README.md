@@ -232,7 +232,8 @@ model either of them offers today**, so try yours before you rely on it.
 
    For Moonshot, use a name such as `kimi_cloud`, `base_url:
    "https://api.moonshot.ai/v1"` and `api_key_env: "MOONSHOT_API_KEY"`; the
-   region and egress class are the same.
+   region and egress class are the same. `base_url` must be the provider's own
+   address: a redirect from it is not followed.
 2. **Add the key to `.env`**, on a line of its own, under the name `api_key_env`
    gives: `DEEPSEEK_API_KEY=` and the key.
 3. **Recreate the backend and the worker**, which read both files when they start:
