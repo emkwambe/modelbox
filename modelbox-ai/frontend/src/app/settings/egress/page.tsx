@@ -131,8 +131,9 @@ export default function EgressLedgerPageView() {
       </div>
       <p style={{ color: color.neutral[600], maxWidth: '68ch', marginTop: 8 }}>
         Every prompt this appliance sent to a model provider, recorded before it
-        was sent. A request sent again after a temporary failure stays on the same
-        row. Prompt text is never stored — only its SHA-256 and length.
+        was sent. A request sent again after a temporary failure is an attempt of
+        its own; in rows written by v1.14.2 or earlier, it stays on the first
+        attempt. Prompt text is never stored — only its SHA-256 and length.
       </p>
 
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '20px 0 12px' }}>

@@ -1,7 +1,7 @@
 # Outstanding issues
 
-**As of 2026-12-26, `main` at `0f63b55` (the v1.14.2 patch, pull request #54);
-the latest release is v1.14.2**, tagged at `0f63b55`,
+**As of 2026-12-27, `main` at `2e54a71` (the records for v1.14.2, pull request
+#55); the latest release is v1.14.2**, tagged at `0f63b55`,
 published by the gated release run 52050225201 and verified on the published
 images by Verify Release run 52050588756. Companion to
 `BUILD_EVIDENCE_REVIEW.md`, which argues the evidence; this one is the list.
@@ -104,7 +104,9 @@ an answer. Unchanged since 2026-09-03 except where marked.
 | **The home page does not link Import, Mapping or Drift.** | They are reached by address or from the canvas. |
 | **A rollback to v1.13.0 loses each synthesis job's provider fields, and that release does not lapse a mapping approval.** Asserted by v1.14.0's `test_rollback.py` and stated in the v1.14.0 notes. Every decision, exception and approval is kept. | On v1.13.0 a mapping edited after its approval still reads `approved`. |
 | **Only the kept-table checks of the rollback test have negative controls.** They have been seen to fail on a downgrade that drops a kept table and on one that changes a kept table's rows (`test_rollback_control.py`). The checks made after the previous release's images start have not been seen to fail. | Those later checks pass in CI, but nothing shows yet that they would catch a fault. |
-| **One egress ledger row can cover up to four requests.** A request sent again after a 429, a 5xx, a timeout or a lost connection stays on its attempt's row (`test_a_failure_that_can_pass_is_sent_again_under_one_row`). PL-008 states it, and the claims guard bars wording that says otherwise. | The ledger shows every prompt sent and where, and is not a count of requests. A row for each resend is planned. |
+| ~~**One egress ledger row can cover up to four requests.** A request sent again after a 429, a 5xx, a timeout or a lost connection stays on its attempt's row. PL-008 states it, and the claims guard bars wording that says otherwise.~~ **Struck 2026-12-27**, for releases after v1.14.2: each request is an attempt of its own (`test_every_resend_is_an_attempt_of_its_own`). | ~~The ledger shows every prompt sent and where, and is not a count of requests. A row for each resend is planned.~~ Rows written by v1.14.2 or earlier keep the limit. |
+| **For an Ollama provider, a library looks up the model's details outside the ledger.** The request holds the model's name and no prompt (`test_the_lookup_the_ledger_does_not_hold_carries_no_prompt`), and goes to `OLLAMA_API_BASE` or `localhost:11434`, not to the router file's address (PL-008). | Set `OLLAMA_API_BASE` to your Ollama server if it is not on `localhost`. |
+| **A Snowflake structured type loses its element types in the DDL export.** `ARRAY(INT)` is written `ARRAY`, `OBJECT(a INT)` is written `OBJECT`, and `MAP(VARCHAR, INT)` is written `MAP`. Strict expected failures in `test_snowflake_type_round_trip.py` hold the three cases. | The file does not say so. Restore the element types by hand. |
 | **The OpenAI default has been tried on synthesis only.** `gpt-6-luna`, the default from v1.14.2, completed seven syntheses, with its reasoning turned off. It left the currency out of three of the five whose requirement did not state it (PL-036). Up to v1.14.1 the default is `gpt-4o`, which shuts down on 2027-01-14 (`docs/RELEASE_CHECKLIST.md`). | Paradigm transformation and the trainer ask in the same way and have not been tried with it. From 2027-01-14 an OpenAI key needs v1.14.2 or another `default_model`. |
 | **No model from DeepSeek or Moonshot has been tried.** Both left the shipped router in v1.14.2, because the models it named are no longer offered. README "Adding a provider" adds one back, and a test runs that example with the provider client replaced. | An operator who adds one is the first to try its model. |
 | **`claude-sonnet-5-6` cannot be used.** It refuses a forced tool call, which is how the gateway asks for a structured answer. | The default stays on `claude-sonnet-5`, retired no sooner than 2027-06-30. |

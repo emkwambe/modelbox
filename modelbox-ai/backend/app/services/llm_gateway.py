@@ -40,6 +40,7 @@ from app.services.egress_ledger import (
     prompt_digest,
     usage_tokens,
 )
+from app.services.provider_transport import install, one_request
 
 logger = logging.getLogger(__name__)
 
@@ -243,9 +244,10 @@ _REPORTING_PRECEDENCE: tuple[type[LLMRouterError], ...] = (
 
 
 # Instructor and LiteLLM each make exactly one request per call; the gateway
-# owns every retry. A schema re-ask (`_call_with_schema_retries`) is a new
-# attempt with its own ledger row. A resend after a transient failure
-# (`_call_provider`) stays under the row of the attempt it repeats.
+# owns every retry. A schema re-ask (`_call_with_schema_retries`) and a resend
+# after a transient failure (`_call_with_resends`) are each a new attempt with
+# its own ledger row. `provider_transport` holds the clients to one request per
+# attempt, because these two settings do not stop every resend of LiteLLM's.
 _INSTRUCTOR_MAX_RETRIES = 0
 _LITELLM_NUM_RETRIES = 0
 
@@ -452,6 +454,8 @@ def classify_provider_failure(exc: BaseException) -> type[LLMRouterError]:
     if status is not None and status >= 400:
         default = ProviderRateLimitError if status >= 500 else ProviderBadRequestError
         return _STATUS_CLASSES.get(status, default)
+    if status is not None and status >= 300:
+        return ProviderBadRequestError  # a redirect, which is not followed (`provider_transport`)
     for link in reversed(_exception_chain(exc)):
         for klass in type(link).__mro__:
             mapped = _FAILURE_SIGNATURES.get(klass.__name__)
@@ -521,7 +525,10 @@ class LLMGateway:
             import instructor
             import litellm
             from litellm import acompletion
+            from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler
 
+            # Before the first request, so every client it makes is counted.
+            install(AsyncHTTPHandler)
             # Drop provider-unsupported params instead of erroring — e.g. Claude 5
             # reasoning models only accept temperature=1, so a configured
             # temperature=0.0 is silently dropped rather than 400-ing.
@@ -854,16 +861,12 @@ class LLMGateway:
         call_kwargs: dict[str, Any],
         trace: ProviderTrace | None = None,
     ) -> TModel:
-        """Make one provider attempt, recorded on every path through it.
+        """Send one request to one provider, recorded on every path through it.
 
-        The request is sent again, up to ``num_retries`` times, only after a
-        transient failure: a 429, a 5xx, a timeout or a lost connection. A
-        refusal (400, 401, 403, 404, 413) fails at once, because the same
-        request would be refused again. **Every resend is under this attempt's
-        one ledger row**, so a row can stand for up to ``1 + num_retries``
-        requests, all with the same prompt to the same provider; the log names
-        each. Schema re-asks happen one level up, each through here with its
-        own attempt.
+        One attempt is one ledger row and at most one HTTP request:
+        ``one_request`` refuses a second, whichever client library tries it.
+        Resends and schema re-asks happen above this method, each through here
+        with an attempt of its own.
 
         **This is the only method in the application that touches
         ``self.client``, and that is a tested property**
@@ -898,27 +901,15 @@ class LLMGateway:
         # Here, so a provider is traced exactly when the ledger has its ATTEMPT row.
         if trace is not None:
             trace.contacting(attempt.provider)
-        resends_left = self._transient_retries()
         try:
-            while True:
-                try:
-                    result: TModel = await self.client.chat.completions.create(
-                        response_model=response_model,
-                        messages=messages,
-                        temperature=temperature,
-                        max_retries=_INSTRUCTOR_MAX_RETRIES,
-                        **call_kwargs,
-                    )
-                    break
-                except Exception as exc:
-                    if resends_left == 0 or not _is_transient(exc):
-                        raise
-                    resends_left -= 1
-                    logger.warning(
-                        "Provider '%s' failed for task '%s' and may recover (status %s); "
-                        "sending the request again",
-                        attempt.provider, attempt.task, _http_status(exc),
-                    )
+            with one_request():
+                result: TModel = await self.client.chat.completions.create(
+                    response_model=response_model,
+                    messages=messages,
+                    temperature=temperature,
+                    max_retries=_INSTRUCTOR_MAX_RETRIES,
+                    **call_kwargs,
+                )
         except Exception as exc:
             # The classification goes in the ledger, not just the log. "Which
             # provider failed and why" is an operator question, and the answer
@@ -945,6 +936,50 @@ class LLMGateway:
         )
         return result
 
+    async def _call_with_resends(
+        self,
+        *,
+        new_attempt: Callable[[], EgressAttempt],
+        permitted_egress: frozenset[str],
+        response_model: type[TModel],
+        messages: list[dict[str, Any]],
+        temperature: float,
+        call_kwargs: dict[str, Any],
+        trace: ProviderTrace | None = None,
+    ) -> TModel:
+        """The same request, sent again up to ``num_retries`` times.
+
+        Only after a transient failure: a 429, a 5xx, a timeout or a lost
+        connection. A refusal (400, 401, 403, 404, 413) fails at once, because
+        the same request would be refused again. Each send goes through
+        `_call_provider` with an attempt of its own, so the ledger is written
+        before each, and one it cannot record is not sent.
+        """
+        resends_left = self._transient_retries()
+        while True:
+            attempt = new_attempt()
+            try:
+                return await self._call_provider(
+                    attempt=attempt,
+                    permitted_egress=permitted_egress,
+                    response_model=response_model,
+                    messages=messages,
+                    temperature=temperature,
+                    call_kwargs=call_kwargs,
+                    trace=trace,
+                )
+            except (EgressLedgerError, EgressResidencyError, EgressPolicyError):
+                raise
+            except Exception as exc:
+                if resends_left == 0 or not _is_transient(exc):
+                    raise
+                resends_left -= 1
+                logger.warning(
+                    "Provider '%s' failed for task '%s' and may recover (status %s); "
+                    "sending the request again",
+                    attempt.provider, attempt.task, _http_status(exc),
+                )
+
     async def _call_with_schema_retries(
         self,
         *,
@@ -959,7 +994,7 @@ class LLMGateway:
     ) -> TModel:
         """One provider: a request, then up to ``max_retries`` schema re-asks.
 
-        Every request goes through `_call_provider` with an attempt of its own,
+        Every request goes through `_call_with_resends` with attempts of its own,
         so the ledger holds one ATTEMPT and one outcome for each request that
         left. Only a schema failure is retried here. Anything else goes straight
         back to the failover loop, which classifies it.
@@ -973,8 +1008,8 @@ class LLMGateway:
         # Clamped as Instructor clamped it: a negative budget is one request.
         for retries_left in range(max(max_retries, 0), -1, -1):
             try:
-                return await self._call_provider(
-                    attempt=new_attempt(),
+                return await self._call_with_resends(
+                    new_attempt=new_attempt,
                     permitted_egress=permitted_egress,
                     response_model=response_model,
                     messages=request,
@@ -1040,8 +1075,8 @@ class LLMGateway:
         # are exactly three call sites into this method (synthesis_engine,
         # paradigm_translator, trainer_service). The append-only ledger (B3,
         # D3) is written in `_call_provider`, so that each provider in a
-        # failover chain, and each schema re-ask to one provider, is recorded
-        # as the separate request it is. Prompt masking previously sat here
+        # failover chain, and each schema re-ask or resend to one provider, is
+        # recorded as the separate request it is. Prompt masking previously sat here
         # and did nothing; see Settings.mask_metadata_in_prompts.
         messages.append({"role": "user", "content": prompt})
 

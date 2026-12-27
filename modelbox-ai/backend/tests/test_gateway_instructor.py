@@ -15,7 +15,7 @@ auth failure is `ProviderAuthError` and not a schema error.
 `max_retries=0`, and the gateway re-asks after a schema failure itself, so each
 re-ask is an ATTEMPT with its own outcome. Invalid JSON twice and then valid
 JSON is three requests, and three attempt rows. (A resend after a transient
-failure is not a re-ask, and stays under one row: `test_provider_refusals.py`.)
+failure is an attempt of its own too: `test_ledger_counts_requests.py`.)
 
 Negative controls (Amendment 2), each disabling exactly the fix in-process:
 without the chain walk the same exception classifies as a schema error; with

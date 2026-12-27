@@ -1,9 +1,8 @@
 """The egress ledger sink (D3, D4).
 
-Every attempt to have a provider answer a prompt is recorded here, from inside
-the gateway choke point. An attempt is one row before the first request; a
-request the gateway sends again after a transient failure stays under it, so one
-row can stand for up to four requests (the router's ``num_retries`` plus one).
+Every request to have a provider answer a prompt is recorded here, from inside
+the gateway choke point: one ATTEMPT row before it is sent, a schema re-ask and a
+resend after a transient failure included (``test_ledger_counts_requests``).
 The import scan in ``tests/test_egress_choke_point.py`` proves the choke point
 is the only path to a provider, so ledger completeness is a structural property
 rather than a claim about call sites someone has to keep checking.

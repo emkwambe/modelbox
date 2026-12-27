@@ -7,7 +7,8 @@ not where the gateway believes it sent one.
 - **A refusal is one request.** 400, 401, 403, 404 and 413 would be refused
   again, so none is sent twice.
 - **A failure that can pass is sent again**, up to the router's ``num_retries``:
-  a 429, a 5xx or a timeout. Every resend is under the attempt's one ledger row.
+  a 429, a 5xx or a timeout. Every resend is an attempt with its own ledger row
+  (``test_ledger_counts_requests`` holds that for every provider type).
 - **Each refusal is read as what it is**, by the provider's own HTTP status, and
   gets a plain message naming what an operator should check.
 - **The output limit** the router declares is in the request that arrives.
@@ -203,7 +204,7 @@ async def test_negative_control_without_the_status_a_refusal_is_misread(
 
 
 @pytest.mark.parametrize("status", [429, 500, 503, 529, 0])
-async def test_a_failure_that_can_pass_is_sent_again_under_one_row(
+async def test_a_failure_that_can_pass_is_sent_again_each_with_its_own_row(
     status: int, providers: list[FakeProvider], tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     # Attached here: another test's logging configuration may stop propagation.
@@ -214,7 +215,7 @@ async def test_a_failure_that_can_pass_is_sent_again_under_one_row(
         llm_gateway.logger.removeHandler(caplog.handler)
     assert len(provider.requests) == 1 + NUM_RETRIES
     _check_read_as(failure, ProviderRateLimitError)
-    assert ledger.events() == ["ATTEMPT", "FAILURE"], "every resend is under one row"
+    assert ledger.events() == ["ATTEMPT", "FAILURE"] * (1 + NUM_RETRIES)
     resends = {id(r) for r in caplog.records if "sending the request again" in r.getMessage()}
     assert len(resends) == NUM_RETRIES, "the log names each resend"
 
@@ -225,7 +226,7 @@ async def test_a_failure_that_passes_is_answered(
     provider, ledger, failure = await _ask(providers, tmp_path, 529, 429, 200)
     assert failure is None
     assert len(provider.requests) == 3
-    assert ledger.events() == ["ATTEMPT", "SUCCESS"]
+    assert ledger.events() == ["ATTEMPT", "FAILURE", "ATTEMPT", "FAILURE", "ATTEMPT", "SUCCESS"]
 
 
 async def test_a_refusal_after_a_passing_failure_stops_there(

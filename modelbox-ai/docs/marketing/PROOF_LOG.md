@@ -283,20 +283,28 @@ writes a file into the project that the exporter did not emit.
 
 ## PL-008 — Nothing reaches a model provider without being recorded first
 
-**Claim** (reworded 2026-12-26): "Nothing is sent to a language model provider
-until the attempt is written to a ledger. A schema re-ask is a new attempt with
-its own row. A request sent again after a temporary failure stays on the row of
-the attempt it repeats, so one row can cover up to four requests. If the row
-cannot be written, nothing is sent. No code outside the single gateway can reach
-a provider; that is enforced structurally, not by review. The application cannot
-rewrite the ledger: its database role may read and add rows, and nothing else,
-which is proven against the running appliance."
+**Claim** (restored 2026-12-27, for releases after v1.14.2): "Every request that
+carries a prompt to a language model provider is written to a ledger *before* it
+is sent: one attempt per request, with a schema re-ask and a request sent again
+after a temporary failure each counted. If the attempt cannot be written, the
+request is not made. No code outside the single gateway can reach a provider;
+that is enforced structurally, not by review. The application cannot rewrite the
+ledger: its database role may read and add rows, and nothing else, which is
+proven against the running appliance."
+
+~~"Nothing is sent to a language model provider until the attempt is written to a
+ledger. A schema re-ask is a new attempt with its own row. A request sent again
+after a temporary failure stays on the row of the attempt it repeats, so one row
+can cover up to four requests. If the row cannot be written, nothing is
+sent."~~ **Struck 2026-12-27:** this wording of 2026-12-26 is the one for
+v1.14.2 and earlier. Each request now has an attempt of its own.
 
 ~~"Every HTTP request this appliance sends to a language model provider is
 written to a ledger *before* it is sent: one row per request, a schema re-ask
 included, and if the row cannot be written the request is not made."~~ **Struck
 2026-12-26:** this wording of 2026-09-28 did not count a request sent again
-after a failure. Do not use it, in this form or shortened.
+after a failure. The claim above replaces it, and says "carries a prompt"
+because of the lookup named in the limits.
 
 **Evidence:** `test_egress_choke_point.py`, five tests carrying the structure:
 
@@ -323,7 +331,19 @@ the provider, under the real Instructor and LiteLLM:
 | Property | Test |
 | :-- | :-- |
 | A refusal (400, 401, 403, 404, 413) is one request and one attempt | `test_provider_refusals.py::test_a_refusal_is_one_request_and_says_what_to_check`; negative control `test_negative_control_resending_every_failure_repeats_a_refusal` |
-| A 429, a 5xx or a timeout is up to four requests under one attempt | `test_provider_refusals.py::test_a_failure_that_can_pass_is_sent_again_under_one_row` |
+| ~~A 429, a 5xx or a timeout is up to four requests under one attempt~~ A 429, a 5xx or a timeout is up to four requests, each with its own attempt (changed 2026-12-27) | `test_provider_refusals.py::test_a_failure_that_can_pass_is_sent_again_each_with_its_own_row` |
+
+Added 2026-12-27, counted the same way, for each of the six provider types the
+router accepts (`test_ledger_counts_requests.py`):
+
+| Property | Test |
+| :-- | :-- |
+| A refusal: 1 request, 1 attempt | `test_a_refusal_is_one_request_and_one_attempt` |
+| A 429, a 5xx, a timeout, a closed or a reset connection: 4 requests, 4 attempts | `test_every_resend_is_an_attempt_of_its_own` |
+| A resend whose attempt cannot be written is not sent | `test_a_resend_the_ledger_cannot_record_is_not_sent` |
+| A provider's redirect is not followed | `test_a_redirect_is_not_followed` |
+| A request with no attempt open is refused by the transport | `test_a_request_with_no_attempt_is_refused` |
+| The check fails when the counts differ | `test_negative_control_resends_under_one_row_are_not_counted`, `test_negative_control_a_resend_below_the_gateway_is_not_counted`, `test_negative_control_a_followed_redirect_is_not_counted` |
 
 Schema and durability: `test_migration_0015_egress_audit.py`, against a
 populated PostgreSQL 16, verified with raw SQL rather than through the ORM.
@@ -355,12 +375,23 @@ relied on. See `docs/sprint-5-progress.md`.
   **Lifted 2026-08-29 — see PL-009.** Rows written before that date carry no
   actor and never will; the view reports them as unattributable rather than
   omitting them.
-* **One row can cover up to four requests** (added 2026-12-26). After a 429, a
+* ~~**One row can cover up to four requests** (added 2026-12-26). After a 429, a
   5xx, a timeout or a lost connection, the same request is sent again up to three
   times (`num_retries` in `config/model_router.yaml`), under the row already
   written. The row holds the last outcome; the log names each resend. So the
   ledger proves what was sent and where, and is not a count of requests. Up to
-  v1.14.0 a refusal was sent again too, also under one row.
+  v1.14.0 a refusal was sent again too, also under one row.~~ **Lifted
+  2026-12-27** for releases after v1.14.2. Rows written by v1.14.2 or earlier
+  keep this limit, and nothing in a row says which release wrote it.
+* **An attempt is written before its request, so there can be more attempts than
+  requests received** (added 2026-12-27). A connection that never opens, or a
+  process that stops in between, leaves an attempt that reached nobody.
+* **One lookup is not in the ledger** (added 2026-12-27). For a provider of type
+  `ollama`, the LiteLLM library asks an Ollama server for the model's details
+  (`/api/show`). The request holds the model's name and no prompt
+  (`test_the_lookup_the_ledger_does_not_hold_carries_no_prompt`). It goes to
+  `OLLAMA_API_BASE`, or to `localhost:11434` if that is not set, and not to the
+  address in the router file.
 * **Token counts are best-effort.** Read off the provider response when it is
   shaped as expected, recorded as null when it is not. Recording "unknown"
   honestly beats inventing a number, but they are not a billing record.
@@ -372,10 +403,11 @@ relied on. See `docs/sprint-5-progress.md`.
   a ledger by a deliberate schema change, shipped as a migration; root on the
   host is out of scope (`SECURITY_FAQ.md` §6).
 
-**Verified:** 2026-08-12, reworded and extended 2026-09-28, corrected 2026-12-26 · **Sprint:** 5, 7, v1.14.1 · **Version:** unreleased
+**Verified:** 2026-08-12, reworded and extended 2026-09-28, corrected 2026-12-26, restored 2026-12-27 · **Sprint:** 5, 7, v1.14.1, 11 · **Version:** unreleased
 **Expires:** if any module outside `llm_gateway.py` gains a provider import, if
-a second function reaches the provider client, or if the ledger write stops
-preceding it. All three are asserted, so expiry is loud rather than silent.
+a second function reaches the provider client, if the ledger write stops
+preceding it, or if the requests that arrive stop matching the attempts. All
+four are asserted, so expiry is loud rather than silent.
 **Usable in:** security FAQ, landing page egress section, regulated-buyer
 review. **Not** usable as a claim about a ledger UI.
 
@@ -383,13 +415,15 @@ review. **Not** usable as a claim about a ledger UI.
 
 ## PL-009 — An operator can see what left the network, and what we cannot account for
 
-**Claim** (first sentence narrowed 2026-12-26): "Open the egress ledger and see
-every attempt this appliance made to have a model provider answer a prompt: when
-it went, which provider and residency class, whether it succeeded, how many
-tokens it cost, and which of your people caused it. Where we cannot attribute an
-attempt, the page says so and counts it rather than leaving it out." It read
-~~"see every request this appliance made to a model provider"~~, and one attempt
-can be up to four requests (PL-008).
+**Claim** (first sentence restored 2026-12-27, for releases after v1.14.2): "Open
+the egress ledger and see every request this appliance made to have a model
+provider answer a prompt: when it went, which provider and residency class,
+whether it succeeded, how many tokens it cost, and which of your people caused
+it. Where we cannot attribute a request, the page says so and counts it rather
+than leaving it out." ~~From 2026-12-26 it read "every attempt", because one
+attempt can be up to four requests (PL-008).~~ **Struck 2026-12-27:** each
+request is now an attempt of its own. Rows written by v1.14.2 or earlier keep
+that limit.
 
 **Evidence:** `test_egress_ledger_view.py`, six passing tests over the
 operator-facing endpoint, and `test_egress_attribution.py`, four over the
@@ -474,6 +508,18 @@ Docker network with no gateway.
 The precondition is what makes the rest mean something: a box that merely had
 no route out would pass C2 and C3 without any control existing.
 
+**The browser, too** (added 2026-12-27, for releases after v1.14.2): "The web
+interface loads everything it runs from the appliance, and asks nothing of any
+other host." The file viewer's editor is now part of the frontend image. In the Engagement Journey job, Playwright records every request
+that Chromium makes to the running appliance's pages, and a request to any other
+host fails the test:
+
+| Property | Test (`e2e/tests/`) |
+| :-- | :-- |
+| The engagement journey, the file viewer included, asks only the appliance | `journey.spec.ts`, by the check in `network.ts` that every test in it carries |
+| So does every page with a fixed address, signed in | `network.spec.ts`, "every page asks only the appliance"; the list is read from the source |
+| Negative controls: one outside script, and one request from a worker, are each found | `network.spec.ts`, "negative controls: a request to another host is found" |
+
 **Why it is stronger than it looks — the air-gap suite runs with the keys
 loaded.** The obvious way to test air-gapped mode is to unset the credentials,
 which proves nothing: a run with no keys cannot reach a provider whatever the
@@ -515,8 +561,12 @@ distinct.
   make network calls the appliance did not.
 * **Neither control encrypts anything.** They govern whether a request is made,
   not what a network observer sees.
+* **The browser check covers what the tests open, in Chromium** (added
+  2026-12-27). It does not see a DNS lookup, a preconnect that sends no request,
+  or the browser's own traffic, and it does not follow links to other sites. Up
+  to v1.14.2 the file viewer loads its editor from `cdn.jsdelivr.net`.
 
-**Verified:** 2026-08-29, against the running appliance 2026-09-28 · **Sprint:** 5, 7 · **Version:** unreleased
+**Verified:** 2026-08-29, against the running appliance 2026-09-28, the browser 2026-12-27 · **Sprint:** 5, 7, 11 · **Version:** unreleased
 **Expires:** if `AIRGAPPED` stops stripping cloud providers at resolution, if the
 opt-in stops preceding client construction, or if the two flags collapse into
 one. All three are asserted.
