@@ -10,7 +10,10 @@ type, or that shares SQLGlot's words for types the engine does not have
   PostgreSQL model is ``TIMESTAMPTZ``): :func:`read_type`, :func:`read_default`;
 * any other name the dialect does not have is a lint finding
   (:func:`type_finding`), and an export to PostgreSQL or DuckDB writes the
-  column as ``TEXT`` with a named gap (:mod:`app.services.ddl_export`).
+  column as ``TEXT`` with a named gap (:mod:`app.services.ddl_export`);
+* a structured type loses the types inside it in a Snowflake DDL export, which
+  is a named gap, and a lint warning on a Snowflake model
+  (:func:`without_inner_types`).
 
 The PostgreSQL and DuckDB lists are checked against the engines themselves:
 ``test_dialect_types`` asks DuckDB, and ``test_ddl_on_postgres`` PostgreSQL.
@@ -127,6 +130,18 @@ def unknown_type(kind: exp.Expression | None, dialect: str) -> str | None:
     return None
 
 
+def without_inner_types(kind: exp.Expression | None) -> str | None:
+    """The bare name a Snowflake DDL export writes for a structured type, or None.
+
+    ``ARRAY(INT)`` is written ``ARRAY``: SQLGlot drops what is inside a
+    structured column type in a Snowflake ``CREATE TABLE``. A type with nothing
+    inside it loses nothing.
+    """
+    if not isinstance(kind, exp.DataType) or kind.this not in exp.DataType.NESTED_TYPES or not kind.expressions:
+        return None
+    return _bare_name(kind, "snowflake")
+
+
 def _kind(data_type: str, dialect: str) -> exp.Expression | None:
     select = _parse_single(f"SELECT CAST(NULL AS {data_type})", dialect)
     return select.expressions[0].args.get("to") if select is not None else None
@@ -178,11 +193,17 @@ def type_finding(data_type: str, dialect: str) -> tuple[Literal["error", "warnin
     one type, which :func:`~app.services.sql_fragments.data_type_problem` names.
     A warning where the name may be real: it is schema-qualified, so a type the
     source defines; it comes with an extension; or no engine checks the list.
+    A warning too for a Snowflake structured type, which Snowflake has and the
+    DDL export writes without the types inside it.
     """
     if data_type == _COMPUTED or data_type_problem(data_type, dialect) is not None:
         return None
-    name = unknown_type(_kind(read_type(data_type, dialect), dialect), dialect)
+    kind = _kind(read_type(data_type, dialect), dialect)
+    name = unknown_type(kind, dialect)
     if name is None:
+        if dialect == "snowflake" and (bare := without_inner_types(kind)) is not None:
+            return "warning", (f"data type {data_type!r} is written as {bare} in a Snowflake DDL export, "
+                               "without the types inside it")
         return None
     if dialect == "postgres" and name in EXTENSION_TYPES:
         return "warning", f"data type {data_type!r} needs the PostgreSQL extension {EXTENSION_TYPES[name]}"

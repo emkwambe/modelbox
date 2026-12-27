@@ -4,7 +4,8 @@ Export, then lint. A model with one column of each type is exported for
 Snowflake by all three writers (the DDL export, the dbt staging casts and the
 migration a diff produces) and each file is read by sqlfluff's Snowflake
 grammar, which is stricter than the SQLGlot that wrote it. The exported type is
-then read back and has to be the type that went in.
+then read back and has to be the type that went in. Three structured types are
+not, in the DDL export, and there the file and the linter say so.
 
 The inputs are every type name in Snowflake's documentation (``docs.snowflake.com``,
 "Summary of data types", read 2026-12-27) and, so that no spelling is missed,
@@ -21,7 +22,7 @@ from sqlfluff.core import FluffConfig, Linter
 from sqlglot import exp
 
 from app.schemas.data_model import ColumnSchema, EntitySchema, SynthesizedModel
-from app.services import dialect_types
+from app.services import ddl_export, dialect_types
 from app.services.diff_engine import DiffEngine
 from app.services.exporter_service import ExporterService
 from app.services.graph_engine import GraphEngine
@@ -108,6 +109,62 @@ def test_an_exported_type_lints_and_reads_back_as_itself(data_type: str) -> None
     again = _model(written.group(1))
     report = GraphEngine().validate(again.entities, again.relationships, dialect="snowflake")
     assert [i.message for i in report.issues if i.code == "INVALID_DATA_TYPE"] == []
+
+
+def _data_type_gaps(data_type: str, source: str, target: str) -> list[str]:
+    export = ddl_export.build_ddl(_model(data_type), target, source=source)
+    named = [gap.detail for gap in export.gaps if gap.kind == "data_type"]
+    # A gap that is not in the file is not named to whoever runs it.
+    assert all(f"-- data_type [events]: {detail}" in export.sql for detail in named)
+    return named
+
+
+def _check_the_loss_is_named(data_type: str, source: str = "snowflake") -> None:
+    """The check, shared by the test and its negative control."""
+    bare = data_type.split("(")[0]
+    (named,) = _data_type_gaps(data_type, source, "snowflake")
+    assert named.startswith(f"c {data_type}: emitted as {bare}, without the types inside it")
+    assert ("only with its key and value types" in named) is (bare == "MAP")
+
+
+def _type_findings(data_type: str, dialect: str) -> list[tuple[str, str]]:
+    model = _model(data_type)
+    report = GraphEngine().validate(model.entities, model.relationships, dialect=dialect)
+    return [(i.severity, i.message) for i in report.issues if i.code == "INVALID_DATA_TYPE"]
+
+
+@pytest.mark.parametrize("data_type", [*STRUCTURED, "ARRAY(OBJECT(a INT))"])
+def test_a_structured_type_that_loses_its_types_is_a_named_gap_and_a_warning(data_type: str) -> None:
+    _check_the_loss_is_named(data_type)
+    ((severity, message),) = _type_findings(data_type, "snowflake")
+    assert severity == "warning", "Snowflake has the type, so the model can still be exported"
+    assert f"{data_type!r} is written as {data_type.split('(')[0]}" in message
+
+
+@pytest.mark.parametrize("data_type", DOCUMENTED)
+def test_a_type_that_loses_nothing_is_not_flagged(data_type: str) -> None:
+    assert _data_type_gaps(data_type, "snowflake", "snowflake") == []
+    assert _type_findings(data_type, "snowflake") == []
+
+
+def test_an_array_from_postgresql_is_named_in_a_snowflake_export_only() -> None:
+    (named,) = _data_type_gaps("INT[]", "postgres", "snowflake")
+    assert named == "c ARRAY(INT): emitted as ARRAY, without the types inside it"
+    # PostgreSQL keeps the element type, so there is no gap and no finding.
+    assert _data_type_gaps("INT[]", "postgres", "postgres") == []
+    assert "  c INT[]" in ddl_export.build_ddl(_model("INT[]"), "postgres", source="postgres").sql
+    assert _type_findings("INT[]", "postgres") == []
+
+
+@pytest.mark.parametrize("data_type", STRUCTURED)
+def test_negative_control_without_the_rule_the_loss_is_silent(
+    data_type: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ddl_export, "without_inner_types", lambda kind: None)
+    monkeypatch.setattr(dialect_types, "without_inner_types", lambda kind: None)
+    with pytest.raises(ValueError, match="not enough values to unpack"):
+        _check_the_loss_is_named(data_type)
+    assert _type_findings(data_type, "snowflake") == []
 
 
 def test_no_other_spelling_of_a_snowflake_type_is_refused() -> None:
