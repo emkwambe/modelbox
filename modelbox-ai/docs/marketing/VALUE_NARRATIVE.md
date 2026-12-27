@@ -144,11 +144,14 @@ who has been sold to before knows exactly what its absence means.
 
 - **BigQuery, Databricks and ClickHouse DDL are Preview and do not work.** They
   are labelled in the export picker before you choose one, not in a footnote
-  afterwards. LookML is Preview too, with a known defect: it emits `SUM()` over
-  a foreign key.
-- **We do not have SSO, SCIM, RBAC or audit-log export yet.** They are scheduled
-  (Sprint 6.5, criteria G8–G12). Until they ship, the honest first engagement in
-  a bank is a non-production enclave, and we will say so before you ask.
+  afterwards. LookML is Preview too, for a different reason: no offline parser
+  exists to check it (**PL-011**).
+- **We do not have single sign-on yet** (criterion G8), so a person added
+  through SCIM who has no local password cannot sign in. Until it ships, the
+  honest first engagement in a bank is a non-production enclave, and we will say
+  so before you ask. What is there: the API enforces roles (**PL-016**), members
+  and their roles are managed in the product (**PL-024**), and the appliance
+  owner can export sign-ins and SCIM provisioning for a SIEM (**PL-017**).
 - **Single node.** There is no HA story yet, only a stated availability position.
 - **`dbt parse` proves a project resolves, not that its SQL returns what you
   expect.** No test we run knows your business.

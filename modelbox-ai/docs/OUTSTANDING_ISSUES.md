@@ -1,9 +1,9 @@
 # Outstanding issues
 
-**As of 2026-12-26, `main` at `c682bde` (the v1.14.0 release preparation, pull
-request #49); the latest release is v1.14.0**, tagged at `c682bde`,
-published by the gated release run 51960685182 and verified on the published
-images by Verify Release run 51961168445. Companion to
+**As of 2026-12-26, `main` at `37b33a3` (the v1.14.1 patch, pull request #52);
+the latest release is v1.14.1**, tagged at `37b33a3`,
+published by the gated release run 52007849043 and verified on the published
+images by Verify Release run 52008276257. Companion to
 `BUILD_EVIDENCE_REVIEW.md`, which argues the evidence; this one is the list.
 The previous edition was written on 2026-09-03 on `sprint/6-product-experience`;
 entries that have not been re-measured since say so rather than being carried
