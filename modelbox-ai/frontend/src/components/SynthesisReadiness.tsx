@@ -17,6 +17,8 @@ export interface Readiness {
   ready: boolean;
   /** Variables that would configure a provider synthesis can use. */
   keys: string[];
+  /** What stops it, in the server's words, when that is not a missing key. */
+  problem?: string;
 }
 
 /** Synthesis readiness from `/health`, or null while it is unknown. */
@@ -24,7 +26,7 @@ export function synthesisReadiness(health: HealthResponse | null): Readiness | n
   const task = health?.providers?.tasks?.[SYNTHESIS_TASK];
   if (!task) return null;
   const keys = task.supports.map((s) => s.key).filter((k): k is string => Boolean(k));
-  return { ready: task.ready, keys };
+  return { ready: task.ready, keys, problem: task.problem };
 }
 
 export default function SynthesisReadiness({
@@ -51,6 +53,13 @@ export default function SynthesisReadiness({
     return (
       <p role="status" style={{ ...style, color: semantic.validated.onLight }}>
         ✓ Signed in — ready to synthesize.
+      </p>
+    );
+  }
+  if (readiness.problem) {
+    return (
+      <p role="status" style={{ ...style, color: semantic.preview.onLight }}>
+        Signed in, but synthesis cannot run. {readiness.problem}
       </p>
     );
   }
