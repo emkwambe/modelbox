@@ -84,6 +84,9 @@ async def session(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[AsyncSession
         monkeypatch.setenv(name, value)
     monkeypatch.setenv("MODEL_ROUTER_CONFIG_PATH", str(EVIDENCE.parent / "config" / "model_router.yaml"))
     get_settings.cache_clear()
+    # app.main reads its settings once, when it is first imported, which an
+    # earlier test may have done. An appliance starts with them.
+    monkeypatch.setattr("app.main.settings", get_settings())
     async for s in sqlite_session(monkeypatch):
         yield s
     get_settings.cache_clear()
