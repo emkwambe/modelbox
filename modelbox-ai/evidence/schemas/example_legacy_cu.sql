@@ -1,4 +1,4 @@
--- Piedmont Legacy: an INVENTED schema, written by hand for the ModelBox evidence pack.
+-- Example Legacy CU: an INVENTED schema, written by hand for the ModelBox evidence pack.
 -- It describes no real institution, and holds no institution's schema or data.
 -- It follows the layout pg_dump --schema-only writes; no pg_dump produced it.
 --

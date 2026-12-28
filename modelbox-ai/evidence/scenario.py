@@ -26,9 +26,9 @@ SCHEMAS = HERE / "schemas"
 INDEX = HERE / "EVIDENCE_INDEX.md"
 
 QUESTION = "What identifies a member after the merger?"
-HYPOTHESIS = ("member_no, as Piedmont Legacy issued it: it is unique, it is never reused, and it is on every "
+HYPOTHESIS = ("member_no, as Example Legacy CU issued it: it is unique, it is never reused, and it is on every "
               "share account and loan.")
-EVIDENCE = ("Piedmont Legacy's schema: member_no is the primary key of member, and share_account and loan "
+EVIDENCE = ("Example Legacy CU's schema: member_no is the primary key of member, and share_account and loan "
             "both reference it.")
 #: The two AI controls (PL-010), as each running service must hold them.
 AI_OFF = {"AIRGAPPED": "true", "MODELBOX_ALLOW_PROVIDER_CALLS": "0"}
@@ -54,8 +54,8 @@ MAPPED: tuple[tuple[str, str, str, tuple[str, ...], str | None], ...] = (
     ("Loan", "OriginatedOn", "loan", ("originated_date",), None),
     ("Loan", "MaturesOn", "loan", ("maturity_date",), None),
 )
-UNMAPPED = ("Member", "EStatementConsent", "Piedmont Legacy does not record consent. It must be collected.")
-#: What carolina_core_deployed.sql changes, and the rule that classifies each.
+UNMAPPED = ("Member", "EStatementConsent", "Example Legacy CU does not record consent. It must be collected.")
+#: What example_core_cu_deployed.sql changes, and the rule that classifies each.
 DRIFTS = [
     ("Loan", "MaturesOn", "column_removed", "breaking", "D3"),
     ("Member", "PreferredName", "column_added", "non-breaking", "D5"),
@@ -141,8 +141,8 @@ def _import(run: Run, name: str, file: str, dialect: str, title: str) -> dict[st
 
 def step_1_import(run: Run) -> None:
     for name, file, dialect, title in (
-        ("piedmont_legacy", "piedmont_legacy.sql", "postgres", "Piedmont Legacy (invented)"),
-        ("carolina_core", "carolina_core.sql", "tsql", "Carolina Core (invented)"),
+        ("example_legacy_cu", "example_legacy_cu.sql", "postgres", "Example Legacy CU (invented)"),
+        ("example_core_cu", "example_core_cu.sql", "tsql", "Example Core CU (invented)"),
     ):
         report = _import(run, name, file, dialect, title)
         counts = report["reconciliation"]
@@ -151,9 +151,9 @@ def step_1_import(run: Run) -> None:
         run.check(counts["source"]["tables"] == counts["imported"]["tables"] and counts["source"]["tables"]["count"] == 3,
                   f"{title}: every count taken from the file matches what was imported, three tables", counts)
 
-    report = _import(run, "unreadable_statement", "piedmont_legacy_unreadable.sql", "postgres",
-                     "Piedmont Legacy extract, one unreadable statement (invented)")
-    lines = (SCHEMAS / "piedmont_legacy_unreadable.sql").read_text(encoding="utf-8").splitlines()
+    report = _import(run, "unreadable_statement", "example_legacy_cu_unreadable.sql", "postgres",
+                     "Example Legacy CU extract, one unreadable statement (invented)")
+    lines = (SCHEMAS / "example_legacy_cu_unreadable.sql").read_text(encoding="utf-8").splitlines()
     at = next(i for i, line in enumerate(lines, 1) if "teller_drawer" in line)
     run.check(report["status"] == "unreconciled", "a file with an unreadable statement is saved unreconciled",
               report["status"])
@@ -164,10 +164,10 @@ def step_1_import(run: Run) -> None:
 
 
 def _export_model(run: Run, folder: str) -> dict[str, dict[str, Any]]:
-    """Carolina Core as PostgreSQL DDL and as dbt, into ``06-exports/<folder>/``."""
+    """Example Core CU as PostgreSQL DDL and as dbt, into ``06-exports/<folder>/``."""
     labels = {}
     for kind in ("ddl", "dbt"):
-        exported = run.call("GET", f"/api/v1/model/{run.ids['carolina_core']}/export", "modeler", 200,
+        exported = run.call("GET", f"/api/v1/model/{run.ids['example_core_cu']}/export", "modeler", 200,
                             params={"format": kind, "dialect": "postgres"}).json()
         for name, text in exported["files"].items():
             run.write(f"06-exports/{folder}/{kind}/{name}", text)
@@ -182,7 +182,7 @@ def _export_model(run: Run, folder: str) -> dict[str, dict[str, Any]]:
 def step_2_decision(run: Run) -> None:
     opened = run.call("POST", f"/api/v1/workspaces/{run.api.workspace_id}/decisions", "modeler", 201, body={
         "question": QUESTION, "blocking": True,
-        "elements": [{"model_id": run.ids["carolina_core"], "entity_name": "Member", "column_name": "MemberNumber"}],
+        "elements": [{"model_id": run.ids["example_core_cu"], "entity_name": "Member", "column_name": "MemberNumber"}],
     }).json()
     path = f"/api/v1/decisions/{opened['decision_id']}"
     proposed = run.call("POST", f"{path}/proposals", "modeler", 200, body={"hypothesis": HYPOTHESIS}).json()
@@ -198,7 +198,7 @@ def step_2_decision(run: Run) -> None:
 
     # Step 6 shows this export beside the final one. The model itself is approved
     # here, so that the open decision is the only thing keeping it a draft.
-    run.call("POST", f"/api/v1/model/{run.ids['carolina_core']}/approve", "approver", 204)
+    run.call("POST", f"/api/v1/model/{run.ids['example_core_cu']}/approve", "approver", 204)
     drafts = _export_model(run, "draft")
     for kind, approval in drafts.items():
         run.check(approval["label"] == "draft: open decisions 1"
@@ -244,9 +244,9 @@ def _completeness(mapped: int, unmapped: int, silent: int) -> str:
 
 
 def step_3_mapping(run: Run) -> None:
-    made = run.call("POST", f"/api/v1/model/{run.ids['carolina_core']}/mappings", "modeler", 201, body={
-        "source_model_id": run.ids["piedmont_legacy"], "title": "Piedmont Legacy to Carolina Core",
-        "source_system": "Piedmont Legacy", "target_system": "Carolina Core"}).json()
+    made = run.call("POST", f"/api/v1/model/{run.ids['example_core_cu']}/mappings", "modeler", 201, body={
+        "source_model_id": run.ids["example_legacy_cu"], "title": "Example Legacy CU to Example Core CU",
+        "source_system": "Example Legacy CU", "target_system": "Example Core CU"}).json()
     run.ids["mapping"] = made["document"]["document_id"]
     path = f"/api/v1/mappings/{run.ids['mapping']}"
     for entity, column, source, columns, rule in MAPPED:
@@ -274,7 +274,7 @@ def step_3_mapping(run: Run) -> None:
 
 
 def step_4_approval(run: Run) -> None:
-    target, path = f"/api/v1/model/{run.ids['carolina_core']}", f"/api/v1/mappings/{run.ids['mapping']}"
+    target, path = f"/api/v1/model/{run.ids['example_core_cu']}", f"/api/v1/mappings/{run.ids['mapping']}"
     states: list[tuple[str, str]] = []
 
     refused = run.api.request("POST", f"{path}/approve", "modeler", body={})
@@ -309,7 +309,7 @@ def step_4_approval(run: Run) -> None:
 
     run.call("POST", f"{path}/approve", "approver", 200, body={})
     export("3_approved_again", "approved again, against the changed schema", final=True)
-    run.call("PATCH", target, "modeler", 200, body={"title": "Carolina Core, member platform (invented)"})
+    run.call("PATCH", target, "modeler", 200, body={"title": "Example Core CU, member platform (invented)"})
     export("4_after_a_retitle", "after the target model is only retitled", final=True)
     run.check("since retitled" in (run.out / "04-approval/4_after_a_retitle.md").read_text(encoding="utf-8"),
               "a retitle leaves the approval standing, and is noted")
@@ -319,8 +319,8 @@ def step_4_approval(run: Run) -> None:
 
 def step_5_drift(run: Run) -> None:
     for extension, kind in (("md", "markdown"), ("json", "json")):
-        report = run.call("POST", f"/api/v1/model/{run.ids['carolina_core']}/drift", "modeler", 200,
-                          form={"dialect": "tsql", "format": kind}, file=SCHEMAS / "carolina_core_deployed.sql").json()
+        report = run.call("POST", f"/api/v1/model/{run.ids['example_core_cu']}/drift", "modeler", 200,
+                          form={"dialect": "tsql", "format": kind}, file=SCHEMAS / "example_core_cu_deployed.sql").json()
         (content,) = report["files"].values()
         run.write(f"05-drift/drift_report.{extension}", content)
     found = sorted((d["table"], d["column"], d["kind"], d["class"], d["rule"]) for d in json.loads(content)["drifts"])
@@ -333,7 +333,7 @@ def step_6_exports(run: Run) -> None:
         run.check(approval["label"].startswith("draft: not approved at version"),
                   f"after the schema change, the {kind} export is a draft again", approval["label"])
         run.labels.append((f"{kind}, the model changed since its approval", approval["label"]))
-    run.call("POST", f"/api/v1/model/{run.ids['carolina_core']}/approve", "approver", 204)
+    run.call("POST", f"/api/v1/model/{run.ids['example_core_cu']}/approve", "approver", 204)
     for kind, approval in _export_model(run, "final").items():
         run.check(approval["label"] == "final; rendered for postgres",
                   f"signed off and approved, the {kind} export is final", approval["label"])

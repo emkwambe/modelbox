@@ -1,4 +1,4 @@
--- Piedmont Legacy, an extract: an INVENTED schema, written by hand for the ModelBox evidence pack.
+-- Example Legacy CU, an extract: an INVENTED schema, written by hand for the ModelBox evidence pack.
 -- It describes no real institution, and holds no institution's schema or data.
 -- The second statement is broken on purpose. The import must name it, by line.
 
