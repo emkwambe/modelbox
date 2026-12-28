@@ -127,6 +127,7 @@ ROUTE_POLICY: dict[tuple[str, str], str] = {
     ("DELETE", f"{_V1}/mappings/{{document_id}}/entries/{{mapping_key}}"): "MEMBER",
     ("GET", f"{_V1}/mappings/{{document_id}}/export"): "VIEWER",
     ("GET", f"{_V1}/mappings/{{document_id}}/lineage"): "VIEWER",
+    ("GET", f"{_V1}/mappings/{{document_id}}/actions"): "VIEWER",
     # Approving a document is APPROVER, and the store refuses anyone who shaped
     # it (separation of duties), which a role cannot express.
     ("POST", f"{_V1}/mappings/{{document_id}}/approve"): "APPROVER",
@@ -146,6 +147,8 @@ ROUTE_POLICY: dict[tuple[str, str], str] = {
     ("GET", f"{_V1}/workspaces/{{workspace_id}}/decisions/export"): "VIEWER",
     ("GET", f"{_V1}/decisions/{{decision_id}}"): "VIEWER",
     ("GET", f"{_V1}/decisions/{{decision_id}}/export"): "VIEWER",
+    # What the caller may do now, for the page: it reports, and writes nothing.
+    ("GET", f"{_V1}/decisions/{{decision_id}}/actions"): "VIEWER",
     ("POST", f"{_V1}/decisions/{{decision_id}}/proposals"): "MEMBER",
     ("POST", f"{_V1}/decisions/{{decision_id}}/comments"): "MEMBER",
     ("POST", f"{_V1}/decisions/{{decision_id}}/evidence"): "MEMBER",

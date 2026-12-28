@@ -35,7 +35,7 @@ from app.schemas.data_model import (
     SynthesizedModel,
     _is_temporal_type,
 )
-from app.services import attestation, suggestion_rules
+from app.services import attestation, mapping_lapse, suggestion_rules
 from app.services.graph_repository import GraphRepository
 
 
@@ -228,7 +228,9 @@ async def accept(session: AsyncSession, model_row: DataModel, suggestion_id: uui
             other.status = "superseded"
     _event(session, actor, model_row, row, "accepted")
     _audit(session, "MODEL_UPDATED", actor, model_row,
-           {"fields": ["graph"], "version": model_row.version_number, "suggestion_id": str(row.suggestion_id)})
+           {"fields": ["graph"], "version": model_row.version_number,
+            "schema": await mapping_lapse.saved_schema(session, model_row.model_id),
+            "suggestion_id": str(row.suggestion_id)})
     await session.flush()
 
 

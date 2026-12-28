@@ -387,6 +387,30 @@ def require_person_signed_in(request: Request, user: CurrentUserDep) -> None:
         raise _forbidden("This needs a person signed in; an API key cannot do it.")
 
 
+async def refusal_of(
+    request: Request,
+    session: AsyncSession,
+    user: User,
+    workspace_id: uuid.UUID,
+    min_role: str,
+    *,
+    person: bool,
+) -> str | None:
+    """What a route needing ``min_role`` (and, with ``person``, a person signed
+    in) would tell this caller when refusing, or None if it would let them in.
+
+    It runs the checks the routes run, so a page's list of what may be done
+    cannot drift from them. It reports; it protects nothing.
+    """
+    try:
+        await _authorize(request, session, user, workspace_id, min_role)
+        if person:
+            require_person_signed_in(request, user)
+    except HTTPException as exc:
+        return str(exc.detail)
+    return None
+
+
 def forbid_api_key_principal(request: Request) -> None:
     """Refuse a request authenticated by an API key (key auth cannot mint keys)."""
     principal = principal_of(request)

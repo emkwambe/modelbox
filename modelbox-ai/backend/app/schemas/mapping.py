@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime
 import uuid
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -75,6 +76,36 @@ class AcceptProposalRequest(_Request):
 
     sources: list[ColumnPick] | None = Field(default=None, max_length=64)
     fields: EntryFields | None = None
+
+
+class LapseChange(BaseModel):
+    """One thing that differs from what was approved."""
+
+    #: Where it is: the mapping document itself, or one of its two models.
+    side: Literal["document", "source", "target"]
+    #: What changed (``orders.total``), and how (``changed type (NUMERIC(10, 2) to INT)``).
+    element: str
+    what: str
+    #: The model it is in, for a link to it. None for the document, and for a
+    #: source model since deleted.
+    model_id: uuid.UUID | None
+    entity: str | None
+    column: str | None
+
+
+class ApprovalLapse(BaseModel):
+    """Why the last approval no longer holds, and since when."""
+
+    approved_by_email: str
+    approved_at: datetime.datetime
+    changes: list[LapseChange]
+    #: What moved with no record of its detail: an approval made before the
+    #: schemas it covered were kept, or a deleted model.
+    unexplained: list[str]
+    #: When the mapping returned to draft and who made that change; null when
+    #: the records do not say.
+    returned_to_draft_at: datetime.datetime | None
+    returned_to_draft_by: str | None
 
 
 class MappingDocumentSchema(BaseModel):
@@ -156,6 +187,8 @@ class RowView(BaseModel):
 
 class MappingReportResponse(BaseModel):
     document: MappingDocumentSchema
+    #: Null while an approval holds, and when there has never been one.
+    lapse: ApprovalLapse | None = None
     completeness: Completeness
     rows: list[RowView]
 

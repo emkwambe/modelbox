@@ -6,7 +6,8 @@ declared unmapped, changed or removed an entry) may, an OWNER included, unless
 nobody else is eligible and the single-operator exception is asked for. The
 approval covers the document's version and a fingerprint of each model's
 schema content (tables, columns, types, keys and constraints), and lapses
-when any of the three moves; the export says which. A model's retitle alone
+when any of the three moves; the export says which, and the mapping says what
+changed, when and by whom, as far as the records do. A model's retitle alone
 does not lapse it.
 
 Negative controls, each seen to fail the assertion it guards:
@@ -23,6 +24,7 @@ Negative controls, each seen to fail the assertion it guards:
 from __future__ import annotations
 
 import asyncio
+import datetime
 import json
 import os
 import uuid
@@ -32,14 +34,14 @@ from typing import Any
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.metadata_store import MappingDocument
+from app.models.metadata_store import AuditEvent, MappingDecision, MappingDocument
 from app.schemas.data_model import SynthesizedModel
 from app.services import mapping as rules
+from app.services import mapping_lapse, separation
 from app.services import mapping_store as store
-from app.services import separation
 from app.services.export_label import DUTIES_NOTE
 from tests._real_auth import (
     bearer,
@@ -402,6 +404,153 @@ def test_the_fingerprint_reads_schema_content_only() -> None:
     assert store.schema_fingerprint(model([a, {**b, "data_type": "VARCHAR(10)"}])) != base
     assert store.schema_fingerprint(model([a, {**b, "is_unique": True}])) != base
     assert store.schema_fingerprint(model([a, {**b, "check_expression": "b <> ''"}])) != base
+
+
+# ---------------------------------------------------------------------------
+# What lapsed it, and when
+# ---------------------------------------------------------------------------
+async def _retype(c: AsyncClient, w: dict[str, Any], who: str, model: str, entity: str, column: str,
+                  data_type: str) -> str:
+    """Save ``model`` with one column's type changed. Returns the type it had."""
+    graph = await _ok(await c.get(f"{_V1}/model/{model}", headers=bearer(w[who])), 200)
+    found = next(col for e in graph["entities"] if e["entity_name"] == entity
+                 for col in e["columns"] if col["name"] == column)
+    was, found["data_type"] = found["data_type"], data_type
+    await _ok(await c.put(f"{_V1}/model/{model}/graph", headers=bearer(w[who]),
+                          json={"entities": graph["entities"], "relationships": graph["relationships"]}), 200)
+    return str(was)
+
+
+async def _lapse(c: AsyncClient, w: dict[str, Any], document: str) -> dict[str, Any] | None:
+    report = await _ok(await c.get(f"{_V1}/mappings/{document}", headers=bearer(w["member"])), 200)
+    assert (report["lapse"] is None) == (not report["document"]["approval_lapsed"])
+    return report["lapse"]
+
+
+async def _saves(session: AsyncSession, model: str) -> list[AuditEvent]:
+    """The audit events of ``model``'s saves, in order."""
+    return list((await session.execute(select(AuditEvent).where(
+        AuditEvent.action == "MODEL_UPDATED", AuditEvent.resource_id == model)
+        .order_by(AuditEvent.occurred_at))).scalars())
+
+
+def _same_moment(stated: str, event: AuditEvent) -> bool:
+    return datetime.datetime.fromisoformat(stated).replace(tzinfo=None) == event.occurred_at.replace(tzinfo=None)
+
+
+async def test_a_lapse_names_the_column_what_changed_and_the_save_that_did_it(session, world) -> None:
+    w = world
+    async with real_client(session) as c:
+        ids = await _complete(c, w)
+        assert await _lapse(c, w, ids["document"]) is None, "never approved is not a lapse"
+        await _ok(await _approve(c, w, "approver", ids["document"]), 200)
+        assert await _lapse(c, w, ids["document"]) is None
+        was = await _retype(c, w, "editor", ids["source"], "src_orders", "amount", "INT")
+        # A retitle and another save after it: neither is what returned it to draft.
+        await _ok(await c.patch(f"{_V1}/model/{ids['source']}", headers=bearer(w["admin"]),
+                                json={"title": "Renamed"}), 200)
+        await _retype(c, w, "admin", ids["source"], "src_orders", "amount", "BIGINT")
+        lapse = await _lapse(c, w, ids["document"])
+    saves = await _saves(session, ids["source"])
+    assert len(saves) == 3, "precondition: three saves, and the first is the one to name"
+    assert lapse is not None
+    assert lapse["changes"] == [{
+        "side": "source", "element": "src_orders.amount", "what": f"changed type ({was} to BIGINT)",
+        "model_id": ids["source"], "entity": "src_orders", "column": "amount"}]
+    assert (lapse["approved_by_email"], lapse["unexplained"]) == ("approver@example.com", [])
+    assert _same_moment(lapse["returned_to_draft_at"], saves[0])
+    assert not _same_moment(lapse["returned_to_draft_at"], saves[2])
+    assert lapse["returned_to_draft_by"] == "editor@example.com"
+
+
+async def test_a_change_undone_restores_the_approval_and_the_next_one_is_dated_from_there(session, world) -> None:
+    w = world
+    async with real_client(session) as c:
+        ids = await _complete(c, w)
+        await _ok(await _approve(c, w, "approver", ids["document"]), 200)
+        was = await _retype(c, w, "editor", ids["target"], "orders", "total", "INT")
+        await _retype(c, w, "editor", ids["target"], "orders", "total", was)
+        assert await _lapse(c, w, ids["document"]) is None
+        await _retype(c, w, "admin", ids["target"], "orders", "total", "BIGINT")
+        lapse = await _lapse(c, w, ids["document"])
+    assert lapse is not None and lapse["changes"][0]["element"] == "orders.total"
+    assert _same_moment(lapse["returned_to_draft_at"], (await _saves(session, ids["target"]))[2])
+    assert lapse["returned_to_draft_by"] == "admin@example.com"
+
+
+async def test_a_change_to_the_mapping_itself_names_its_column_and_its_decision(session, world) -> None:
+    w = world
+    async with real_client(session) as c:
+        ids = await _complete(c, w)
+        await _ok(await _approve(c, w, "approver", ids["document"]), 200)
+        report = await _ok(await c.get(f"{_V1}/mappings/{ids['document']}", headers=bearer(w["author"])), 200)
+        key = next(r["entry"]["mapping_key"] for r in report["rows"] if r["target"]["column"] == "total")
+        await _ok(await c.delete(f"{_V1}/mappings/{ids['document']}/entries/{key}", headers=bearer(w["editor"])), 200)
+        lapse = await _lapse(c, w, ids["document"])
+    assert lapse is not None
+    assert lapse["changes"] == [{"side": "document", "element": "orders.total", "what": "lost its mapping",
+                                 "model_id": None, "entity": "orders", "column": "total"}]
+    assert lapse["returned_to_draft_at"] is not None and lapse["returned_to_draft_by"] == "editor@example.com"
+
+
+async def test_what_the_records_do_not_say_is_not_said(session, world) -> None:
+    """A save whose event carries no schema digest leaves the date unknown, and
+    an approval that kept no schema content leaves the change unnamed: both are
+    what an earlier release wrote. Each is dated or named with the record."""
+    w = world
+    async with real_client(session) as c:
+        ids = await _complete(c, w)
+        await _ok(await _approve(c, w, "approver", ids["document"]), 200)
+        await _retype(c, w, "editor", ids["source"], "src_orders", "amount", "INT")
+        assert (await _lapse(c, w, ids["document"]) or {})["returned_to_draft_at"], "precondition: dated"
+
+        save = (await _saves(session, ids["source"]))[0]
+        save.detail = {k: v for k, v in (save.detail or {}).items() if k != "schema"}
+        await session.commit()
+        undated = await _lapse(c, w, ids["document"])
+
+        approval = (await session.execute(select(MappingDecision).where(
+            MappingDecision.decision == "document_approved"))).scalar_one()
+        approval.evidence = {k: v for k, v in approval.evidence.items() if k != "schemas"}
+        await session.commit()
+        unnamed = await _lapse(c, w, ids["document"])
+    assert undated is not None and unnamed is not None
+    assert (undated["returned_to_draft_at"], undated["returned_to_draft_by"]) == (None, None)
+    assert undated["changes"][0]["element"] == "src_orders.amount"
+    assert (unnamed["changes"], unnamed["unexplained"]) == ([], ["source model schema changed"])
+
+
+def test_every_part_of_a_schema_an_approval_covers_has_words_for_its_change() -> None:
+    """A field added to the fingerprint and not to the words would lapse an
+    approval and then name nothing."""
+    assert {"name", *mapping_lapse._COLUMN_WORDS} == set(store._COLUMN_FIELDS)
+    assert {"entity_name", *mapping_lapse._ENTITY_WORDS} == set(store._ENTITY_FIELDS)
+
+    column = {name: None for name in store._COLUMN_FIELDS} | {"name": "a"}
+    entity = {name: None for name in store._ENTITY_FIELDS} | {"entity_name": "t"}
+    then = {"entities": [{**entity, "columns": [column]}], "relationships": []}
+    assert mapping_lapse.schema_changes("source", then, then) == []
+    for name in mapping_lapse._COLUMN_WORDS:
+        now = {"entities": [{**entity, "columns": [{**column, name: "x"}]}], "relationships": []}
+        (change,) = mapping_lapse.schema_changes("source", then, now)
+        assert (change.element, change.what.startswith("changed ")) == ("t.a", True), name
+    for name in mapping_lapse._ENTITY_WORDS:
+        now = {"entities": [{**entity, name: "x", "columns": [column]}], "relationships": []}
+        (change,) = mapping_lapse.schema_changes("source", then, now)
+        assert (change.element, change.column) == ("t", None), name
+
+
+def test_columns_tables_and_relationships_added_and_removed_are_named() -> None:
+    def content(tables: dict[str, list[str]], links: list[tuple[str, str, str]]) -> dict[str, Any]:
+        return {"entities": [{"entity_name": t, "columns": [{"name": c} for c in cols]} for t, cols in tables.items()],
+                "relationships": [{"from_ref": a, "to_ref": b, "cardinality": n} for a, b, n in links]}
+
+    then = content({"a": ["x", "y"], "gone": ["z"]}, [("a", "gone", "1:N"), ("a", "a", "1:N")])
+    now = content({"a": ["x", "w"], "came": ["z"]}, [("a", "came", "1:N"), ("a", "a", "1:1")])
+    assert [(c.element, c.what) for c in mapping_lapse.schema_changes("target", then, now)] == [
+        ("a.w", "was added"), ("a.y", "was removed"), ("came", "was added"), ("gone", "was removed"),
+        ("the relationship from a to a", "changed"), ("the relationship from a to came", "was added"),
+        ("the relationship from a to gone", "was removed")]
 
 
 # ---------------------------------------------------------------------------

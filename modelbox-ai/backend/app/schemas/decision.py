@@ -171,6 +171,9 @@ class DecisionView(BaseModel):
     #: Derived from the events: how the current decided event is settled by
     #: someone outside its excluded set, or null while it is not.
     settled_by: Literal["sign_off", "attestation", "single_operator_exception"] | None
+    #: Whether it still needs an answer or a settlement: what the workshop
+    #: agenda lists, by the agenda's own rule.
+    is_open: bool
     superseded_by: uuid.UUID | None
     created_by_email: str
     created_at: datetime.datetime
