@@ -5,6 +5,8 @@
  *   E2E_BASE_URL   the UI's address, e.g. http://localhost:13000
  *   E2E_EMAIL      the owner made by `create-owner`
  *   E2E_PASSWORD   that owner's password (masked in the job)
+ *   E2E_APPROVER_EMAIL  a second account with the same password, in no
+ *                  workspace: the owner adds it, and it signs off
  *
  * A trace and a screenshot are kept for a failed test and uploaded by the job.
  */
