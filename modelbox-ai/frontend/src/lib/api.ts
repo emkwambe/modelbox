@@ -9,8 +9,16 @@ import axios from 'axios';
 
 import { useAuthStore } from '@/store/authStore';
 import type {
+  Decision,
+  DecisionActions,
+  DecisionDetail,
+  DecisionExportFormat,
+  DecisionExportScope,
+} from '@/types/decision';
+import type {
   AuthorEntryBody,
   ColumnPick,
+  MappingActions,
   MappingDocument,
   MappingExport,
   MappingExportFormat,
@@ -553,6 +561,18 @@ export async function exportDictionary(
   return data;
 }
 
+/** Hand the browser a file to save. */
+function saveBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
 /**
  * Fetch a zipped artifact bundle and trigger a browser download. Returns the
  * bundle's approval label (`X-ModelBox-Approval`), or null if none was sent.
@@ -569,14 +589,7 @@ export async function downloadExportZip(
   const blob = new Blob([response.data as BlobPart], {
     type: 'application/zip',
   });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = `modelbox_${format}_${modelId}.zip`;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
+  saveBlob(blob, `modelbox_${format}_${modelId}.zip`);
   const label: unknown = response.headers?.['x-modelbox-approval'];
   return typeof label === 'string' ? label : null;
 }
@@ -635,6 +648,90 @@ export async function exportMapping(documentId: string, format: MappingExportFor
 export async function getLineage(documentId: string, target: ColumnPick): Promise<MappingLineage> {
   const { data } = await apiClient.get<MappingLineage>(`/mappings/${documentId}/lineage`, { params: target });
   return data;
+}
+
+/** Whether the caller may approve this mapping now, and why not. */
+export async function getMappingActions(documentId: string): Promise<MappingActions> {
+  const { data } = await apiClient.get<MappingActions>(`/mappings/${documentId}/actions`);
+  return data;
+}
+
+/** `exception` asks for a single-operator exception, in so many words. */
+export async function approveMapping(documentId: string, exception: boolean): Promise<MappingReport> {
+  const { data } = await apiClient.post<MappingReport>(`/mappings/${documentId}/approve`, {
+    single_operator_exception: exception,
+  });
+  return data;
+}
+
+// --- The decision ledger ---
+// Whoever is signed in is the one recorded; no request names anyone else.
+export async function listDecisions(workspaceId: string): Promise<Decision[]> {
+  const { data } = await apiClient.get<{ decisions: Decision[] }>(`/workspaces/${workspaceId}/decisions`);
+  return data.decisions;
+}
+
+export async function getDecision(decisionId: string): Promise<DecisionDetail> {
+  const { data } = await apiClient.get<DecisionDetail>(`/decisions/${decisionId}`);
+  return data;
+}
+
+/** What the caller may do to this decision now, and why not. */
+export async function getDecisionActions(decisionId: string): Promise<DecisionActions> {
+  const { data } = await apiClient.get<DecisionActions>(`/decisions/${decisionId}/actions`);
+  return data;
+}
+
+export async function proposeAnswer(decisionId: string, hypothesis: string): Promise<DecisionDetail> {
+  const { data } = await apiClient.post<DecisionDetail>(`/decisions/${decisionId}/proposals`, { hypothesis });
+  return data;
+}
+
+export async function citeEvidence(
+  decisionId: string,
+  kind: 'document' | 'note',
+  text: string,
+): Promise<DecisionDetail> {
+  const { data } = await apiClient.post<DecisionDetail>(`/decisions/${decisionId}/evidence`, { kind, ref_text: text });
+  return data;
+}
+
+export async function nameDomainOwner(decisionId: string, owner: string | null): Promise<DecisionDetail> {
+  const { data } = await apiClient.put<DecisionDetail>(`/decisions/${decisionId}/domain-owner`, { domain_owner: owner });
+  return data;
+}
+
+/** Records the caller's own decision, accepting one of the decision's proposals. */
+export async function decide(decisionId: string, proposalEventId: string): Promise<DecisionDetail> {
+  const { data } = await apiClient.post<DecisionDetail>(`/decisions/${decisionId}/decide`, { accepts: proposalEventId });
+  return data;
+}
+
+/** `exception` asks for a single-operator exception, in so many words. */
+export async function signOff(decisionId: string, exception: boolean): Promise<DecisionDetail> {
+  const { data } = await apiClient.post<DecisionDetail>(`/decisions/${decisionId}/sign-off`, {
+    single_operator_exception: exception,
+  });
+  return data;
+}
+
+async function downloadRecords(path: string, params: Record<string, string>): Promise<void> {
+  const response = await apiClient.get<Blob>(path, { params, responseType: 'blob' });
+  const named = /filename="([^"]+)"/.exec(String(response.headers?.['content-disposition'] ?? ''));
+  saveBlob(response.data, named?.[1] ?? `decisions.${params.format === 'json' ? 'json' : 'md'}`);
+}
+
+/** Every decision in the workspace, or with `open` the workshop agenda. */
+export async function downloadDecisions(
+  workspaceId: string,
+  scope: DecisionExportScope,
+  format: DecisionExportFormat,
+): Promise<void> {
+  await downloadRecords(`/workspaces/${workspaceId}/decisions/export`, { scope, format });
+}
+
+export async function downloadDecision(decisionId: string, format: DecisionExportFormat): Promise<void> {
+  await downloadRecords(`/decisions/${decisionId}/export`, { format });
 }
 
 // --- PII and aggregation-time suggestions (Sprint 9 Step 4) ---

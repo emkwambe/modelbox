@@ -421,7 +421,7 @@ export default function CanvasPage() {
           </div>
         )}
         {showMapping && (
-          <div style={{ width: '45%', minWidth: 380, maxWidth: 720 }}>
+          <div style={{ width: '45%', minWidth: 'min(380px, 100%)', maxWidth: 720 }}>
             <MappingPanel onClose={() => setShowMapping(false)} />
           </div>
         )}

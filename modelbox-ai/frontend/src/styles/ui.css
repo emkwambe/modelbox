@@ -27,6 +27,22 @@
  * uneven mid-migration until the overrides are removed.
  */
 
+/* --- Page --------------------------------------------------------------- */
+
+/*
+ * A page or panel in which everything that takes keyboard focus shows the same
+ * ring: links, checkboxes and plain buttons as well as the classes below.
+ */
+.mb-page :focus-visible {
+  outline: var(--mb-focus-outline);
+  outline-offset: var(--mb-focus-offset);
+}
+
+/* Text people entered can hold a word wider than a phone. */
+.mb-page {
+  overflow-wrap: anywhere;
+}
+
 /* --- Button ------------------------------------------------------------- */
 
 .mb-btn {

@@ -4,6 +4,7 @@
  * person's decision.
  */
 
+import type { Offer } from './decision';
 import type { ExportApproval } from './schema';
 
 export type EntryKind = 'mapped' | 'constant' | 'derived' | 'not_yet_mapped';
@@ -87,8 +88,38 @@ export interface MappingRow {
   drift: string[];
 }
 
+/** One thing that differs from what was approved. */
+export interface LapseChange {
+  side: 'document' | 'source' | 'target';
+  /** What changed: `orders.total`. */
+  element: string;
+  /** The rest of the sentence: `changed type (NUMERIC(10, 2) to INT)`. */
+  what: string;
+  model_id: string | null;
+  entity: string | null;
+  column: string | null;
+}
+
+/** Why the last approval no longer holds, and since when. */
+export interface ApprovalLapse {
+  approved_by_email: string;
+  approved_at: string;
+  changes: LapseChange[];
+  /** What moved with no record of its detail. */
+  unexplained: string[];
+  /** Null when the records do not say. */
+  returned_to_draft_at: string | null;
+  returned_to_draft_by: string | null;
+}
+
+export interface MappingActions {
+  approve: Offer;
+}
+
 export interface MappingReport {
   document: MappingDocument;
+  /** Null while an approval holds, and when there has never been one. */
+  lapse?: ApprovalLapse | null;
   completeness: Completeness;
   rows: MappingRow[];
 }
