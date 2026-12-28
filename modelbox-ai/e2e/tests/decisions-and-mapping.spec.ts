@@ -274,6 +274,7 @@ test('negative controls: each accessibility check finds what it looks for', asyn
       '<p style="color:#94a3b8;background:#ffffff">pale</p>' +
       '<button type="button"></button><div role="button">pretend</div>' +
       '<div style="width:3000px">wide</div>' +
+      '<div style="position:relative;right:3000px">off the left</div>' +
       '<button type="button" class="ringless" style="outline:none">ringless</button>';
     document.querySelector('main')!.append(bad);
   });
@@ -281,6 +282,8 @@ test('negative controls: each accessibility check finds what it looks for', asyn
   const controls = (await unnamedOrUnreal(page)).join();
   expect(controls).toContain('no name');
   expect(controls).toContain('not a real control');
-  expect((await tooWide(page)).join()).toContain('width:3000px');
+  const wide = (await tooWide(page)).join();
+  expect(wide).toContain('width:3000px');
+  expect(wide).toContain('right:3000px');
   expect((await focusProblems(page)).join()).toContain('ringless');
 });

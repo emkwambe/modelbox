@@ -9,7 +9,7 @@ export default function DutiesLimits({ rule }: { rule: string }) {
       <p style={{ margin: 0 }}>
         <strong>Separation of duties.</strong> {rule} Its limits:
       </p>
-      <ul style={{ margin: 0, paddingLeft: space.lg }}>
+      <ul style={{ margin: 0, paddingLeft: space.lg, listStyle: 'disc' }}>
         {DUTIES_LIMITS.map((limit) => (
           <li key={limit}>{limit}</li>
         ))}

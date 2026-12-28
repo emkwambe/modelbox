@@ -241,6 +241,10 @@ async def test_the_offers_follow_the_decisions_state(session, world) -> None:
                     # Refused for its state: the route says the same.
                     refused = await _act(c, act, record, h, {"accepts": str(uuid.uuid4())} if act == "decide" else None)
                     assert (refused.status_code, refused.json()["detail"]) == (409, offer["reason"]), (name, act)
+            if name == "decided":
+                # Not "propose an answer first": that is refused too.
+                assert offered["decide"]["reason"] == offered["propose"]["reason"]
+                assert "supersede it" in offered["decide"]["reason"]
         await _ok(await _act(c, "sign_off", record, h), 200)
         again = await _offer(c, "sign_off", record, bearer(w["OWNER"]))
     always = {"cite_evidence", "name_domain_owner"}

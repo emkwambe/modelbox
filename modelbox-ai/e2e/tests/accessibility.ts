@@ -66,13 +66,15 @@ export function unnamedOrUnreal(page: Page): Promise<string[]> {
   });
 }
 
-/** Whatever reaches past the right edge of the screen. */
+/** Whatever reaches past either side of the screen, the account badge included. */
 export function tooWide(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const width = document.documentElement.clientWidth;
-    return Array.from(document.querySelectorAll('main, main *'))
-      .filter((el) => el.checkVisibility() && !el.closest('option') && el.getBoundingClientRect().right > width + 0.5)
-      .map((el) => `${Math.round(el.getBoundingClientRect().right)} of ${width}: ${el.outerHTML.slice(0, 80)}`);
+    return Array.from(document.querySelectorAll('body *'))
+      .filter((el) => el.checkVisibility() && !el.closest('option'))
+      .map((el) => ({ el, box: el.getBoundingClientRect() }))
+      .filter(({ box }) => box.left < -0.5 || box.right > width + 0.5)
+      .map(({ el, box }) => `${Math.round(box.left)} to ${Math.round(box.right)} of ${width}: ${el.outerHTML.slice(0, 80)}`);
   });
 }
 

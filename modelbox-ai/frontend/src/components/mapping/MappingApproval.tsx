@@ -61,7 +61,7 @@ export function LapseBanner({ lapse }: { lapse: ApprovalLapse }) {
       ) : (
         <>
           <strong>{returned}. Changed since the approval:</strong>
-          <ul style={{ margin: `${space.xs}px 0`, paddingLeft: space.lg }}>
+          <ul style={{ margin: `${space.xs}px 0`, paddingLeft: space.lg, listStyle: 'disc' }}>
             {lapse.changes.map((c) => (
               <li key={`${c.side} ${c.element} ${c.what}`}>
                 {c.element} {c.what}. <ChangeLink change={c} />

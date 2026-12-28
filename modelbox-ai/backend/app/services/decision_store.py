@@ -196,7 +196,7 @@ def check_proposable(decision: Decision) -> None:
 
 
 def check_decidable(decision: Decision) -> None:
-    _live(decision)
+    check_proposable(decision)  # Decided already: a new proposal is no way forward.
     if decision.status != "proposed":
         raise Refused("only a proposed decision can be decided; propose an answer first")
 

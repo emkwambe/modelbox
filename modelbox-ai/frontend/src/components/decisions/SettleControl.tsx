@@ -35,9 +35,11 @@ export default function SettleControl({ offer, label, busy, onSettle }: SettleCo
 
   if (offer.allowed) {
     return (
-      <Button variant="primary" loading={busy} onClick={() => onSettle(false)}>
-        {label}
-      </Button>
+      <div>
+        <Button variant="primary" loading={busy} onClick={() => onSettle(false)}>
+          {label}
+        </Button>
+      </div>
     );
   }
   if (!offer.exception_available) return <NotAvailable offer={offer} />;
@@ -46,7 +48,7 @@ export default function SettleControl({ offer, label, busy, onSettle }: SettleCo
       <p style={{ margin: 0 }}>{offer.reason}</p>
       <p style={{ margin: 0 }}>
         You may use a single-operator exception, because nobody else in this workspace can do this. It is{' '}
-        <strong>{NOT_INDEPENDENT}</strong>, and is recorded and shown as that on every export.
+        <strong>{NOT_INDEPENDENT}</strong>, and is recorded and shown as that, here and on every export label.
       </p>
       <label htmlFor={id} style={{ display: 'flex', gap: space.sm, alignItems: 'flex-start' }}>
         <input id={id} type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />
