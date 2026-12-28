@@ -10,6 +10,10 @@ is no longer followed, so a `base_url` in your router file must be the provider'
 address; no AI task runs if `DISABLE_AIOHTTP_TRANSPORT` is set; and Snowflake DDL spells
 three timestamp types differently (below).
 
+- **Decision export (API):** one decision, or every decision in a workspace, as Markdown or
+  JSON, with its proposals, evidence, sign-off and full event history. Any member of the
+  workspace can export. With `scope=open` it is a workshop agenda: the open decisions,
+  blocking first, then oldest.
 - **Egress ledger:** each request that carries a prompt is an attempt of its own, one sent
   again after a temporary failure included. Rows written by earlier releases can cover up
   to four requests.

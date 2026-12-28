@@ -1,0 +1,1003 @@
+{
+  "workspace": {
+    "workspace_id": "00000000-0000-4000-8000-0000000000d0",
+    "name": "Riverbend_Core (merger)"
+  },
+  "models": [
+    {
+      "model_id": "00000000-0000-4000-8000-0000000000c1",
+      "title": "Core banking"
+    },
+    {
+      "model_id": "00000000-0000-4000-8000-0000000000c2",
+      "title": "Card processing"
+    }
+  ],
+  "people": [
+    {
+      "user_id": "00000000-0000-4000-8000-0000000000a1",
+      "email": "analyst@riverbend.example",
+      "role": "MEMBER"
+    },
+    {
+      "user_id": "00000000-0000-4000-8000-0000000000a2",
+      "email": "finance@riverbend.example",
+      "role": "APPROVER"
+    },
+    {
+      "user_id": "00000000-0000-4000-8000-0000000000a3",
+      "email": "owner@riverbend.example",
+      "role": "OWNER"
+    },
+    {
+      "user_id": "00000000-0000-4000-8000-0000000000a4",
+      "email": "auditor@riverbend.example",
+      "role": "VIEWER"
+    }
+  ],
+  "api_key_id": "00000000-0000-4000-8000-0000000000b1",
+  "decisions": [
+    {
+      "decision_id": "00000000-0000-4000-8000-0000000000d1",
+      "evidence": [],
+      "exceptions": [
+        {
+          "exception_id": "00000000-0000-4000-8000-0000000000f1",
+          "approval_ref": "00000000-0000-4000-8000-00000000e002",
+          "approver_user_id": "00000000-0000-4000-8000-0000000000a3",
+          "approver_email": "owner@riverbend.example",
+          "excluded": {
+            "00000000-0000-4000-8000-0000000000a3": [
+              "opened it",
+              "recorded its opened event"
+            ]
+          },
+          "eligible_count": 0,
+          "members_snapshot": {
+            "members": [
+              {
+                "user_id": "00000000-0000-4000-8000-0000000000a3",
+                "email": "owner@riverbend.example",
+                "role": "OWNER",
+                "is_active": true
+              }
+            ]
+          },
+          "recorded_at": "2026-11-09T10:00:00Z"
+        }
+      ],
+      "events": [
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e001",
+          "kind": "opened",
+          "refers_to_event_id": null,
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a3",
+          "actor_email": "owner@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a3",
+          "recorder_email": "owner@riverbend.example",
+          "credential": "bearer",
+          "channel": "portal",
+          "attestation_status": null,
+          "recorded_at": "2026-11-01T09:00:00Z",
+          "occurred_on": null,
+          "payload": {
+            "question": "Which system owns the customer record?",
+            "blocking": true,
+            "origin": "person",
+            "assignee_user_id": null,
+            "domain_owner": null,
+            "elements": [
+              {
+                "model_id": "00000000-0000-4000-8000-0000000000c1",
+                "entity_name": null,
+                "column_name": null,
+                "column_stable_id": null,
+                "relationship_ref": null
+              }
+            ],
+            "seq": 1
+          }
+        },
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e002",
+          "kind": "superseded",
+          "refers_to_event_id": null,
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a3",
+          "actor_email": "owner@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a3",
+          "recorder_email": "owner@riverbend.example",
+          "credential": "bearer",
+          "channel": "portal",
+          "attestation_status": null,
+          "recorded_at": "2026-11-09T10:00:00Z",
+          "occurred_on": null,
+          "payload": {
+            "replacement": "00000000-0000-4000-8000-0000000000d6",
+            "single_operator_exception": true,
+            "seq": 2
+          }
+        }
+      ]
+    },
+    {
+      "decision_id": "00000000-0000-4000-8000-0000000000d2",
+      "evidence": [],
+      "exceptions": [],
+      "events": [
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e003",
+          "kind": "opened",
+          "refers_to_event_id": null,
+          "actor_kind": "named",
+          "actor_user_id": null,
+          "actor_email": null,
+          "actor_name": "J. Ortiz (Branch Operations)",
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "recorder_email": "analyst@riverbend.example",
+          "credential": "bearer",
+          "channel": "imported_document",
+          "attestation_status": null,
+          "recorded_at": "2026-11-02T09:30:00Z",
+          "occurred_on": null,
+          "payload": {
+            "question": "What is a dormant account?",
+            "blocking": false,
+            "origin": "person",
+            "assignee_user_id": null,
+            "domain_owner": null,
+            "elements": [],
+            "seq": 1
+          }
+        }
+      ]
+    },
+    {
+      "decision_id": "00000000-0000-4000-8000-0000000000d3",
+      "evidence": [
+        {
+          "evidence_id": "00000000-0000-4000-8000-00000000009a",
+          "kind": "document",
+          "ref_id": null,
+          "ref_text": "Close checklist 2025, page 4",
+          "snapshot": null,
+          "added_by": "analyst",
+          "added_at": "2026-11-04T08:00:00Z"
+        },
+        {
+          "evidence_id": "00000000-0000-4000-8000-000000000091",
+          "kind": "model_element",
+          "ref_id": "00000000-0000-4000-8000-0000000000c2",
+          "ref_text": null,
+          "snapshot": {
+            "column": "fee_amount",
+            "data_type": "DECIMAL(9,2)"
+          },
+          "added_by": "analyst",
+          "added_at": "2026-11-04T08:00:00Z"
+        }
+      ],
+      "exceptions": [],
+      "events": [
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e004",
+          "kind": "opened",
+          "refers_to_event_id": null,
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "actor_email": "analyst@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "recorder_email": "analyst@riverbend.example",
+          "credential": "bearer",
+          "channel": "portal",
+          "attestation_status": null,
+          "recorded_at": "2026-11-03T14:00:00Z",
+          "occurred_on": null,
+          "payload": {
+            "question": "Does revenue include waived card fees?",
+            "blocking": true,
+            "origin": "person",
+            "assignee_user_id": null,
+            "domain_owner": null,
+            "elements": [
+              {
+                "model_id": "00000000-0000-4000-8000-0000000000c2",
+                "entity_name": "card_fees",
+                "column_name": "fee_amount",
+                "column_stable_id": 7,
+                "relationship_ref": null
+              },
+              {
+                "model_id": "00000000-0000-4000-8000-0000000000c1",
+                "entity_name": "gl_entries",
+                "column_name": null,
+                "column_stable_id": null,
+                "relationship_ref": null
+              }
+            ],
+            "seq": 1
+          }
+        },
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e005",
+          "kind": "proposed",
+          "refers_to_event_id": null,
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "actor_email": "analyst@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "recorder_email": "analyst@riverbend.example",
+          "credential": "api_key",
+          "channel": "portal",
+          "attestation_status": null,
+          "recorded_at": "2026-11-03T14:05:00Z",
+          "occurred_on": null,
+          "payload": {
+            "hypothesis": "Yes: count the fee as billed",
+            "confidence": 0.4,
+            "seq": 2
+          }
+        },
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e006",
+          "kind": "proposed",
+          "refers_to_event_id": null,
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a2",
+          "actor_email": "finance@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "recorder_email": "analyst@riverbend.example",
+          "credential": "bearer",
+          "channel": "workshop",
+          "attestation_status": null,
+          "recorded_at": "2026-11-03T15:20:00.250000Z",
+          "occurred_on": null,
+          "payload": {
+            "hypothesis": "No: count only the fee collected",
+            "confidence": 0.85,
+            "seq": 3
+          }
+        },
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e007",
+          "kind": "commented",
+          "refers_to_event_id": null,
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "actor_email": "analyst@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "recorder_email": "analyst@riverbend.example",
+          "credential": "bearer",
+          "channel": "portal",
+          "attestation_status": null,
+          "recorded_at": "2026-11-03T15:21:00Z",
+          "occurred_on": null,
+          "payload": {
+            "text": "Finance's rule, from the close checklist:\n# fee_amount > 0\n- **and** the entry is posted",
+            "seq": 4
+          }
+        },
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e009",
+          "kind": "evidence_added",
+          "refers_to_event_id": null,
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "actor_email": "analyst@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "recorder_email": "analyst@riverbend.example",
+          "credential": "bearer",
+          "channel": "portal",
+          "attestation_status": null,
+          "recorded_at": "2026-11-04T08:00:00Z",
+          "occurred_on": null,
+          "payload": {
+            "evidence_id": "00000000-0000-4000-8000-00000000009a",
+            "kind": "document",
+            "seq": 5
+          }
+        },
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e008",
+          "kind": "evidence_added",
+          "refers_to_event_id": null,
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "actor_email": "analyst@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "recorder_email": "analyst@riverbend.example",
+          "credential": "bearer",
+          "channel": "portal",
+          "attestation_status": null,
+          "recorded_at": "2026-11-04T08:00:00Z",
+          "occurred_on": null,
+          "payload": {
+            "evidence_id": "00000000-0000-4000-8000-000000000091",
+            "kind": "model_element",
+            "seq": 6
+          }
+        },
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e010",
+          "kind": "evidence_withdrawn",
+          "refers_to_event_id": null,
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "actor_email": "analyst@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "recorder_email": "analyst@riverbend.example",
+          "credential": "bearer",
+          "channel": "portal",
+          "attestation_status": null,
+          "recorded_at": "2026-11-04T08:30:00Z",
+          "occurred_on": null,
+          "payload": {
+            "evidence_id": "00000000-0000-4000-8000-00000000009a",
+            "seq": 7
+          }
+        },
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e011",
+          "kind": "domain_owner_changed",
+          "refers_to_event_id": null,
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "actor_email": "analyst@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "recorder_email": "analyst@riverbend.example",
+          "credential": "bearer",
+          "channel": "portal",
+          "attestation_status": null,
+          "recorded_at": "2026-11-04T09:00:00Z",
+          "occurred_on": null,
+          "payload": {
+            "domain_owner": "Finance",
+            "seq": 8
+          }
+        },
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e012",
+          "kind": "assignee_changed",
+          "refers_to_event_id": null,
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "actor_email": "analyst@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "recorder_email": "analyst@riverbend.example",
+          "credential": "bearer",
+          "channel": "portal",
+          "attestation_status": null,
+          "recorded_at": "2026-11-04T09:01:00Z",
+          "occurred_on": null,
+          "payload": {
+            "assignee_user_id": "00000000-0000-4000-8000-0000000000a2",
+            "seq": 9
+          }
+        },
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e013",
+          "kind": "decided",
+          "refers_to_event_id": "00000000-0000-4000-8000-00000000e006",
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a2",
+          "actor_email": "finance@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "recorder_email": "analyst@riverbend.example",
+          "credential": "bearer",
+          "channel": "workshop",
+          "attestation_status": "recorded",
+          "recorded_at": "2026-11-05T16:00:00Z",
+          "occurred_on": "2026-11-04",
+          "payload": {
+            "hypothesis": "No: count only the fee collected",
+            "confidence": 0.85,
+            "elements": [
+              {
+                "model_id": "00000000-0000-4000-8000-0000000000c2",
+                "entity_name": "card_fees",
+                "column_name": "fee_amount",
+                "column_stable_id": 7,
+                "relationship_ref": null
+              },
+              {
+                "model_id": "00000000-0000-4000-8000-0000000000c1",
+                "entity_name": "gl_entries",
+                "column_name": null,
+                "column_stable_id": null,
+                "relationship_ref": null
+              }
+            ],
+            "seq": 10
+          }
+        },
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e014",
+          "kind": "attested",
+          "refers_to_event_id": "00000000-0000-4000-8000-00000000e013",
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a2",
+          "actor_email": "finance@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a2",
+          "recorder_email": "finance@riverbend.example",
+          "credential": "bearer",
+          "channel": "portal",
+          "attestation_status": "attested",
+          "recorded_at": "2026-11-05T17:00:00Z",
+          "occurred_on": null,
+          "payload": {
+            "seq": 11
+          }
+        },
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e015",
+          "kind": "signed_off",
+          "refers_to_event_id": "00000000-0000-4000-8000-00000000e013",
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a3",
+          "actor_email": "owner@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a3",
+          "recorder_email": "owner@riverbend.example",
+          "credential": "bearer",
+          "channel": "portal",
+          "attestation_status": null,
+          "recorded_at": "2026-11-06T09:00:00Z",
+          "occurred_on": null,
+          "payload": {
+            "single_operator_exception": false,
+            "seq": 12
+          }
+        },
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e016",
+          "kind": "change_linked",
+          "refers_to_event_id": null,
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "actor_email": "analyst@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "recorder_email": "analyst@riverbend.example",
+          "credential": "bearer",
+          "channel": "portal",
+          "attestation_status": null,
+          "recorded_at": "2026-11-06T11:00:00Z",
+          "occurred_on": null,
+          "payload": {
+            "model_id": "00000000-0000-4000-8000-0000000000c2",
+            "version": 4,
+            "seq": 13
+          }
+        }
+      ]
+    },
+    {
+      "decision_id": "00000000-0000-4000-8000-0000000000d4",
+      "evidence": [],
+      "exceptions": [],
+      "events": [
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e017",
+          "kind": "opened",
+          "refers_to_event_id": null,
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "actor_email": "analyst@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "recorder_email": "analyst@riverbend.example",
+          "credential": "bearer",
+          "channel": "portal",
+          "attestation_status": null,
+          "recorded_at": "2026-11-03T14:00:00.500000Z",
+          "occurred_on": null,
+          "payload": {
+            "question": "Is a joint account one customer or two?",
+            "blocking": true,
+            "origin": "person",
+            "assignee_user_id": null,
+            "domain_owner": null,
+            "elements": [
+              {
+                "model_id": "00000000-0000-4000-8000-0000000000c1",
+                "entity_name": null,
+                "column_name": null,
+                "column_stable_id": null,
+                "relationship_ref": null
+              }
+            ],
+            "seq": 1
+          }
+        },
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e018",
+          "kind": "blocking_changed",
+          "refers_to_event_id": null,
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a3",
+          "actor_email": "owner@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a3",
+          "recorder_email": "owner@riverbend.example",
+          "credential": "bearer",
+          "channel": "portal",
+          "attestation_status": null,
+          "recorded_at": "2026-11-04T11:00:00Z",
+          "occurred_on": null,
+          "payload": {
+            "blocking": false,
+            "single_operator_exception": false,
+            "seq": 2
+          }
+        },
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e019",
+          "kind": "proposed",
+          "refers_to_event_id": null,
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "actor_email": "analyst@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "recorder_email": "analyst@riverbend.example",
+          "credential": "bearer",
+          "channel": "portal",
+          "attestation_status": null,
+          "recorded_at": "2026-11-04T12:00:00Z",
+          "occurred_on": null,
+          "payload": {
+            "hypothesis": "One customer per signer",
+            "confidence": null,
+            "seq": 3
+          }
+        },
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e020",
+          "kind": "decided",
+          "refers_to_event_id": "00000000-0000-4000-8000-00000000e019",
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a2",
+          "actor_email": "finance@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "recorder_email": "analyst@riverbend.example",
+          "credential": "bearer",
+          "channel": "email",
+          "attestation_status": "recorded",
+          "recorded_at": "2026-11-04T13:00:00Z",
+          "occurred_on": null,
+          "payload": {
+            "hypothesis": "One customer per signer",
+            "confidence": null,
+            "elements": [
+              {
+                "model_id": "00000000-0000-4000-8000-0000000000c1",
+                "entity_name": null,
+                "column_name": null,
+                "column_stable_id": null,
+                "relationship_ref": null
+              }
+            ],
+            "seq": 4
+          }
+        },
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e021",
+          "kind": "attestation_rejected",
+          "refers_to_event_id": "00000000-0000-4000-8000-00000000e020",
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a2",
+          "actor_email": "finance@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a2",
+          "recorder_email": "finance@riverbend.example",
+          "credential": "bearer",
+          "channel": "portal",
+          "attestation_status": "rejected",
+          "recorded_at": "2026-11-04T14:00:00Z",
+          "occurred_on": null,
+          "payload": {
+            "reason": "I said one per household",
+            "seq": 5
+          }
+        },
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e022",
+          "kind": "proposed",
+          "refers_to_event_id": null,
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a2",
+          "actor_email": "finance@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a2",
+          "recorder_email": "finance@riverbend.example",
+          "credential": "bearer",
+          "channel": "portal",
+          "attestation_status": null,
+          "recorded_at": "2026-11-04T15:00:00Z",
+          "occurred_on": null,
+          "payload": {
+            "hypothesis": "One customer per household",
+            "confidence": null,
+            "seq": 6
+          }
+        },
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e023",
+          "kind": "decided",
+          "refers_to_event_id": "00000000-0000-4000-8000-00000000e022",
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a2",
+          "actor_email": "finance@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a2",
+          "recorder_email": "finance@riverbend.example",
+          "credential": "bearer",
+          "channel": "portal",
+          "attestation_status": "attested",
+          "recorded_at": "2026-11-04T15:05:00Z",
+          "occurred_on": null,
+          "payload": {
+            "hypothesis": "One customer per household",
+            "confidence": null,
+            "elements": [
+              {
+                "model_id": "00000000-0000-4000-8000-0000000000c1",
+                "entity_name": null,
+                "column_name": null,
+                "column_stable_id": null,
+                "relationship_ref": null
+              }
+            ],
+            "seq": 7
+          }
+        }
+      ]
+    },
+    {
+      "decision_id": "00000000-0000-4000-8000-0000000000d5",
+      "evidence": [],
+      "exceptions": [],
+      "events": [
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e024",
+          "kind": "opened",
+          "refers_to_event_id": null,
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "actor_email": "analyst@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "recorder_email": "analyst@riverbend.example",
+          "credential": "bearer",
+          "channel": "portal",
+          "attestation_status": null,
+          "recorded_at": "2026-11-05T09:00:00Z",
+          "occurred_on": null,
+          "payload": {
+            "question": "Which date closes a disputed charge?",
+            "blocking": true,
+            "origin": "person",
+            "assignee_user_id": null,
+            "domain_owner": "Card Operations",
+            "elements": [
+              {
+                "model_id": "00000000-0000-4000-8000-0000000000c2",
+                "entity_name": "disputes",
+                "column_name": null,
+                "column_stable_id": null,
+                "relationship_ref": null
+              }
+            ],
+            "seq": 1
+          }
+        },
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e025",
+          "kind": "elements_changed",
+          "refers_to_event_id": null,
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "actor_email": "analyst@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "recorder_email": "analyst@riverbend.example",
+          "credential": "bearer",
+          "channel": "portal",
+          "attestation_status": null,
+          "recorded_at": "2026-11-05T09:10:00Z",
+          "occurred_on": null,
+          "payload": {
+            "elements": [
+              {
+                "model_id": "00000000-0000-4000-8000-0000000000c2",
+                "entity_name": "disputes",
+                "column_name": null,
+                "column_stable_id": null,
+                "relationship_ref": null
+              },
+              {
+                "model_id": "00000000-0000-4000-8000-0000000000c2",
+                "entity_name": "disputes",
+                "column_name": "closed_on",
+                "column_stable_id": 12,
+                "relationship_ref": null
+              }
+            ],
+            "seq": 2
+          }
+        },
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e026",
+          "kind": "proposed",
+          "refers_to_event_id": null,
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "actor_email": "analyst@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "recorder_email": "analyst@riverbend.example",
+          "credential": "bearer",
+          "channel": "portal",
+          "attestation_status": null,
+          "recorded_at": "2026-11-05T10:00:00Z",
+          "occurred_on": null,
+          "payload": {
+            "hypothesis": "The date the credit posts",
+            "confidence": null,
+            "seq": 3
+          }
+        },
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e027",
+          "kind": "decided",
+          "refers_to_event_id": "00000000-0000-4000-8000-00000000e026",
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "actor_email": "analyst@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "recorder_email": "analyst@riverbend.example",
+          "credential": "bearer",
+          "channel": "portal",
+          "attestation_status": "attested",
+          "recorded_at": "2026-11-05T11:00:00Z",
+          "occurred_on": null,
+          "payload": {
+            "hypothesis": "The date the credit posts",
+            "confidence": null,
+            "elements": [
+              {
+                "model_id": "00000000-0000-4000-8000-0000000000c2",
+                "entity_name": "disputes",
+                "column_name": null,
+                "column_stable_id": null,
+                "relationship_ref": null
+              },
+              {
+                "model_id": "00000000-0000-4000-8000-0000000000c2",
+                "entity_name": "disputes",
+                "column_name": "closed_on",
+                "column_stable_id": 12,
+                "relationship_ref": null
+              }
+            ],
+            "seq": 4
+          }
+        }
+      ]
+    },
+    {
+      "decision_id": "00000000-0000-4000-8000-0000000000d6",
+      "evidence": [],
+      "exceptions": [],
+      "events": [
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e028",
+          "kind": "opened",
+          "refers_to_event_id": null,
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a3",
+          "actor_email": "owner@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a3",
+          "recorder_email": "owner@riverbend.example",
+          "credential": "bearer",
+          "channel": "portal",
+          "attestation_status": null,
+          "recorded_at": "2026-11-09T10:00:00Z",
+          "occurred_on": null,
+          "payload": {
+            "question": "Which system owns the customer record, per region?",
+            "blocking": true,
+            "origin": "person",
+            "assignee_user_id": null,
+            "domain_owner": null,
+            "elements": [
+              {
+                "model_id": "00000000-0000-4000-8000-0000000000c1",
+                "entity_name": null,
+                "column_name": null,
+                "column_stable_id": null,
+                "relationship_ref": null
+              }
+            ],
+            "seq": 1
+          }
+        },
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e029",
+          "kind": "proposed",
+          "refers_to_event_id": null,
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "actor_email": "analyst@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a1",
+          "recorder_email": "analyst@riverbend.example",
+          "credential": "bearer",
+          "channel": "portal",
+          "attestation_status": null,
+          "recorded_at": "2026-11-10T09:00:00Z",
+          "occurred_on": null,
+          "payload": {
+            "hypothesis": "The core system, in every region",
+            "confidence": 0.6,
+            "seq": 2
+          }
+        }
+      ]
+    },
+    {
+      "decision_id": "00000000-0000-4000-8000-0000000000d7",
+      "evidence": [],
+      "exceptions": [
+        {
+          "exception_id": "00000000-0000-4000-8000-0000000000f2",
+          "approval_ref": "00000000-0000-4000-8000-00000000e033",
+          "approver_user_id": "00000000-0000-4000-8000-0000000000a3",
+          "approver_email": "owner@riverbend.example",
+          "excluded": {
+            "00000000-0000-4000-8000-0000000000a3": [
+              "proposed the answer decided",
+              "recorded the proposal decided",
+              "recorded the decision"
+            ]
+          },
+          "eligible_count": 0,
+          "members_snapshot": {
+            "members": [
+              {
+                "user_id": "00000000-0000-4000-8000-0000000000a3",
+                "email": "owner@riverbend.example",
+                "role": "OWNER",
+                "is_active": true
+              }
+            ]
+          },
+          "recorded_at": "2026-11-06T08:30:00Z"
+        }
+      ],
+      "events": [
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e030",
+          "kind": "opened",
+          "refers_to_event_id": null,
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a3",
+          "actor_email": "owner@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a3",
+          "recorder_email": "owner@riverbend.example",
+          "credential": "bearer",
+          "channel": "portal",
+          "attestation_status": null,
+          "recorded_at": "2026-11-06T08:00:00Z",
+          "occurred_on": null,
+          "payload": {
+            "question": "What does an active card mean?",
+            "blocking": true,
+            "origin": "person",
+            "assignee_user_id": null,
+            "domain_owner": null,
+            "elements": [
+              {
+                "model_id": "00000000-0000-4000-8000-0000000000c2",
+                "entity_name": "cards",
+                "column_name": "status",
+                "column_stable_id": 3,
+                "relationship_ref": null
+              }
+            ],
+            "seq": 1
+          }
+        },
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e031",
+          "kind": "proposed",
+          "refers_to_event_id": null,
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a3",
+          "actor_email": "owner@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a3",
+          "recorder_email": "owner@riverbend.example",
+          "credential": "bearer",
+          "channel": "portal",
+          "attestation_status": null,
+          "recorded_at": "2026-11-06T08:10:00Z",
+          "occurred_on": null,
+          "payload": {
+            "hypothesis": "Used in the last 90 days",
+            "confidence": null,
+            "seq": 2
+          }
+        },
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e032",
+          "kind": "decided",
+          "refers_to_event_id": "00000000-0000-4000-8000-00000000e031",
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a3",
+          "actor_email": "owner@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a3",
+          "recorder_email": "owner@riverbend.example",
+          "credential": "bearer",
+          "channel": "portal",
+          "attestation_status": "attested",
+          "recorded_at": "2026-11-06T08:20:00Z",
+          "occurred_on": null,
+          "payload": {
+            "hypothesis": "Used in the last 90 days",
+            "confidence": null,
+            "elements": [
+              {
+                "model_id": "00000000-0000-4000-8000-0000000000c2",
+                "entity_name": "cards",
+                "column_name": "status",
+                "column_stable_id": 3,
+                "relationship_ref": null
+              }
+            ],
+            "seq": 3
+          }
+        },
+        {
+          "event_id": "00000000-0000-4000-8000-00000000e033",
+          "kind": "signed_off",
+          "refers_to_event_id": "00000000-0000-4000-8000-00000000e032",
+          "actor_kind": "person",
+          "actor_user_id": "00000000-0000-4000-8000-0000000000a3",
+          "actor_email": "owner@riverbend.example",
+          "actor_name": null,
+          "recorder_user_id": "00000000-0000-4000-8000-0000000000a3",
+          "recorder_email": "owner@riverbend.example",
+          "credential": "bearer",
+          "channel": "portal",
+          "attestation_status": null,
+          "recorded_at": "2026-11-06T08:30:00Z",
+          "occurred_on": null,
+          "payload": {
+            "single_operator_exception": true,
+            "seq": 4
+          }
+        }
+      ]
+    }
+  ]
+}

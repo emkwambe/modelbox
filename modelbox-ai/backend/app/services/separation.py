@@ -40,6 +40,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -53,6 +54,9 @@ from app.models.metadata_store import (
     User,
     WorkspaceMember,
 )
+
+if TYPE_CHECKING:  # decision_store imports this module
+    from app.services.decision_store import Projection
 
 #: APPROVER and every role above it (``WORKSPACE_ROLES`` runs highest first).
 SETTLING_ROLES = WORKSPACE_ROLES[: WORKSPACE_ROLES.index("APPROVER") + 1]
@@ -87,7 +91,7 @@ async def lock(session: AsyncSession, decision: Decision) -> Decision:
     return locked
 
 
-def excluded_for_decision(decision: Decision, events: Sequence[DecisionEvent]) -> dict[uuid.UUID, list[str]]:
+def excluded_for_decision(decision: Decision | Projection, events: Sequence[DecisionEvent]) -> dict[uuid.UUID, list[str]]:
     """Each excluded person, with why. ``events`` are the decision's, in order."""
     excluded: dict[uuid.UUID, list[str]] = {}
 
@@ -187,7 +191,7 @@ async def _check(session: AsyncSession, workspace_id: uuid.UUID, excluded: dict[
     return Settlement(exception=False)
 
 
-def settlement_of(decision: Decision, events: Sequence[DecisionEvent]) -> str | None:
+def settlement_of(decision: Decision | Projection, events: Sequence[DecisionEvent]) -> str | None:
     """How a decided decision is settled now, or None.
 
     ``attestation``: its actor attested it and is outside the excluded set.

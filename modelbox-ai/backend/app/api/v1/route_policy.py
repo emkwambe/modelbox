@@ -143,7 +143,9 @@ ROUTE_POLICY: dict[tuple[str, str], str] = {
     # `test_decisions_api.py` can see which routes carry it).
     ("GET", f"{_V1}/workspaces/{{workspace_id}}/decisions"): "VIEWER",
     ("POST", f"{_V1}/workspaces/{{workspace_id}}/decisions"): "MEMBER",
+    ("GET", f"{_V1}/workspaces/{{workspace_id}}/decisions/export"): "VIEWER",
     ("GET", f"{_V1}/decisions/{{decision_id}}"): "VIEWER",
+    ("GET", f"{_V1}/decisions/{{decision_id}}/export"): "VIEWER",
     ("POST", f"{_V1}/decisions/{{decision_id}}/proposals"): "MEMBER",
     ("POST", f"{_V1}/decisions/{{decision_id}}/comments"): "MEMBER",
     ("POST", f"{_V1}/decisions/{{decision_id}}/evidence"): "MEMBER",
