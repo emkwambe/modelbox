@@ -18,7 +18,9 @@ Negative controls, each seen to fail the assertion it guards:
 * the same bump removed for a retitle: an approved model renamed in its ODCS
   contract still reads final;
 * the rendered dialect dropped: a final DDL export in two dialects reads the
-  same.
+  same;
+* one of the three limits of separation of duties cut from the label's last
+  line: every labelled file lacks it.
 """
 
 from __future__ import annotations
@@ -40,7 +42,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.v1.endpoints import models as models_endpoint
 from app.services import approval as approval_service
 from app.services import export_label
-from app.services.export_label import SIGN_OFF_NOTE, DecisionLine, ExportApproval
+from app.services.export_label import DUTIES_NOTE, DecisionLine, ExportApproval
 from tests._real_auth import (
     bearer,
     make_user,
@@ -48,6 +50,7 @@ from tests._real_auth import (
     real_client,
     sqlite_session,
 )
+from tests.test_claims_guard import DUTIES_LIMITS
 
 _V1 = "/api/v1"
 TARGET_DDL = b"CREATE TABLE orders (order_id INT PRIMARY KEY, total NUMERIC(10,2), placed_on DATE);"
@@ -158,7 +161,7 @@ def _check_carried(kind: str, files: dict[str, str], approval: dict[str, Any]) -
             assert "Approval:" not in content, f"{path}: CSV is data"
         elif path.endswith(".avsc"):
             doc = json.loads(content)["doc"]
-            assert doc.startswith(f"ModelBox approval: {approval['label']}."), path
+            assert doc == f"ModelBox approval: {approval['label']}. {lines[-1]}", path
             assert all(d["title"] not in doc for d in approval["open_blocking_decisions"]), path
         elif kind == "dbt" and path.endswith(".sql"):
             assert "Approval:" not in content, f"{path}: dbt renders comments through Jinja"
@@ -261,8 +264,37 @@ async def test_a_sign_off_clears_the_decision_and_model_approval_makes_it_final(
         final = await _export_all(c, w, "member", model)
     for _, body in final:
         assert body["approval"]["label"] == _final(body)
-        assert body["approval"]["lines"] == [f"Approval: {_final(body)}", SIGN_OFF_NOTE]
+        assert body["approval"]["lines"] == [f"Approval: {_final(body)}", DUTIES_NOTE]
     assert {body["approval"]["label"] for _, body in final} == FINALS
+
+
+# ---------------------------------------------------------------------------
+# Every label states the three limits of separation of duties, on one line
+# ---------------------------------------------------------------------------
+def _missing_limits(exports: list[tuple[str, dict[str, Any]]]) -> set[str]:
+    """The limits, by the claims guard's own rules, that some file's label lacks."""
+    missing = set()
+    for kind, body in exports:
+        # ``_check_carried`` has compared each file with these lines.
+        [line] = [x for x in body["approval"]["lines"] if "separation of duties" in x.lower()]
+        assert "\n" not in line and "(PL-032)" in line, kind
+        missing |= {limit for limit, rule in DUTIES_LIMITS.items() if not rule.search(line)}
+    return missing
+
+
+async def test_every_label_draft_or_final_states_the_three_limits(session, world) -> None:
+    async with real_client(session) as c:
+        model = await _import(c, world, "member", "ws")
+        draft = await _export_all(c, world, "member", model)
+        await _approve(c, world, "second", model)
+        final = await _export_all(c, world, "member", model)
+    assert {b["approval"]["final"] for _, b in draft} == {False} and {b["approval"]["final"] for _, b in final} == {True}
+    assert _missing_limits(draft) == _missing_limits(final) == set()
+
+
+async def test_negative_control_a_label_missing_a_limit_is_found(session, world, monkeypatch) -> None:
+    monkeypatch.setattr(export_label, "DUTIES_NOTE", DUTIES_NOTE.replace("people are compared by account; ", ""))
+    assert _missing_limits(await _open_decision_export(session, world)) == {"people are compared by account"}
 
 
 # ---------------------------------------------------------------------------
@@ -465,7 +497,7 @@ async def test_a_mapping_export_is_draft_and_names_its_target_s_open_decisions(s
                                           headers=bearer(w["member"])), 200)).json()
             approval = body["approval"]
             assert approval["label"] == "draft: open decisions 1; mapping document not approved at version 1", fmt
-            assert approval["note"] is None
+            assert approval["lines"][-1] == approval["note"] == DUTIES_NOTE
             if fmt == "json":
                 assert json.loads(body["content"])["approval"] == approval
             else:

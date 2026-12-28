@@ -224,13 +224,20 @@ when the model is approved at its current version and no blocking decision
 governing it is still open; otherwise it is labelled draft, with the reason and
 the question of each open blocking decision. You can always export: the label
 never withholds a file. A decision settled by a single-operator exception is
-named on the label as "not an independent sign-off", and a final label notes
-that model sign-off itself is not subject to separation of duties. A final
+named on the label as "not an independent sign-off". Every label ends with one
+line on the limits of separation of duties: people are compared by account,
+model sign-off is not subject to separation of duties, and a single-operator
+exception exists. A final
 label on a DDL, dbt or seed export also names the dialect it was rendered in.
 Renaming the model or changing its target dialect makes a new version, so an
 earlier approval no longer covers it. The export panel shows the label above the files, including for CSV
 files, which cannot carry it themselves. See the API reference for where each
 format carries it.
+
+**Every export is recorded, and every drift report.** Before a file is sent, the audit trail records who
+took it, when, what it was and in which format, never its content. If the
+appliance cannot write that record, it refuses the export and says so. Try
+again; if it is refused again, tell whoever runs the appliance.
 
 **Decisions.** A decision is a question about the model, its proposed answers
 and who decided, kept as a history. While a *blocking* decision about a model is

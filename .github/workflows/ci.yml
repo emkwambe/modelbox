@@ -478,6 +478,7 @@ jobs:
           cd modelbox-ai/backend
           ruff check .
           ruff check ../tests/blackbox
+          ruff check ../evidence
 
   backend-typecheck:
     name: Backend Type Check (mypy)
@@ -606,10 +607,11 @@ jobs:
         run: docker compose -p modelbox-ai down -v --remove-orphans
 
       - name: "Rollback: return to v1.14.1 and run its published images"
-        # This release's appliance is given a signed-off decision, an approved
-        # mapping and a synthesis job that names its provider, taken to v1.14.1's
-        # migration head (the same as this release's), and then run by the
-        # v1.14.1 images pulled from GHCR (tests/blackbox/test_rollback.py).
+        # This release's appliance is given a signed-off and exported decision,
+        # an approved mapping and a synthesis job that names its provider, taken
+        # to v1.14.1's migration head (0034; this release adds 0035), and then
+        # run by the v1.14.1 images pulled from GHCR
+        # (tests/blackbox/test_rollback.py).
         if: ${{ !cancelled() }}
         env:
           BLACKBOX_PROFILE: hardened
@@ -624,15 +626,16 @@ jobs:
         run: docker compose -p modelbox-ai down -v --remove-orphans
 
       - name: "Rollback control: a downgrade that loses history fails the check"
-        # The same check, given a downgrade that also drops a kept table, then
-        # one that changes a kept table's rows, must fail and name the table
+        # The same check, given a downgrade that also drops a kept table, one
+        # that changes a kept table's rows, then one that removes an export's
+        # audit event, must fail and name the table or the action
         # (tests/blackbox/test_rollback_control.py). Each starts from empty
         # volumes; a -k that selects no test exits 5 and fails the step.
         if: ${{ !cancelled() }}
         env:
           BLACKBOX_PROFILE: hardened
         run: |
-          for variant in drops_a_table alters_a_table; do
+          for variant in drops_a_table alters_a_table removes_an_audit_event; do
             $COMPOSE up -d
             python -m pytest tests/blackbox -m rollback_control -k "$variant" -v --no-header -rA
             docker compose -p modelbox-ai down -v --remove-orphans
@@ -747,6 +750,51 @@ jobs:
       - name: Stop the appliance
         if: ${{ always() }}
         run: docker compose -p modelbox-ai down -v --remove-orphans
+
+  evidence:
+    name: Evidence Pack
+    # The merger scenario a buyer is shown, on a fresh appliance with AI off:
+    # evidence/run_evidence.sh, exactly as a reader would run it. It fails when
+    # a demonstration no longer holds, or when EVIDENCE_INDEX.md and the
+    # artifacts disagree. The artifacts are kept with the run.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: modelbox-ai
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Run the scenario and collect its artifacts
+        run: sh evidence/run_evidence.sh
+
+      - name: Keep the artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: evidence-pack
+          path: modelbox-ai/evidence/artifacts/
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: "Control: with one AI control left on, step 7 fails"
+        # The same script on another fresh appliance that is not air-gapped. It
+        # must fail, and at that check; provider calls stay refused throughout.
+        env:
+          EVIDENCE_AIRGAPPED: "false"
+        run: |
+          if sh evidence/run_evidence.sh "$RUNNER_TEMP/control" > "$RUNNER_TEMP/control.log" 2>&1; then
+            echo "the control passed, and it must fail" >&2
+            exit 1
+          fi
+          grep "EVIDENCE FAILED: step 7, egress: the appliance says it is air-gapped: NOT shown" "$RUNNER_TEMP/control.log" \
+            || { tail -40 "$RUNNER_TEMP/control.log" >&2; exit 1; }
 
   versions:
     name: Version Consistency

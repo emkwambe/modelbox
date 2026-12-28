@@ -1432,7 +1432,7 @@ tests in the Backend Pytest (Postgres) job):
   counts as two. One account per person is for the organisation's identity
   provider to enforce.
 * **Model sign-off is not subject to separation of duties.** Whoever edited a
-  model may approve it, and every final label says so (PL-033).
+  model may approve it, and every export label says so (PL-033).
 * **Only blocking decisions and mapping documents (PL-034) are covered.** A
   non-blocking decision is superseded or narrowed without a second person, and
   the act is recorded.
@@ -1474,8 +1474,14 @@ in the Frontend Lint job):
 * **Some files cannot carry a label:** dbt's `.sql` models, CSV seeds and the
   dictionary's CSV files. The API response and the export panel show it for
   those.
-* **Model sign-off is not subject to separation of duties**, and a final label
-  states that. People are compared by account in the decisions behind it.
+* **Separation of duties keeps its three limits** (PL-032): people are compared
+  by account, model sign-off is not subject to separation of duties, and a
+  single-operator exception exists. For releases after v1.14.2 (added
+  2026-12-28), every label, draft or final, of a model or a mapping, states the
+  three on one line
+  (`test_export_label.py::test_every_label_draft_or_final_states_the_three_limits`;
+  negative control `test_negative_control_a_label_missing_a_limit_is_found`).
+  Up to v1.14.2, only a final label of a model stated a limit, the second.
 * **An ODCS contract's `status` stays `draft`**, with the label in its
   `customProperties`: the standard has no value that means "approved".
 
@@ -1736,14 +1742,23 @@ SQLite and on PostgreSQL in CI):
 | Every file states the three limits of separation of duties | `test_every_export_states_the_three_limits`; negative control `test_negative_control_an_export_missing_a_limit_fails` |
 | Every role in the workspace may export, and nobody outside it | `test_every_member_may_export_and_nobody_else`, `test_a_member_who_is_removed_can_no_longer_export`, `test_a_key_exports_its_own_workspace_only`; negative control `test_negative_control_without_the_role_check_an_outsider_exports` |
 | Text someone entered cannot add a heading or an event to a Markdown file | `test_entered_text_adds_no_line_to_a_markdown_file`; negative control `test_negative_control_unescaped_text_adds_an_event` |
+| Every export, of a model, a contract, a semantic layer, a data dictionary, seeds, a mapping, decisions or an audit trail, and every drift report, in each of its formats, writes one audit event naming who; the event says what was taken and never what it holds (added 2026-12-28) | `test_export_audit.py::test_every_export_writes_one_event_naming_who`, `test_the_event_says_what_was_taken_and_not_what_it_holds`, `test_every_export_route_is_driven_here`; negative control `test_negative_control_an_export_that_skips_the_event_is_found` |
+| Any of them that cannot be recorded is refused with a plain message, and no file is sent (added 2026-12-28) | `test_export_audit.py::test_an_export_that_cannot_be_recorded_is_refused_plainly`; negative control `test_negative_control_a_recorder_that_carries_on_delivers_unrecorded`. On screen, for a zip: `frontend/src/lib/downloadRefusal.test.ts` |
+| Rolling back to the previous release keeps the export's event, and that release reads it (added 2026-12-28) | black-box `test_rollback.py::test_the_previous_release_runs_on_a_downgraded_database`; negative control `test_rollback_control.py::test_the_rollback_check_fails_on_a_downgrade_that_loses_history` |
 
 **Honest limits:**
 
+* **Two things a person can keep are not recorded:** reading an import report,
+  and comparing two saved models, whose answer holds migration DDL.
+* **An event says the file was released, not that it arrived.** It is written
+  before the file is sent.
 * **Through the API only.** No screen exports a decision yet.
 * **The file is a copy, and it is not signed.** It shows what the appliance held
   at the time it states. Someone can edit it afterwards, so check it against the
   appliance when it matters.
-* **Exporting is not recorded in the audit trail**, as reading a decision is not.
+* ~~**Exporting is not recorded in the audit trail**, as reading a decision is
+  not.~~ Lifted 2026-12-28: each export writes one event (below). Reading a
+  decision in the API is still not recorded.
 * **It holds the email addresses** of the people who took part.
 * **Markdown puts entered text on one line.** JSON carries it exactly.
 * **Two acts recorded at the same moment can hold one place in the history.**
@@ -1757,6 +1772,49 @@ SQLite and on PostgreSQL in CI):
 exported without its label, if an agenda lists a settled decision, or if anyone
 outside the workspace can export.
 **Usable in:** engagement proposal, regulated-buyer review, workshop material.
+
+---
+
+## PL-040 — The evidence pack is produced by a script that anyone can rerun, and a demonstration that stops holding fails the build
+
+**Claim** (2026-12-28, for releases after v1.14.2): "One script installs a fresh
+ModelBox with AI off, runs a credit-union merger through it on two invented
+schemas, and writes the artifacts that answer six questions a buyer asks. It
+checks every artifact as it goes: if a demonstration no longer holds, the script
+stops and names the step. The index gives each question its artifact, its Proof
+Log entry and its limit. The same script runs in our build on every change."
+
+**Evidence** (`evidence/run_evidence.sh`, run on a fresh appliance by the
+Evidence Pack job; the artifacts are kept with each run):
+
+| Property | Test |
+| :-- | :-- |
+| The seven steps hold, and each writes its artifacts | `test_evidence_pack.py::test_every_demonstration_holds_and_the_index_matches_its_artifacts`, and the Evidence Pack job on the appliance |
+| One wrong answer stops the scenario at its step: an import, a sign-off, a history, a label, a silent column, a lapse, a drift, the ledger | negative control `test_evidence_pack.py::test_negative_control_a_wrong_answer_stops_the_scenario_at_its_step`, `test_negative_control_an_ai_control_left_on_or_an_unseen_ledger_row_stops_step_7`; on the appliance, the job's control, which leaves one AI control on and requires step 7 to fail |
+| No question in the index lacks an artifact, a Proof Log entry or a limit, and no artifact is left out of it | `test_an_index_row_needs_an_artifact_an_entry_and_a_limit`, `test_a_missing_empty_or_unlisted_artifact_is_found` |
+| Every schema says that it is invented | `test_every_schema_says_in_its_first_lines_that_it_is_invented` |
+| No password, token or key is in an artifact | `run.py` searches every artifact for each one it used, and `test_a_secret_in_an_artifact_is_found` |
+
+**Honest limits:**
+
+* **The schemas are invented and small**, three tables each: "Example Legacy CU"
+  and "Example Core CU", which are no real institutions. The pack shows how
+  ModelBox behaves on them, not how it copes with a real core system.
+* **It runs through the API.** Decisions and mapping approval have no screen yet.
+* **The second person's account is written to the database**, because ModelBox
+  has no page that creates one. Joining the workspace and everything after it go
+  through the API.
+* **"No AI request" is what the egress ledger says**, with the limits of PL-008.
+  The machine is not cut off from the internet during the run; PL-010 has the
+  test on a network with no way out.
+* **Each limit of the entries behind it still applies**, and the index states one
+  beside each question.
+
+**Verified:** 2026-12-28 · **Sprint:** 11 · **Version:** unreleased
+**Expires:** if the Evidence Pack job fails or stops running, or if a question
+in the index loses its artifact.
+**Usable in:** engagement proposal, regulated-buyer review, technical review,
+always with the index's limits and the word "invented".
 
 ---
 

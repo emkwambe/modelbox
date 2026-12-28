@@ -283,7 +283,8 @@ async def test_the_export_is_parseable_jsonl_line_by_line(session, world) -> Non
     assert r.headers["content-type"].startswith("application/x-ndjson")
 
     lines = [ln for ln in r.text.splitlines() if ln.strip()]
-    assert len(lines) == 3
+    assert len(lines) == 4, "the workspace's three events, and this export's own"
+    assert [json.loads(line)["action"] for line in lines].count("RECORDS_EXPORTED") == 1
     for line in lines:
         row = json.loads(line)  # each line parses alone, or this raises
         assert row["action"] in AUDIT_ACTIONS

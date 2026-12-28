@@ -24,12 +24,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from app.api.v1.dependencies import (
     CurrentUserDep,
+    ExportRecorderDep,
     SessionDep,
     require_model_role,
     require_person_signed_in,
     require_resource_role,
 )
-from app.models.metadata_store import AuditEvent, DataModel, MappingDocument, User
+from app.models.metadata_store import DataModel, MappingDocument, User
 from app.schemas.data_model import ExportApprovalView
 from app.schemas.mapping import (
     AcceptProposalRequest,
@@ -302,7 +303,7 @@ async def remove_entry(mapping_key: str, request: Request, session: SessionDep, 
 # ---------------------------------------------------------------------------
 @router.get("/mappings/{document_id}/export", response_model=MappingExportResponse,
             summary="Export the mapping as CSV, Markdown, HTML or JSON")
-async def export_mapping(session: SessionDep, user: CurrentUserDep, document: DocumentViewerDep,
+async def export_mapping(session: SessionDep, record_export: ExportRecorderDep, document: DocumentViewerDep,
                          export_format: str = Query("csv", alias="format")) -> MappingExportResponse:
     loaded = await store.load(session, document)
     approval = await _mapping_approval(session, document, loaded.target_row)
@@ -310,10 +311,8 @@ async def export_mapping(session: SessionDep, user: CurrentUserDep, document: Do
         content = await store.export(session, loaded, export_format, approval.as_dict())
     except rules.MappingError as exc:
         raise _refused(exc) from exc
-    session.add(AuditEvent(action="ARTIFACT_GENERATED", outcome="SUCCESS", scope="workspace",
-                           actor_user_id=user.user_id, actor_email=user.email, workspace_id=document.workspace_id,
-                           resource_type="mapping", resource_id=str(document.document_id),
-                           detail={"artifact": "mapping", "format": export_format}))
+    await record_export("ARTIFACT_GENERATED", document.workspace_id, "mapping", document.document_id,
+                        artifact="mapping", format=export_format)
     return MappingExportResponse(document_id=document.document_id, format=export_format,
                                  filename=f"mapping_{document.document_id}.{_CONTENT_TYPES[export_format]}",
                                  content=content, approval=ExportApprovalView.model_validate(approval.as_dict()))

@@ -1,8 +1,9 @@
 """Negative control for the rollback check: a downgrade that loses history fails it.
 
 `test_rollback.py` says a downgrade keeps every decision, exception and mapping
-row. Here the same check, `roll_back`, is given a downgrade that also drops one
-kept table, or changes the rows of one, and it must fail, naming that table.
+row, and every audit event. Here the same check, `roll_back`, is given a
+downgrade that also drops one kept table, changes the rows of one, or removes
+the event of an export, and it must fail, naming the table or the action.
 
 The release's own files are not changed. The variant is a copy of Alembic's
 `env.py` with one statement added after the migrations run, written to a
@@ -41,6 +42,12 @@ _AS_RELEASED = """    context.configure(connection=connection, target_metadata=t
                      "tables the downgrade dropped, which it keeps: ['separation_exceptions']", id="drops_a_table"),
         pytest.param("UPDATE decisions SET question = question || '.'",
                      "tables whose rows the downgrade changed: ['decisions']", id="alters_a_table"),
+        # One statement, because the driver runs one at a time. The ledger's own
+        # trigger refuses the DELETE while it is enabled.
+        pytest.param("DO $$ BEGIN ALTER TABLE audit_event DISABLE TRIGGER USER; "
+                     "DELETE FROM audit_event WHERE action = 'RECORDS_EXPORTED'; END $$",
+                     "audit actions whose events the downgrade changed: ['RECORDS_EXPORTED']",
+                     id="removes_an_audit_event"),
     ],
 )
 def test_the_rollback_check_fails_on_a_downgrade_that_loses_history(

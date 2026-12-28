@@ -516,9 +516,9 @@ class ExportApprovalView(BaseModel):
     lapsed: list[str] = Field(default_factory=list)
     open_blocking_decisions: list[ExportDecisionView] = Field(default_factory=list)
     single_operator_decisions: list[ExportDecisionView] = Field(default_factory=list)
-    #: On a final model label: model sign-off is not subject to separation of duties.
-    note: str | None = None
-    #: The label as the files carry it, one line each.
+    #: The three limits of separation of duties (Proof Log PL-032), on every label.
+    note: str
+    #: The label as the files carry it, one line each; the note is the last.
     lines: list[str] = Field(default_factory=list)
 
 

@@ -5,15 +5,27 @@ steps are in `docs/RELEASE_NOTES_v<version>.md`; this file is the index.
 
 ## Unreleased
 
-No migration and no required configuration change. **Compatibility:** a provider's redirect
-is no longer followed, so a `base_url` in your router file must be the provider's own
-address; no AI task runs if `DISABLE_AIOHTTP_TRANSPORT` is set; and Snowflake DDL spells
+One migration, `0035`, which admits one more audit action; rolling back keeps every event.
+No required configuration change. **Compatibility:** a provider's redirect is no longer
+followed, so a `base_url` in your router file must be the provider's own address; no AI task runs if `DISABLE_AIOHTTP_TRANSPORT` is set; and Snowflake DDL spells
 three timestamp types differently (below).
 
 - **Decision export (API):** one decision, or every decision in a workspace, as Markdown or
   JSON, with its proposals, evidence, sign-off and full event history. Any member of the
   workspace can export. With `scope=open` it is a workshop agenda: the open decisions,
   blocking first, then oldest.
+- **Evidence pack:** `evidence/run_evidence.sh` installs a fresh appliance with AI off, runs
+  a credit-union merger on two invented schemas, and writes the artifacts that answer six
+  questions a buyer asks, with an index. It stops if a demonstration no longer holds.
+- **Exports in the audit trail:** one rule for every export and drift report. Its audit event is written
+  before the file is sent: who, when, what and in which format, never the content. If the
+  event cannot be written, the export is refused with status `503` and a message that says
+  why. Exporting decisions, or an audit trail itself, now writes an event too,
+  `RECORDS_EXPORTED`; for a model, a mapping or a drift report it is `ARTIFACT_GENERATED`,
+  as before.
+- **Export labels:** every label, draft or final, of a model or a mapping, ends with one
+  line on the limits of separation of duties: people are compared by account, model
+  sign-off is not subject to separation of duties, and a single-operator exception exists.
 - **Egress ledger:** each request that carries a prompt is an attempt of its own, one sent
   again after a temporary failure included. Rows written by earlier releases can cover up
   to four requests.

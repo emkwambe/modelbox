@@ -34,6 +34,11 @@ somebody most wants to read it.
 the count is on `/health` (`write_failure_status`), which reports `degraded`
 while it is non-zero. The count is per process: the API and the worker each
 report their own.
+
+**An export is the exception to the first two** (`record_export`), of every kind:
+a model, a mapping, a drift report, decisions, an audit trail. There the event can still precede
+the thing: the file has not been sent. So the event is committed first, and a
+file that could not be recorded is refused.
 """
 
 from __future__ import annotations
@@ -43,7 +48,14 @@ import logging
 import uuid
 from typing import Any
 
-from app.models.metadata_store import AUDIT_ACTIONS, AUDIT_OUTCOMES
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.metadata_store import (
+    AUDIT_ACTIONS,
+    AUDIT_OUTCOMES,
+    AuditEvent,
+    User,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +86,33 @@ def write_failure_status() -> dict[str, Any]:
         "write_failures": _failures.count,
         "last_write_failure": _failures.last_at.isoformat() if _failures.last_at else None,
     }
+
+
+class ExportNotRecorded(Exception):
+    """An export's audit event could not be written, so the export is refused."""
+
+
+async def record_export(session: AsyncSession, user: User, *, action: str, by_api_key: bool,
+                        workspace_id: uuid.UUID | None, resource_type: str, resource_id: uuid.UUID | None,
+                        detail: dict[str, Any]) -> None:
+    """Commit, in the request's session, that ``user`` is taking a file out.
+
+    ``detail`` says what was taken and in which format, never what it holds.
+    ``workspace_id`` is None only for the appliance's own audit trail. If the
+    event cannot be committed, the failure is logged and counted as any other
+    and :class:`ExportNotRecorded` is raised, and the caller sends no file.
+    """
+    try:
+        session.add(AuditEvent(
+            action=action, outcome="SUCCESS", scope="appliance" if workspace_id is None else "workspace",
+            actor_user_id=user.user_id, actor_email=user.email, workspace_id=workspace_id,
+            resource_type=resource_type, resource_id=str(resource_id) if resource_id else None,
+            detail={**detail, "credential": "api_key" if by_api_key else "bearer"}))
+        await session.commit()
+    except Exception as exc:
+        note_write_failure()
+        logger.exception("Failed to write audit event %s; the export was refused", action)
+        raise ExportNotRecorded from exc
 
 
 async def record(
@@ -115,7 +154,6 @@ async def record(
         # pull in the async database driver. `test_audit_sink_unpatched` writes
         # a row through this path with nothing patched.
         from app.core.database import current_sessionmaker
-        from app.models.metadata_store import AuditEvent
 
         async with current_sessionmaker()() as session:
             session.add(

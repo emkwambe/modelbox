@@ -1,13 +1,15 @@
 """Rollback to the previous release: downgrade, then run its published images.
 
 The CI job starts this release's appliance (hardened) and runs this alone.
-This release adds no migration, so the two releases share a schema and the
-downgrade has no step to run. The test gives the database what a person would
-have made, and what a rollback must not touch:
+This release adds one migration, 0035, which admits the audit action
+``RECORDS_EXPORTED``; its downgrade keeps the action admitted and every event.
+The test gives the database what a person would have made, and what a rollback
+must not touch:
 
 * a blocking decision on an imported model, proposed, decided, cited evidence
   for, given a domain owner and signed off under a single-operator exception,
-  so all five decision tables hold rows;
+  so all five decision tables hold rows; it is then exported, which writes an
+  audit event the previous release does not write;
 * a source-to-target mapping with every target column mapped, approved under
   the same exception;
 * a finished synthesis job that names its provider and the other it contacted.
@@ -18,8 +20,8 @@ release's migration head, and starts the previous release's images, pulled from
 GHCR, against that same database.
 
 What must hold: the previous release starts, serves /health naming its own
-version, and reads the decision, the model, the mapping and the job with its
-providers. That nothing is given up is asserted by SQL, so the release notes
+version, and reads the decision, the model, the mapping, the job with its
+providers and the export's audit event. That nothing is given up is asserted by SQL, so the release notes
 state an observed fact: the decisions, their elements, events and evidence, the
 recorded exceptions, the mapping with its approval, the mapping decisions
 record, the synthesis jobs and the audit events are as they were. The ledgers
@@ -66,7 +68,7 @@ _KEPT_TABLES = ("decisions", "decision_elements", *_LEDGERS, "mapping_documents"
                 "mapping_entry_sources", "mapping_decisions", "synthesis_jobs")
 #: The audit actions that the test causes.
 _AUDITED = ("DECISION_OPENED", "DECISION_PROPOSED", "DECISION_RECORDED", "DECISION_CHANGED", "DECISION_SIGNED_OFF",
-            "SEPARATION_EXCEPTION_RECORDED")
+            "SEPARATION_EXCEPTION_RECORDED", "RECORDS_EXPORTED")
 
 _JOB = """
 INSERT INTO synthesis_jobs (job_id, workspace_id, user_id, status, prompt, paradigm, result_model_id, provider,
@@ -86,9 +88,10 @@ def _rows(table: str) -> str:
                   f"FROM {table} t;")
 
 
-def _audit_counts() -> dict[str, int]:
-    return {a: int(sql_ok("SELECT count(*) FROM audit_event WHERE action = :'a';", variables={"a": a}))
-            for a in _AUDITED}
+def _audit_events() -> dict[str, str]:
+    """For each audited action, its row count and a digest of every row, whole."""
+    return {a: sql_ok("SELECT count(*) || ' ' || coalesce(md5(string_agg(t::text, '|' ORDER BY t::text)), '') "
+                      "FROM audit_event t WHERE action = :'a';", variables={"a": a}) for a in _AUDITED}
 
 
 def _ok(response: httpx.Response, what: str, *codes: int) -> dict:
@@ -153,6 +156,8 @@ def roll_back(client: httpx.Client, world: World, *, downgrade_options: tuple[st
     assert this_version and this_version != PREVIOUS, f"fixture sanity: the appliance starts on {this_version}"
     hr = import_fixture(client, world, "oracle/hr.sql", "oracle")["model_id"]
     decision = _signed_off_decision(client, world, owner, hr)
+    exported = client.get(f"{decision}/export", headers=owner)
+    assert exported.status_code == 200, f"setup: exporting the decision got HTTP {exported.status_code}"
     mapping = _approved_mapping(client, owner, hr)
     job = str(uuid.uuid4())
     sql_ok(_JOB, variables={"job": job, "ws": world.workspace_a, "user": world.owner.user_id, "model": hr})
@@ -163,8 +168,9 @@ def roll_back(client: httpx.Client, world: World, *, downgrade_options: tuple[st
     before = {t: _rows(t) for t in _KEPT_TABLES}
     empty = [t for t, rows in before.items() if rows.startswith("0 ")]
     assert empty == [], f"fixture sanity: these tables hold no row: {empty}"
-    audited = _audit_counts()
-    assert all(audited.values()), f"fixture sanity: each action was audited: {audited}"
+    audited = _audit_events()
+    silent = [a for a, rows in audited.items() if rows.startswith("0 ")]
+    assert silent == [], f"fixture sanity: these actions wrote no audit event: {silent}"
 
     # --- Downgrade with this release's Alembic, the application stopped ---------
     stopped = compose("stop", "modelbox-ui", "modelbox-backend", "modelbox-worker")
@@ -181,7 +187,9 @@ def roll_back(client: httpx.Client, world: World, *, downgrade_options: tuple[st
     check(gone == [], f"tables the downgrade dropped, which it keeps: {gone}")
     changed = [t for t, rows in before.items() if _rows(t) != rows]
     check(changed == [], f"tables whose rows the downgrade changed: {changed}")
-    check(_audit_counts() == audited, f"audit events of the test's actions: {audited} before, {_audit_counts()}")
+    now = _audit_events()
+    changed = [a for a, rows in audited.items() if now[a] != rows]
+    check(changed == [], f"audit actions whose events the downgrade changed: {changed}")
 
     # --- The previous release's published images, on the same database ---------
     pulled = compose("-f", PUBLISHED, "pull", "modelbox-ui", "modelbox-backend", "modelbox-worker",
@@ -206,6 +214,12 @@ def roll_back(client: httpx.Client, world: World, *, downgrade_options: tuple[st
     check(read_decision.status_code == 200, f"v{PREVIOUS} reading the decision: HTTP {read_decision.status_code}")
     settled_by = read_decision.json().get("settled_by")
     check(settled_by == "single_operator_exception", f"v{PREVIOUS} reads the decision as settled by {settled_by}")
+    # The previous release never writes this action. It must still read it.
+    read_audit = client.get("/api/v1/audit/events", headers=owner,
+                            params={"workspace_id": world.workspace_a, "action": "RECORDS_EXPORTED"})
+    check(read_audit.status_code == 200, f"v{PREVIOUS} reading the audit trail: HTTP {read_audit.status_code}")
+    exports = [(e["action"], e["actor_email"]) for e in read_audit.json()["events"]]
+    check(exports == [("RECORDS_EXPORTED", world.owner.email)], f"v{PREVIOUS} reads the export events as {exports}")
 
     # The ledgers hold on the previous release too. It knows them as ledgers,
     # so its start-up withholds the privilege from the application role.

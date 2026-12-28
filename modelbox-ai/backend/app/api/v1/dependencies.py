@@ -31,6 +31,7 @@ from app.models.metadata_store import (
     Workspace,
     WorkspaceMember,
 )
+from app.services import audit_log
 from app.services.exporter_service import ExporterService
 from app.services.llm_gateway import LLMGateway, get_llm_gateway
 from app.services.paradigm_translator import ParadigmTranslator
@@ -189,6 +190,34 @@ async def get_current_user(
 
 CurrentUserDep = Annotated[User, Depends(get_current_user)]
 
+EXPORT_NOT_RECORDED = (
+    "This file was not sent, because the appliance could not record it in the audit trail. "
+    "Try again; if it fails again, an operator should check the backend log."
+)
+
+
+class ExportRecorder:
+    """Records an export, or a drift report, before its file is returned. Every such
+    route calls it last, once nothing else can refuse the file; an event that cannot
+    be written does."""
+
+    def __init__(self, request: Request, session: SessionDep, user: CurrentUserDep) -> None:
+        principal = principal_of(request)
+        self._session, self._user = session, user
+        self._by_api_key = principal is not None and principal.is_api_key
+
+    async def __call__(self, action: str, workspace_id: uuid.UUID | None, resource_type: str,
+                       resource_id: uuid.UUID | None, **detail: object) -> None:
+        try:
+            await audit_log.record_export(
+                self._session, self._user, action=action, by_api_key=self._by_api_key, workspace_id=workspace_id,
+                resource_type=resource_type, resource_id=resource_id, detail=detail)
+        except audit_log.ExportNotRecorded as exc:
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=EXPORT_NOT_RECORDED) from exc
+
+
+ExportRecorderDep = Annotated[ExportRecorder, Depends()]
+
 
 async def require_membership(
     session: AsyncSession, user_id: uuid.UUID, workspace_id: uuid.UUID
@@ -246,8 +275,6 @@ async def resolve_user_workspace(
     # Creating a personal workspace makes the user its OWNER, a grant of access
     # like any other, so it is recorded as MEMBER_ADDED: the audit log then
     # accounts for every membership, not only those made through the members API.
-    from app.services import audit_log
-
     await audit_log.record(
         action="MEMBER_ADDED",
         actor_user_id=user.user_id,

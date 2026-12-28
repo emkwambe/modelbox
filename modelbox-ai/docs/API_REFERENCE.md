@@ -259,13 +259,16 @@ Every export states its standing, as a label and as a response field,
 A blocking decision is open until it is settled (`settled_by` on the
 decision): one decided but not yet signed off is open. The label names each
 open blocking decision by its question and state, and each decision settled by
-a single-operator exception, as "not an independent sign-off". A final label
-adds "Model sign-off is not subject to separation of duties."
+a single-operator exception, as "not an independent sign-off". Every label,
+draft or final, ends with one line: "Separation of duties limits (PL-032):
+people are compared by account; model sign-off is not subject to separation of
+duties; a single-operator exception exists." PL-032 is the Proof Log entry on
+separation of duties.
 
 `approval` has `label`, `final`, `approved`, `version`, `dialect` (the
 dialect the export was rendered in, or `null`), `open_blocking_decisions` and `single_operator_decisions` (each with
-`decision_id`, `title`, `state` and `settled_by`), `note`, and `lines` (the
-label as the files carry it). Questions are flattened to one line; in comments,
+`decision_id`, `title`, `state` and `settled_by`), `note` (the line of limits),
+and `lines` (the label as the files carry it, the note last). Questions are flattened to one line; in comments,
 Jinja delimiters are broken apart (`{{` as `{ {`).
 
 Where the files carry it:
@@ -275,13 +278,24 @@ Where the files carry it:
 - MetricFlow and LookML: `#` comments. Cube.js and Protobuf: `//` comments.
 - ODCS: a root `customProperties` entry, `modelboxApproval`, with the lines in
   `modelboxApprovalLines`. `status` stays `draft`.
-- Avro: each record's `doc` carries the label, but not the decisions'
-  questions.
+- Avro: each record's `doc` carries the label and the line of limits, but not
+  the decisions' questions.
 - Data dictionary: Markdown and HTML state it after the header; JSON has an
   `approval` key after `source`.
 - **Not in the files:** CSV seeds and the two dictionary CSV files are data,
   so they carry no label. The response's `approval` field does, and the export
   panel shows it.
+
+### The audit event of every export
+
+Every export, of a model, a contract, a semantic layer, a data dictionary,
+synthetic seeds, a mapping, decisions or an audit trail, and every drift report,
+writes one audit event before its file is sent: who, what, in which format, and
+whether an API key was used (`detail.credential`), never the content. The action
+is `ARTIFACT_GENERATED` for a model, a mapping or a drift report, and
+`RECORDS_EXPORTED` for decisions and audit trails. If the event cannot be
+written, the export is refused with `503` and a `detail` that says so, no file is sent, and `/health`
+reports the failure.
 
 ### `GET /api/v1/model/{model_id}/export`
 
@@ -633,7 +647,7 @@ affected) and `files` (`drift_report.md`, `.html` or `.json`). Columns are
 matched by name, so a rename is a removal and an addition; each drift names
 its classification rule (D1-D19, listed in the user guide).
 
-**Responses:** `200` Successful Response, `403` Below VIEWER, `413` File too large, `422` Nothing importable or unknown dialect
+**Responses:** `200` Successful Response, `403` Below VIEWER, `413` File too large, `422` Nothing importable or unknown dialect, `503` The report's audit event could not be written, so no report is sent
 
 ### `GET /api/v1/model/{model_id}/import-report`
 
@@ -945,7 +959,10 @@ single-operator exception exists.
   cannot look like one of the file's own headings or events.
 
 The file is a copy made at the time it states. It is not signed: the record is
-the one in the appliance. **Responses:** `200`, `403`, `404`, `422`.
+the one in the appliance. Each export writes a `RECORDS_EXPORTED` audit event
+(who, the scope, the format, how many decisions, and whether an API key was
+used) before the file is sent. **Responses:** `200`, `403`, `404`, `422`, `503`
+(the event could not be written, so no file is sent).
 
 ### `POST /api/v1/workspaces/{workspace_id}/decisions`
 
@@ -964,7 +981,7 @@ The decision with every event, in order, and its evidence, each marked
 ### `GET /api/v1/decisions/{decision_id}/export`
 
 One decision as a file (VIEWER+), with the content above. `format`: `markdown`
-(default) or `json`. **Responses:** `200`, `403`, `404`, `422`.
+(default) or `json`. **Responses:** `200`, `403`, `404`, `422`, `503`.
 
 ### `POST /api/v1/decisions/{decision_id}/proposals`
 

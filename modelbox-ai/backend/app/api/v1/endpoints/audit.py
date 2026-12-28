@@ -16,8 +16,10 @@ everyone it records is not much of a control. Membership alone is not enough —
 people's authentication and role changes. Enforced by the route's dependency,
 `require_query_workspace_role("ADMIN")`, which `route_policy.py` declares.
 
-Read-only by construction: there is no route here that writes. The rows are the
-record, and a view that could edit them would undo the point of having them.
+No route here changes or removes a row: the rows are the record, and a view that
+could edit them would undo the point of having them. The two exports add one,
+which says who took the trail out. It is committed before the file is sent, so
+the file holds its own event, and an export that cannot be recorded is not sent.
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.dependencies import (
+    ExportRecorderDep,
     SessionDep,
     StreamingSessionDep,
     require_appliance_owner,
@@ -145,7 +148,8 @@ def _jsonl(
     summary="Export the audit trail as JSONL for a SIEM",
 )
 async def export_audit_events(
-    session: StreamingSessionDep,
+    stream: StreamingSessionDep,
+    record_export: ExportRecorderDep,
     workspace_id: AdminWorkspace,
 ) -> StreamingResponse:
     """Stream every audit row for a workspace as newline-delimited JSON.
@@ -164,7 +168,9 @@ async def export_audit_events(
     shipping, and an export that silently stops at a page boundary produces a
     SIEM that is confidently missing events.
     """
-    return _jsonl(session, workspace_id, f"audit-{workspace_id}.jsonl")
+    await record_export("RECORDS_EXPORTED", workspace_id, "audit_trail", workspace_id,
+                        records="audit_trail", format="jsonl")
+    return _jsonl(stream, workspace_id, f"audit-{workspace_id}.jsonl")
 
 
 # ---------------------------------------------------------------------------
@@ -196,7 +202,8 @@ async def list_appliance_events(
     summary="Export appliance-wide events as JSONL for a SIEM",
 )
 async def export_appliance_events(
-    session: StreamingSessionDep, _owner: ApplianceOwner
+    stream: StreamingSessionDep, record_export: ExportRecorderDep, _owner: ApplianceOwner
 ) -> StreamingResponse:
     """Stream every appliance-scope row as newline-delimited JSON, unpaginated."""
-    return _jsonl(session, None, "audit-appliance.jsonl")
+    await record_export("RECORDS_EXPORTED", None, "audit_trail", None, records="audit_trail", format="jsonl")
+    return _jsonl(stream, None, "audit-appliance.jsonl")

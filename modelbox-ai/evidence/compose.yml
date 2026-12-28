@@ -1,0 +1,12 @@
+# The evidence run's own image names, layered on docker/docker-compose.appliance.yml
+# by run_evidence.sh, so building them never replaces the images of an appliance
+# already installed on the same machine.
+services:
+  modelbox-ui:
+    image: modelbox-evidence/web-ui:local
+  modelbox-backend:
+    image: modelbox-evidence/core-engine:local
+  modelbox-worker:
+    image: modelbox-evidence/core-engine:local
+  modelbox-migrate:
+    image: modelbox-evidence/core-engine:local

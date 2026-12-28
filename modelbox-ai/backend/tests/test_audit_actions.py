@@ -378,6 +378,10 @@ async def _separation_exception_recorded(c: AsyncClient, w: dict[str, Any]) -> N
                            json={"single_operator_exception": True}, headers=bearer(w["admin"])), 200)
 
 
+async def _records_exported(c: AsyncClient, w: dict[str, Any]) -> None:
+    await _ok(await c.get(f"/api/v1/decisions/{await _decision(c, w)}/export", headers=bearer(w["admin"])), 200)
+
+
 async def _classification_changed(c: AsyncClient, w: dict[str, Any]) -> None:
     await _ok(await c.post(f"/api/v1/workspaces/{w['ws'].workspace_id}/classification/levels",
                            json={"name": "Secret"}, headers=bearer(w["admin"])), 201)
@@ -415,6 +419,7 @@ TRIGGERS: dict[str, Trigger] = {
     "DECISION_CHANGED": _decision_changed,
     "DECISION_SUPERSEDED": _decision_superseded,
     "SEPARATION_EXCEPTION_RECORDED": _separation_exception_recorded,
+    "RECORDS_EXPORTED": _records_exported,
 }
 
 

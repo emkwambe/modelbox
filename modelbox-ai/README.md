@@ -42,6 +42,7 @@ modelbox-ai/
 │       └── api/v1/   routers + endpoints
 ├── frontend/         Next.js app (src/app, src/components, src/store, src/types)
 ├── config/           model_router.yaml (task→provider routing)
+├── evidence/         A merger scenario on invented schemas, run on a fresh appliance (run_evidence.sh)
 └── docker/           Dockerfiles + docker-compose.appliance.yml
 ```
 

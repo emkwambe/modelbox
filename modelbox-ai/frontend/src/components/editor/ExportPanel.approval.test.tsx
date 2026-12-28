@@ -32,6 +32,10 @@ vi.mock('@/store/canvasStore', () => ({
 
 import ExportPanel from './ExportPanel';
 
+const LIMITS =
+  'Separation of duties limits (PL-032): people are compared by account; model sign-off is not subject to ' +
+  'separation of duties; a single-operator exception exists.';
+
 const DRAFT: ExportApproval = {
   label: 'draft: open decisions 1; not approved at version 4',
   final: false,
@@ -43,11 +47,12 @@ const DRAFT: ExportApproval = {
   single_operator_decisions: [
     { decision_id: 'd2', title: 'What is a month?', state: 'settled', settled_by: 'single_operator_exception' },
   ],
-  note: null,
+  note: LIMITS,
   lines: [
     'Approval: draft: open decisions 1; not approved at version 4',
     'Open blocking decision: What is an order? (proposed)',
     'Settled by single-operator exception, not an independent sign-off: What is a month?',
+    LIMITS,
   ],
 };
 

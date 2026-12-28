@@ -303,7 +303,8 @@ export interface ExportApproval {
   lapsed?: string[];
   open_blocking_decisions: ExportDecision[];
   single_operator_decisions: ExportDecision[];
-  note: string | null;
+  /** The three limits of separation of duties, on every label; also the last of `lines`. */
+  note: string;
   lines: string[];
 }
 
