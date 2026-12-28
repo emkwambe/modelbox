@@ -1379,6 +1379,8 @@ real credentials and read stored rows back by SQL):
 | The recorder is the caller, never a field in the request | `test_decisions_api.py::test_the_recorder_is_the_caller_and_never_a_body_field` |
 | Each act writes its audit event, and a rolled-back act leaves neither | `test_decision_store.py::test_each_act_writes_its_audit_event_with_the_recorder`, `test_a_rolled_back_act_leaves_neither_its_event_nor_its_audit_event` |
 | A downgrade keeps every decision, and upgrading again adopts the tables | `test_migration_0015_to_head_populated.py::test_0032_downgrade_keeps_every_table_and_a_re_upgrade_adopts_them`, `test_0033_widens_the_kind_check_and_a_downgrade_keeps_it` |
+| Each act on the decision page is refused by the server below its minimum role and accepted at it, and the page is told the same (added 2026-12-28) | `test_screen_actions.py::test_each_act_is_enforced_by_its_route_and_the_page_is_told_the_same`, `test_every_write_the_pages_make_to_these_records_is_covered`; negative controls `test_negative_control_without_the_role_check_a_refused_act_lands`, `test_negative_control_an_offer_that_does_not_ask_disagrees` |
+| The page shows every event in the server's order, with who said it and who entered it (added 2026-12-28) | `frontend/src/app/decisions/[id]/page.test.tsx`; in a browser, with two people, `e2e/tests/decisions-and-mapping.spec.ts` |
 
 **Honest limits:**
 
@@ -1387,8 +1389,15 @@ real credentials and read stored rows back by SQL):
   be taken away as a file, with its whole history (PL-039;
   `test_decision_export.py::test_an_export_matches_the_fixture_s_history_byte_for_byte`,
   `test_every_member_may_export_and_nobody_else`).
-* **No screen lists, edits or exports decisions yet.** All of it is done through
-  the API.
+* ~~**No screen lists, edits or exports decisions yet.** All of it is done through
+  the API.~~ **Struck 2026-12-28**, for releases after v1.14.2: the Decisions
+  pages list, show, propose, cite evidence, name the domain owner, decide, sign
+  off and export (`test_screen_actions.py::test_each_act_is_enforced_by_its_route_and_the_page_is_told_the_same`,
+  and in a browser `e2e/tests/decisions-and-mapping.spec.ts`).
+* **Some acts are still done through the API only:** opening a decision,
+  commenting, recording what someone else said, confirming or rejecting it as
+  that person, withdrawing evidence, linking a change, changing the assignee,
+  turning `blocking` off, removing governed elements, and superseding.
 * **No AI writes a decision today.** The rule exists in the database so that a
   later feature starts under it.
 * **A database superuser can remove a trigger.** The claim covers the roles the
@@ -1516,11 +1525,21 @@ tests in the Backend Pytest (Postgres) job):
 | An approved export keeps the approved titles and notes a rename | `test_mapping_rename.py::test_an_approved_export_keeps_the_approved_titles_and_notes_a_retitle`; negative control `test_negative_control_reading_the_titles_live_names_the_new_title` |
 | The only approver uses a recorded exception, and the export says so | `test_mapping_approval.py::test_the_only_approver_approves_under_a_recorded_exception_and_the_export_says_so` |
 | Two approvals at once record exactly one | `test_mapping_approval.py::test_two_concurrent_approvals_record_exactly_one`; negative control `test_negative_control_without_the_lock_both_approvals_land` |
+| A lapse names the column, what changed, the save that did it and its date (added 2026-12-28) | `test_mapping_approval.py::test_a_lapse_names_the_column_what_changed_and_the_save_that_did_it`, `test_a_change_to_the_mapping_itself_names_its_column_and_its_decision`, `test_every_part_of_a_schema_an_approval_covers_has_words_for_its_change` |
+| The page is offered the exception only where the route grants it, and is told the same as the route decides (added 2026-12-28) | `test_screen_actions.py::test_the_exception_is_offered_only_where_the_route_grants_it`, `test_whoever_shaped_it_is_offered_nothing_while_someone_else_can`; negative control `test_negative_control_without_the_separation_check_the_author_settles_it` |
 
 **Honest limits:**
 
-* **Approval is available through the API.** The mapping panel does not offer
-  it yet.
+* ~~**Approval is available through the API.** The mapping panel does not offer
+  it yet.~~ **Struck 2026-12-28**, for releases after v1.14.2: the mapping panel
+  and the mapping's own page offer it, or the recorded exception, where the
+  server would accept it
+  (`test_screen_actions.py::test_each_act_is_enforced_by_its_route_and_the_page_is_told_the_same`,
+  and in a browser `e2e/tests/decisions-and-mapping.spec.ts`).
+* **What lapsed an approval is named in detail only for approvals given after
+  v1.14.2.** For an earlier one the page names the model that changed, not the
+  column. Where the records do not hold the date, it says so
+  (`test_mapping_approval.py::test_what_the_records_do_not_say_is_not_said`).
 * **The limits of PL-032 apply:** people are compared by account, and a
   single-operator exception is possible where nobody else is eligible.
 * **Rejecting a proposal does not count as shaping the document.**
@@ -1752,7 +1771,11 @@ SQLite and on PostgreSQL in CI):
   and comparing two saved models, whose answer holds migration DDL.
 * **An event says the file was released, not that it arrived.** It is written
   before the file is sent.
-* **Through the API only.** No screen exports a decision yet.
+* ~~**Through the API only.** No screen exports a decision yet.~~ **Struck
+  2026-12-28**, for releases after v1.14.2: the Decisions page exports all of
+  them and the workshop agenda, and a decision's page exports that one
+  (`frontend/src/app/decisions/page.test.tsx`, `frontend/src/app/decisions/[id]/page.test.tsx`,
+  and in a browser `e2e/tests/decisions-and-mapping.spec.ts`).
 * **The file is a copy, and it is not signed.** It shows what the appliance held
   at the time it states. Someone can edit it afterwards, so check it against the
   appliance when it matters.
@@ -1800,7 +1823,9 @@ Evidence Pack job; the artifacts are kept with each run):
 * **The schemas are invented and small**, three tables each: "Example Legacy CU"
   and "Example Core CU", which are no real institutions. The pack shows how
   ModelBox behaves on them, not how it copes with a real core system.
-* **It runs through the API.** Decisions and mapping approval have no screen yet.
+* **It runs through the API,** not the screens. The screens for decisions and
+  mapping approval are tested in a browser by the engagement journey (PL-031,
+  PL-034).
 * **The second person's account is written to the database**, because ModelBox
   has no page that creates one. Joining the workspace and everything after it go
   through the API.
