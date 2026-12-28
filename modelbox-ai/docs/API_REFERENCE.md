@@ -286,6 +286,17 @@ Where the files carry it:
   so they carry no label. The response's `approval` field does, and the export
   panel shows it.
 
+### The audit event of every export
+
+Every export, of a model, a contract, a semantic layer, a data dictionary,
+synthetic seeds, a mapping, decisions or an audit trail, writes one audit event
+before its file is sent: who, what, in which format, and whether an API key was
+used (`detail.credential`), never the content. The action is
+`ARTIFACT_GENERATED` for a model or a mapping, and `RECORDS_EXPORTED` for
+decisions and audit trails. If the event cannot be written, the export is
+refused with `503` and a `detail` that says so, no file is sent, and `/health`
+reports the failure.
+
 ### `GET /api/v1/model/{model_id}/export`
 
 Export a model as SQL DDL, dbt, or Cube.js artifacts
@@ -950,8 +961,8 @@ single-operator exception exists.
 The file is a copy made at the time it states. It is not signed: the record is
 the one in the appliance. Each export writes a `RECORDS_EXPORTED` audit event
 (who, the scope, the format, how many decisions, and whether an API key was
-used) before the file is sent; if the event cannot be written, neither is the
-file. **Responses:** `200`, `403`, `404`, `422`.
+used) before the file is sent. **Responses:** `200`, `403`, `404`, `422`, `503`
+(the event could not be written, so no file is sent).
 
 ### `POST /api/v1/workspaces/{workspace_id}/decisions`
 
@@ -970,7 +981,7 @@ The decision with every event, in order, and its evidence, each marked
 ### `GET /api/v1/decisions/{decision_id}/export`
 
 One decision as a file (VIEWER+), with the content above. `format`: `markdown`
-(default) or `json`. **Responses:** `200`, `403`, `404`, `422`.
+(default) or `json`. **Responses:** `200`, `403`, `404`, `422`, `503`.
 
 ### `POST /api/v1/decisions/{decision_id}/proposals`
 

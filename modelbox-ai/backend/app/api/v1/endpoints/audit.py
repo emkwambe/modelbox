@@ -28,16 +28,15 @@ import json
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.dependencies import (
-    CurrentUserDep,
+    ExportRecorderDep,
     SessionDep,
     StreamingSessionDep,
-    principal_of,
     require_appliance_owner,
     require_query_workspace_role,
 )
@@ -47,7 +46,6 @@ AdminWorkspace = Annotated[uuid.UUID, Depends(require_query_workspace_role("ADMI
 ApplianceOwner = Annotated[User, Depends(require_appliance_owner)]
 from app.models.metadata_store import AuditEvent
 from app.schemas.data_model import AuditEventOut, AuditEventPage
-from app.services import audit_log
 
 router = APIRouter(prefix="/audit", tags=["audit"])
 
@@ -124,13 +122,6 @@ async def _page(
     )
 
 
-def _record_export(session: AsyncSession, request: Request, user: User, workspace_id: uuid.UUID | None) -> None:
-    principal = principal_of(request)
-    audit_log.add_export(
-        session, user, by_api_key=principal is not None and principal.is_api_key, workspace_id=workspace_id,
-        resource_type="audit_trail", resource_id=workspace_id, detail={"records": "audit_trail", "format": "jsonl"})
-
-
 def _jsonl(
     session: AsyncSession, workspace_id: uuid.UUID | None, filename: str
 ) -> StreamingResponse:
@@ -157,10 +148,8 @@ def _jsonl(
     summary="Export the audit trail as JSONL for a SIEM",
 )
 async def export_audit_events(
-    request: Request,
-    session: SessionDep,
     stream: StreamingSessionDep,
-    user: CurrentUserDep,
+    record_export: ExportRecorderDep,
     workspace_id: AdminWorkspace,
 ) -> StreamingResponse:
     """Stream every audit row for a workspace as newline-delimited JSON.
@@ -179,7 +168,8 @@ async def export_audit_events(
     shipping, and an export that silently stops at a page boundary produces a
     SIEM that is confidently missing events.
     """
-    _record_export(session, request, user, workspace_id)
+    await record_export("RECORDS_EXPORTED", workspace_id, "audit_trail", workspace_id,
+                        records="audit_trail", format="jsonl")
     return _jsonl(stream, workspace_id, f"audit-{workspace_id}.jsonl")
 
 
@@ -212,8 +202,8 @@ async def list_appliance_events(
     summary="Export appliance-wide events as JSONL for a SIEM",
 )
 async def export_appliance_events(
-    request: Request, session: SessionDep, stream: StreamingSessionDep, owner: ApplianceOwner
+    stream: StreamingSessionDep, record_export: ExportRecorderDep, _owner: ApplianceOwner
 ) -> StreamingResponse:
     """Stream every appliance-scope row as newline-delimited JSON, unpaginated."""
-    _record_export(session, request, owner, None)
+    await record_export("RECORDS_EXPORTED", None, "audit_trail", None, records="audit_trail", format="jsonl")
     return _jsonl(stream, None, "audit-appliance.jsonl")

@@ -14,6 +14,7 @@ from app.api.v1.dependencies import (
     AuthenticatedDep,
     CurrentUserDep,
     ExporterServiceDep,
+    ExportRecorderDep,
     ModelMemberDep,
     ModelViewerDep,
     SessionDep,
@@ -86,6 +87,12 @@ async def _audit(action: str, user: User, model: DataModel, **detail: object) ->
         resource_id=str(model.model_id),
         detail={"title": model.title, **detail},
     )
+
+
+async def _record(record_export: ExportRecorderDep, model: DataModel, **detail: object) -> None:
+    """Record a model's export, or refuse it, before its file is returned."""
+    await record_export("ARTIFACT_GENERATED", model.workspace_id, "model", model.model_id,
+                        title=model.title, **detail)
 
 
 def _to_synthesized(model: SynthesizeResponse) -> SynthesizedModel:
@@ -438,7 +445,7 @@ async def export_model(
     engine: SynthesisEngineDep,
     session: SessionDep,
     model: ModelViewerDep,
-    user: CurrentUserDep,
+    record_export: ExportRecorderDep,
     export_format: ExportFormat = Query(ExportFormat.DDL, alias="format"),
     dialect: str | None = Query(None, description="The target dialect. Unset, the model's own."),
     target_has_ltree: bool = Query(False, description=(
@@ -473,7 +480,7 @@ async def export_model(
     rendered = _rendered_dialect(export_format, dialect)
     state = (await approval.export_state(session, model)).rendered_for(rendered)
     files = export_label.apply(files, export_format.value, state)
-    await _audit("ARTIFACT_GENERATED", user, model, artifact=export_format.value, dialect=dialect)
+    await _record(record_export, model, artifact=export_format.value, dialect=dialect)
 
     return ExportResponse(
         model_id=model.model_id,
@@ -510,7 +517,7 @@ async def export_synthetic_data(
     engine: SynthesisEngineDep,
     session: SessionDep,
     model: ModelViewerDep,
-    user: CurrentUserDep,
+    record_export: ExportRecorderDep,
 ) -> SyntheticSeedResponse:
     """Emit FK-safe mock rows as SQL INSERTs or a CSV bundle (FR-2.4)."""
     result = await engine.get_model(model.model_id)
@@ -524,7 +531,7 @@ async def export_synthetic_data(
         dialect=dialect,
     )
     state = (await approval.export_state(session, model)).rendered_for(dialect)
-    await _audit("ARTIFACT_GENERATED", user, model, artifact="synthetic-data", format=payload.format)
+    await _record(record_export, model, artifact="synthetic-data", format=payload.format)
     return SyntheticSeedResponse(
         model_id=model.model_id,
         format=payload.format,
@@ -548,7 +555,7 @@ async def export_contract(
     exporter: ExporterServiceDep,
     session: SessionDep,
     model: ModelViewerDep,
-    user: CurrentUserDep,
+    record_export: ExportRecorderDep,
     contract_format: ContractFormat = Query(ContractFormat.OPENDATACONTRACT, alias="format"),
 ) -> ContractExportResponse:
     """Generate a data contract from a persisted model (FR-2.3, Phase 3)."""
@@ -564,7 +571,7 @@ async def export_contract(
         ) from exc
     state = await approval.export_state(session, model)
     kind = "odcs" if contract_format == ContractFormat.OPENDATACONTRACT else contract_format.value
-    await _audit("ARTIFACT_GENERATED", user, model, artifact="contract", format=contract_format.value)
+    await _record(record_export, model, artifact="contract", format=contract_format.value)
     return ContractExportResponse(
         model_id=model.model_id, format=contract_format, files=export_label.apply(files, kind, state),
         approval=_approval_view(state),
@@ -581,7 +588,7 @@ async def export_semantic(
     exporter: ExporterServiceDep,
     session: SessionDep,
     model: ModelViewerDep,
-    user: CurrentUserDep,
+    record_export: ExportRecorderDep,
     semantic_engine: SemanticEngine = Query(SemanticEngine.CUBE, alias="engine"),
 ) -> SemanticExportResponse:
     """Generate a BI semantic-layer definition from a model (FR-2.3, Phase 3)."""
@@ -596,7 +603,7 @@ async def export_semantic(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         ) from exc
     state = await approval.export_state(session, model)
-    await _audit("ARTIFACT_GENERATED", user, model, artifact="semantic", engine=semantic_engine.value)
+    await _record(record_export, model, artifact="semantic", engine=semantic_engine.value)
     return SemanticExportResponse(
         model_id=model.model_id, engine=semantic_engine,
         files=export_label.apply(files, semantic_engine.value, state), approval=_approval_view(state),
@@ -613,7 +620,7 @@ async def export_dictionary(
     exporter: ExporterServiceDep,
     session: SessionDep,
     model: ModelViewerDep,
-    user: CurrentUserDep,
+    record_export: ExportRecorderDep,
     dictionary_format: DictionaryFormat = Query(
         DictionaryFormat.MARKDOWN, alias="format"
     ),
@@ -635,9 +642,7 @@ async def export_dictionary(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         ) from exc
-    await _audit(
-        "ARTIFACT_GENERATED", user, model, artifact="dictionary", format=dictionary_format.value
-    )
+    await _record(record_export, model, artifact="dictionary", format=dictionary_format.value)
     return DictionaryExportResponse(
         model_id=model.model_id, format=dictionary_format, files=files, approval=_approval_view(state)
     )
@@ -652,7 +657,7 @@ async def export_model_zip(
     engine: SynthesisEngineDep,
     session: SessionDep,
     model: ModelViewerDep,
-    user: CurrentUserDep,
+    record_export: ExportRecorderDep,
     export_format: ExportFormat = Query(ExportFormat.DBT, alias="format"),
     dialect: str | None = Query(None, description="The target dialect. Unset, the model's own."),
 ) -> Response:
@@ -669,14 +674,11 @@ async def export_model_zip(
         ) from exc
     state = (await approval.export_state(session, model)).rendered_for(_rendered_dialect(export_format, dialect))
     files = export_label.apply(files, export_format.value, state)
-    await _audit(
-        "ARTIFACT_GENERATED", user, model, artifact=f"{export_format.value}.zip", dialect=dialect
-    )
-
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         for path, content in files.items():
             archive.writestr(path, content)
+    await _record(record_export, model, artifact=f"{export_format.value}.zip", dialect=dialect)
 
     filename = f"modelbox_{export_format.value}_{model.model_id}.zip"
     return Response(

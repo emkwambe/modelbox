@@ -1,55 +1,71 @@
-"""Who exported what: every export route writes one audit event, over HTTP with real credentials.
+"""One rule for every export: its audit event is committed before the file is
+returned, and an export that cannot be recorded is refused with a plain message.
 
-The routes are read from ``route_policy.py``, which ``test_route_policy.py``
-holds to the application's own, so a new export route fails here until it is
-driven and audited.
+Every export route is driven over HTTP with real credentials, in each format it
+has. The routes are read from ``route_policy.py``, which ``test_route_policy.py``
+holds to the application's own, and the formats from the routes' own enums, so a
+new route or format fails here until it is driven and audited.
 
-A decision export and an audit trail export are recorded in the request's own
-session, which commits before the response is sent: a file that could not be
-recorded is not delivered.
+The refusal is made where the database would make it: a listener refuses every
+insert into ``audit_event``. Sessions are made as the application makes them.
 
-Negative controls: with ``add_export`` doing nothing, the check names the four
-routes that rely on it; and with the event kept out of the request's session, a
-refused event no longer stops the file.
+Negative controls: with the recorder doing nothing, the check names every
+export; and with the recorder replaced by the sink that logs a failure and
+carries on, every export is delivered unrecorded, and the refusal check says so.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import pytest
 import pytest_asyncio
-from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
+from httpx import ASGITransport, AsyncClient, Response
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import cli
+from app.api.v1 import dependencies
 from app.api.v1.route_policy import ROUTE_POLICY
 from app.models.metadata_store import AuditEvent, WorkspaceMember
+from app.schemas.data_model import (
+    ContractFormat,
+    DictionaryFormat,
+    ExportFormat,
+    SeedFormat,
+    SemanticEngine,
+)
 from app.services import audit_log
 from tests._real_auth import bearer, make_user, real_client, sqlite_session
 
 _V1 = "/api/v1"
+_MODEL = f"{_V1}/model/{{model_id}}/export"
+_MAPPING = f"{_V1}/mappings/{{document_id}}/export"
+_DECISIONS = f"{_V1}/workspaces/{{workspace_id}}/decisions/export"
+_DECISION = f"{_V1}/decisions/{{decision_id}}/export"
 DDL = b"CREATE TABLE orders (order_id INT PRIMARY KEY, total NUMERIC(10,2));"
 
-#: How each export route is called: the query, or the body of a POST.
-CALLS: dict[tuple[str, str], dict[str, Any]] = {
-    ("GET", f"{_V1}/model/{{model_id}}/export"): {"format": "ddl"},
-    ("GET", f"{_V1}/model/{{model_id}}/export/zip"): {"format": "dbt"},
-    ("GET", f"{_V1}/model/{{model_id}}/export/contract"): {"format": "avro"},
-    ("GET", f"{_V1}/model/{{model_id}}/export/semantic"): {"engine": "cube"},
-    ("GET", f"{_V1}/model/{{model_id}}/export/dictionary"): {"format": "csv"},
-    ("POST", f"{_V1}/model/{{model_id}}/export/synthetic-data"): {"format": "csv", "row_count_per_entity": 1},
-    ("GET", f"{_V1}/mappings/{{document_id}}/export"): {"format": "csv"},
-    ("GET", f"{_V1}/workspaces/{{workspace_id}}/decisions/export"): {"scope": "open", "format": "json"},
-    ("GET", f"{_V1}/decisions/{{decision_id}}/export"): {},
-    ("GET", f"{_V1}/audit/export"): {"workspace_id": "{workspace_id}"},
-    ("GET", f"{_V1}/audit/appliance-export"): {},
+Export = tuple[tuple[str, str], dict[str, Any]]
+
+#: Every export: its name, its route, and the query, or the body of a POST.
+EXPORTS: dict[str, Export] = {
+    **{f"model, {f.value}": (("GET", _MODEL), {"format": f.value}) for f in ExportFormat},
+    **{f"model, {f.value} zip": (("GET", f"{_MODEL}/zip"), {"format": f.value}) for f in ExportFormat},
+    **{f"contract, {f.value}": (("GET", f"{_MODEL}/contract"), {"format": f.value}) for f in ContractFormat},
+    **{f"semantic layer, {e.value}": (("GET", f"{_MODEL}/semantic"), {"engine": e.value}) for e in SemanticEngine},
+    **{f"dictionary, {f.value}": (("GET", f"{_MODEL}/dictionary"), {"format": f.value}) for f in DictionaryFormat},
+    **{f"seeds, {f.value}": (("POST", f"{_MODEL}/synthetic-data"), {"format": f.value, "row_count_per_entity": 1})
+       for f in SeedFormat},
+    **{f"mapping, {f}": (("GET", _MAPPING), {"format": f}) for f in ("csv", "markdown", "html", "json")},
+    **{f"decisions, {f}": (("GET", _DECISIONS), {"format": f}) for f in ("markdown", "json")},
+    "open decisions, json": (("GET", _DECISIONS), {"scope": "open", "format": "json"}),
+    **{f"one decision, {f}": (("GET", _DECISION), {"format": f}) for f in ("markdown", "json")},
+    "audit trail": (("GET", f"{_V1}/audit/export"), {"workspace_id": "{workspace_id}"}),
+    "appliance audit trail": (("GET", f"{_V1}/audit/appliance-export"), {}),
 }
-#: The routes whose event is written by ``audit_log.add_export``.
-RECORDS = [key for key in CALLS if "/audit/" in key[1] or "decision" in key[1]]
 
 
 def _export_routes() -> set[tuple[str, str]]:
@@ -61,6 +77,7 @@ def _export_routes() -> set[tuple[str, str]]:
 
 @pytest_asyncio.fixture
 async def session(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[AsyncSession]:
+    monkeypatch.setattr(audit_log, "_failures", audit_log._WriteFailures())
     async for s in sqlite_session(monkeypatch):
         yield s
 
@@ -89,123 +106,129 @@ async def world(session: AsyncSession) -> dict[str, Any]:
         "decision_id": decision["decision_id"]}}
 
 
-async def _call(c: AsyncClient, w: dict[str, Any], key: tuple[str, str], headers: dict[str, str]) -> Any:
-    method, path = key
-    args = {k: v.format(**w["ids"]) if isinstance(v, str) else v for k, v in CALLS[key].items()}
+def _app_client() -> AsyncClient:
+    """The application with nothing overridden: each request has its own session."""
+    from app.main import create_app
+
+    # raise_app_exceptions=False: the client sees the response the server sends.
+    return AsyncClient(transport=ASGITransport(app=create_app(), raise_app_exceptions=False), base_url="http://test")
+
+
+async def _call(c: AsyncClient, w: dict[str, Any], name: str, headers: dict[str, str]) -> Response:
+    (method, path), given = EXPORTS[name]
+    args = {k: v.format(**w["ids"]) if isinstance(v, str) else v for k, v in given.items()}
     return await c.request(method, path.format(**w["ids"]), headers=headers,
                            **({"params": args} if method == "GET" else {"json": args}))
 
 
 async def _events(session: AsyncSession) -> list[AuditEvent]:
-    return list((await session.execute(select(AuditEvent).where(
-        AuditEvent.action.in_(("ARTIFACT_GENERATED", "RECORDS_EXPORTED"))))).scalars())
+    """Every export event, read by a session that shares nothing with the request's."""
+    async with session.info["maker"]() as fresh:
+        return list((await fresh.execute(select(AuditEvent).where(
+            AuditEvent.action.in_(("ARTIFACT_GENERATED", "RECORDS_EXPORTED"))))).scalars())
 
 
-async def _unrecorded(session: AsyncSession, w: dict[str, Any]) -> list[tuple[str, str]]:
-    """Each export route that does not write exactly one event naming its caller."""
-    problems = []
-    async with real_client(session) as c:
-        for key in CALLS:
-            before = {e.audit_id for e in await _events(session)}
-            response = await _call(c, w, key, bearer(w["owner"]))
-            assert response.status_code == 200, f"{key}: {response.status_code} {response.text[:300]}"
-            await session.commit()
-            new = [e for e in await _events(session) if e.audit_id not in before]
-            if [e.actor_email for e in new] != ["owner@example.com"]:
-                problems.append(key)
-    return problems
+async def _recorded(session: AsyncSession, w: dict[str, Any], name: str) -> bool:
+    """Whether the export, once delivered, has written exactly one event, naming its caller."""
+    before = {e.audit_id for e in await _events(session)}
+    async with _app_client() as c:
+        response = await _call(c, w, name, bearer(w["owner"]))
+    assert response.status_code == 200, f"{name}: {response.status_code} {response.text[:300]}"
+    return [e.actor_email for e in await _events(session) if e.audit_id not in before] == ["owner@example.com"]
+
+
+@contextmanager
+def _audit_writes_refused() -> Iterator[None]:
+    def refuse(*_: object) -> None:
+        raise RuntimeError("the database refuses the event")
+
+    event.listen(AuditEvent, "before_insert", refuse)
+    try:
+        yield
+    finally:
+        event.remove(AuditEvent, "before_insert", refuse)
+
+
+async def _answer_when_refused(w: dict[str, Any], name: str) -> tuple[int, str]:
+    with _audit_writes_refused():
+        async with _app_client() as c:
+            response = await _call(c, w, name, bearer(w["owner"]))
+    return response.status_code, response.text
 
 
 def test_every_export_route_is_driven_here() -> None:
-    assert _export_routes() == set(CALLS)
+    assert _export_routes() == {route for route, _ in EXPORTS.values()}
 
 
-async def test_every_export_writes_one_event_naming_who(session, world) -> None:
-    assert await _unrecorded(session, world) == []
+@pytest.mark.parametrize("name", EXPORTS)
+async def test_every_export_writes_one_event_naming_who(session, world, name: str) -> None:
+    assert await _recorded(session, world, name)
 
 
-async def test_negative_control_without_the_event_the_check_names_each_route(session, world, monkeypatch) -> None:
-    monkeypatch.setattr(audit_log, "add_export", lambda *args, **kwargs: None)
-    assert await _unrecorded(session, world) == RECORDS
-    assert len(RECORDS) == 4
+@pytest.mark.parametrize("name", EXPORTS)
+async def test_an_export_that_cannot_be_recorded_is_refused_plainly(session, world, name: str) -> None:
+    status, body = await _answer_when_refused(world, name)
+    assert (status, json.loads(body)) == (503, {"detail": dependencies.EXPORT_NOT_RECORDED})
+    assert await _events(session) == []
+    assert audit_log.write_failure_status()["write_failures"] == 1, "/health must report the failure"
+
+
+async def test_negative_control_an_export_that_skips_the_event_is_found(session, world, monkeypatch) -> None:
+    async def skip(self: object, *args: object, **detail: object) -> None: ...
+
+    monkeypatch.setattr(dependencies.ExportRecorder, "__call__", skip)
+    assert [n for n in EXPORTS if not await _recorded(session, world, n)] == list(EXPORTS)
+
+
+async def test_negative_control_a_recorder_that_carries_on_delivers_unrecorded(session, world, monkeypatch) -> None:
+    async def carry_on(self: object, action: str, workspace_id: Any, resource_type: str, resource_id: Any,
+                       **detail: object) -> None:
+        await audit_log.record(action=action, workspace_id=workspace_id, resource_type=resource_type)
+
+    monkeypatch.setattr(dependencies.ExportRecorder, "__call__", carry_on)
+    assert {n: (await _answer_when_refused(world, n))[0] for n in EXPORTS} == dict.fromkeys(EXPORTS, 200)
+    assert await _events(session) == []
 
 
 async def test_the_event_says_what_was_taken_and_not_what_it_holds(session, world) -> None:
     ids = world["ids"]
-    async with real_client(session) as c:
-        for key in RECORDS:
-            assert (await _call(c, world, key, bearer(world["owner"]))).status_code == 200
+    one = "one decision, markdown"
+    async with _app_client() as c:
+        for name in ("open decisions, json", one, "audit trail", "appliance audit trail", "model, ddl",
+                     "mapping, csv"):
+            assert (await _call(c, world, name, bearer(world["owner"]))).status_code == 200
         minted = await c.post(f"{_V1}/auth/api-keys", headers=bearer(world["owner"]), json={
             "name": "k", "workspace_id": ids["workspace_id"], "role_cap": "VIEWER"})
-        one = ("GET", f"{_V1}/decisions/{{decision_id}}/export")
         assert (await _call(c, world, one, {"X-API-Key": minted.json()["api_key"]})).status_code == 200
         assert (await _call(c, world, one, bearer(world["viewer"]))).status_code == 200
-    events = [e for e in await _events(session) if e.action == "RECORDS_EXPORTED"]
     agenda = {"records": "decisions", "scope": "open", "format": "json", "count": 1}
     decision = {"records": "decisions", "scope": "decision", "format": "markdown", "count": 1}
     trail = {"records": "audit_trail", "format": "jsonl"}
     signed_in, by_key = {"credential": "bearer"}, {"credential": "api_key"}
+    owner, viewer = "owner@example.com", "viewer@example.com"
     expected = [
-        ("workspace", "workspace", ids["workspace_id"], "owner@example.com", {**agenda, **signed_in}),
-        ("workspace", "decision", ids["decision_id"], "owner@example.com", {**decision, **signed_in}),
-        ("workspace", "audit_trail", ids["workspace_id"], "owner@example.com", {**trail, **signed_in}),
-        ("appliance", "audit_trail", None, "owner@example.com", {**trail, **signed_in}),
-        ("workspace", "decision", ids["decision_id"], "owner@example.com", {**decision, **by_key}),
-        ("workspace", "decision", ids["decision_id"], "viewer@example.com", {**decision, **signed_in}),
+        ("workspace", "workspace", ids["workspace_id"], owner, {**agenda, **signed_in}),
+        ("workspace", "decision", ids["decision_id"], owner, {**decision, **signed_in}),
+        ("workspace", "audit_trail", ids["workspace_id"], owner, {**trail, **signed_in}),
+        ("appliance", "audit_trail", None, owner, {**trail, **signed_in}),
+        ("workspace", "model", ids["model_id"], owner,
+         {"title": "m", "artifact": "ddl", "dialect": "postgres", **signed_in}),
+        ("workspace", "mapping", ids["document_id"], owner, {"artifact": "mapping", "format": "csv", **signed_in}),
+        ("workspace", "decision", ids["decision_id"], owner, {**decision, **by_key}),
+        ("workspace", "decision", ids["decision_id"], viewer, {**decision, **signed_in}),
     ]
 
     def order(row: tuple[Any, ...]) -> str:
         return json.dumps(row, sort_keys=True)
 
-    found = [(e.scope, e.resource_type, e.resource_id, e.actor_email, e.detail) for e in events]
+    found = [(e.scope, e.resource_type, e.resource_id, e.actor_email, e.detail) for e in await _events(session)]
     assert sorted(found, key=order) == sorted(expected, key=order)
 
 
-async def test_a_refused_export_is_not_recorded_as_one(session, world) -> None:
+async def test_an_export_refused_for_its_role_is_not_recorded_as_one(session, world) -> None:
     outsider = await make_user(session, "outsider@example.com")
     await session.commit()
-    async with real_client(session) as c:
-        for key in RECORDS:
-            assert (await _call(c, world, key, bearer(outsider))).status_code == 403, key
-    assert [e for e in await _events(session) if e.action == "RECORDS_EXPORTED"] == []
-
-
-# ---------------------------------------------------------------------------
-# No record, no file
-# ---------------------------------------------------------------------------
-async def _statuses_when_the_event_is_refused(session: AsyncSession, w: dict[str, Any]) -> list[int]:
-    """Call each records export with sessions as the application makes them, and
-    a database that refuses the event."""
-    from app.main import create_app
-
-    maker = session.info["maker"]
-    statuses = []
-    # raise_app_exceptions=False: the client sees the 500 the server sends.
-    transport = ASGITransport(app=create_app(), raise_app_exceptions=False)
-    async with AsyncClient(transport=transport, base_url="http://test") as c:
-        for key in RECORDS:
-            response = await _call(c, w, key, bearer(w["owner"]))
-            statuses.append(response.status_code)
-    async with maker() as fresh:
-        assert [e for e in await _events(fresh) if e.action == "RECORDS_EXPORTED"] == []
-    return statuses
-
-
-def _refuse_the_event(monkeypatch: pytest.MonkeyPatch) -> None:
-    real = audit_log.add_export
-
-    def refused(*args: Any, **kwargs: Any) -> None:
-        real(*args, **{**kwargs, "resource_type": None})
-        next(iter(args[0].new)).action = "NOT_AN_ACTION"  # ck_audit_event_action refuses it at the commit
-
-    monkeypatch.setattr(audit_log, "add_export", refused)
-
-
-async def test_an_export_that_cannot_be_recorded_is_not_delivered(session, world, monkeypatch) -> None:
-    _refuse_the_event(monkeypatch)
-    assert await _statuses_when_the_event_is_refused(session, world) == [500] * 4
-
-
-async def test_negative_control_outside_the_request_a_refused_event_stops_nothing(session, world, monkeypatch) -> None:
-    monkeypatch.setattr(audit_log, "add_export", lambda *args, **kwargs: None)  # as if written, and lost, elsewhere
-    assert await _statuses_when_the_event_is_refused(session, world) == [200] * 4
+    async with _app_client() as c:
+        for name in EXPORTS:
+            assert (await _call(c, world, name, bearer(outsider))).status_code == 403, name
+    assert await _events(session) == []

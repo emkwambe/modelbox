@@ -86,14 +86,23 @@ apiClient.interceptors.request.use((config) => {
   return config;
 });
 
-// On 401, clear the session and prompt for sign-in.
+// On 401, clear the session and prompt for sign-in. A refused download carries
+// its JSON reason as a Blob, because a Blob was asked for: read it, so
+// `errMessage` can show it.
 apiClient.interceptors.response.use(
   (response) => response,
-  (error) => {
+  async (error) => {
     if (error?.response?.status === 401) {
       const auth = useAuthStore.getState();
       auth.logout();
       auth.openModal();
+    }
+    if (error?.response?.data instanceof Blob) {
+      try {
+        error.response.data = JSON.parse(await error.response.data.text());
+      } catch {
+        // Not JSON: the caller falls back to the status message.
+      }
     }
     return Promise.reject(error);
   },

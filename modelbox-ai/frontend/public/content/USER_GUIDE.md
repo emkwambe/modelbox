@@ -234,6 +234,11 @@ earlier approval no longer covers it. The export panel shows the label above the
 files, which cannot carry it themselves. See the API reference for where each
 format carries it.
 
+**Every export is recorded.** Before a file is sent, the audit trail records who
+took it, when, what it was and in which format, never its content. If the
+appliance cannot write that record, it refuses the export and says so. Try
+again; if it is refused again, tell whoever runs the appliance.
+
 **Decisions.** A decision is a question about the model, its proposed answers
 and who decided, kept as a history. While a *blocking* decision about a model is
 open, that model's exports read draft. Whoever shaped a blocking decision cannot
@@ -258,9 +263,7 @@ curl -H "X-API-Key: $MODELBOX_KEY" -o agenda.md \
 ```
 
 The file is a copy made at the time it states, and it holds the email addresses
-of the people who took part. Share it as you would share those. Each export is
-recorded in the audit trail: who took it, when, and which decisions, never
-their content.
+of the people who took part. Share it as you would share those.
 
 Open **Export artifacts** on the canvas. Tabs:
 
