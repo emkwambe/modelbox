@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { apiClient, downloadExportZip } from './api';
 import { errMessage } from './errors';
 
-const REASON = 'This export was not sent, because the appliance could not record it in the audit trail.';
+const REASON = 'This file was not sent, because the appliance could not record it in the audit trail.';
 const original = apiClient.defaults.adapter;
 
 function refuseWith(body: string): void {

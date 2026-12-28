@@ -28,12 +28,11 @@ another document.*
   and a single-operator exception exists.
 - **Exports are audited, under one rule.** Every export, of a model, a contract,
   a semantic layer, a dictionary, seeds, a mapping, decisions or an audit trail,
-  writes its event before the file is sent, and is refused with a plain message
+  and every drift report, writes its event before the file is sent, and is refused with a plain message
   if it cannot (`ExportRecorder` in `dependencies.py`; `test_export_audit.py`
   drives every route in every format). Decision and audit trail exports are
   `RECORDS_EXPORTED`, which migration 0035 admits. Rolling back keeps the event,
-  and its negative control removes it. A drift report is recorded but not
-  withheld.
+  and its negative control removes it.
 - **Evidence pack** (`evidence/`). `run_evidence.sh` runs a merger scenario on
   two invented schemas, on a fresh appliance with AI off, and writes a folder
   for each of seven steps and `EVIDENCE_INDEX.md`. `test_evidence_pack.py` runs

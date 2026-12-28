@@ -1742,15 +1742,14 @@ SQLite and on PostgreSQL in CI):
 | Every file states the three limits of separation of duties | `test_every_export_states_the_three_limits`; negative control `test_negative_control_an_export_missing_a_limit_fails` |
 | Every role in the workspace may export, and nobody outside it | `test_every_member_may_export_and_nobody_else`, `test_a_member_who_is_removed_can_no_longer_export`, `test_a_key_exports_its_own_workspace_only`; negative control `test_negative_control_without_the_role_check_an_outsider_exports` |
 | Text someone entered cannot add a heading or an event to a Markdown file | `test_entered_text_adds_no_line_to_a_markdown_file`; negative control `test_negative_control_unescaped_text_adds_an_event` |
-| Every export, of a model, a contract, a semantic layer, a data dictionary, seeds, a mapping, decisions or an audit trail, in each of its formats, writes one audit event naming who; the event says what was taken and never what it holds (added 2026-12-28) | `test_export_audit.py::test_every_export_writes_one_event_naming_who`, `test_the_event_says_what_was_taken_and_not_what_it_holds`, `test_every_export_route_is_driven_here`; negative control `test_negative_control_an_export_that_skips_the_event_is_found` |
+| Every export, of a model, a contract, a semantic layer, a data dictionary, seeds, a mapping, decisions or an audit trail, and every drift report, in each of its formats, writes one audit event naming who; the event says what was taken and never what it holds (added 2026-12-28) | `test_export_audit.py::test_every_export_writes_one_event_naming_who`, `test_the_event_says_what_was_taken_and_not_what_it_holds`, `test_every_export_route_is_driven_here`; negative control `test_negative_control_an_export_that_skips_the_event_is_found` |
 | Any of them that cannot be recorded is refused with a plain message, and no file is sent (added 2026-12-28) | `test_export_audit.py::test_an_export_that_cannot_be_recorded_is_refused_plainly`; negative control `test_negative_control_a_recorder_that_carries_on_delivers_unrecorded`. On screen, for a zip: `frontend/src/lib/downloadRefusal.test.ts` |
 | Rolling back to the previous release keeps the export's event, and that release reads it (added 2026-12-28) | black-box `test_rollback.py::test_the_previous_release_runs_on_a_downgraded_database`; negative control `test_rollback_control.py::test_the_rollback_check_fails_on_a_downgrade_that_loses_history` |
 
 **Honest limits:**
 
-* **The rule covers exports, not reports.** A drift report is recorded, as
-  `ARTIFACT_GENERATED`, but is returned even if its event cannot be written;
-  `/health` then reports the failure. Reading an import report is not recorded.
+* **Two things a person can keep are not recorded:** reading an import report,
+  and comparing two saved models, whose answer holds migration DDL.
 * **An event says the file was released, not that it arrived.** It is written
   before the file is sent.
 * **Through the API only.** No screen exports a decision yet.
@@ -1798,7 +1797,8 @@ Evidence Pack job; the artifacts are kept with each run):
 
 **Honest limits:**
 
-* **The schemas are invented and small**, three tables each. The pack shows how
+* **The schemas are invented and small**, three tables each: "Example Legacy CU"
+  and "Example Core CU", which are no real institutions. The pack shows how
   ModelBox behaves on them, not how it copes with a real core system.
 * **It runs through the API.** Decisions and mapping approval have no screen yet.
 * **The second person's account is written to the database**, because ModelBox

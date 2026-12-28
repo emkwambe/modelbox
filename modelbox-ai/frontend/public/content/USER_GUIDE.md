@@ -234,7 +234,7 @@ earlier approval no longer covers it. The export panel shows the label above the
 files, which cannot carry it themselves. See the API reference for where each
 format carries it.
 
-**Every export is recorded.** Before a file is sent, the audit trail records who
+**Every export is recorded, and every drift report.** Before a file is sent, the audit trail records who
 took it, when, what it was and in which format, never its content. If the
 appliance cannot write that record, it refuses the export and says so. Try
 again; if it is refused again, tell whoever runs the appliance.

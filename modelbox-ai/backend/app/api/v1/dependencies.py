@@ -191,14 +191,15 @@ async def get_current_user(
 CurrentUserDep = Annotated[User, Depends(get_current_user)]
 
 EXPORT_NOT_RECORDED = (
-    "This export was not sent, because the appliance could not record it in the audit trail. "
+    "This file was not sent, because the appliance could not record it in the audit trail. "
     "Try again; if it fails again, an operator should check the backend log."
 )
 
 
 class ExportRecorder:
-    """Records an export before its file is returned. Every export route calls it last,
-    once nothing else can refuse the export; an event that cannot be written does."""
+    """Records an export, or a drift report, before its file is returned. Every such
+    route calls it last, once nothing else can refuse the file; an event that cannot
+    be written does."""
 
     def __init__(self, request: Request, session: SessionDep, user: CurrentUserDep) -> None:
         principal = principal_of(request)

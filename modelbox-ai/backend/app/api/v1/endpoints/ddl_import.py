@@ -29,6 +29,7 @@ from pydantic import BaseModel
 
 from app.api.v1.dependencies import (
     CurrentUserDep,
+    ExportRecorderDep,
     SessionDep,
     require_authenticated,
     require_model_role,
@@ -189,7 +190,7 @@ class DriftReportResponse(BaseModel):
 )
 async def drift_report(
     session: SessionDep,
-    user: CurrentUserDep,
+    record_export: ExportRecorderDep,
     model: Annotated[DataModel, Depends(require_model_role("VIEWER"))],
     file: Annotated[UploadFile, File(description="A DDL export of the deployed schema, UTF-8 or UTF-16")],
     dialect: Annotated[str, Form(description="The file's dialect, as for /import/ddl")],
@@ -222,11 +223,8 @@ async def drift_report(
                                     dialect=dialect),
         statuses, dialect,
     )
-    await audit_log.record(
-        action="ARTIFACT_GENERATED", actor_user_id=user.user_id, actor_email=user.email,
-        workspace_id=model.workspace_id, resource_type="model", resource_id=str(model.model_id),
-        detail={"title": model.title, "artifact": "drift_report", "format": format, "dialect": dialect},
-    )
     summary = {k: v for k, v in doc["summary"].items() if isinstance(v, int)}
-    return DriftReportResponse(model_id=model.model_id, format=format, summary=summary,
-                               files=drift_report_service.render(doc, format))
+    files = drift_report_service.render(doc, format)
+    await record_export("ARTIFACT_GENERATED", model.workspace_id, "model", model.model_id,
+                        title=model.title, artifact="drift_report", format=format, dialect=dialect)
+    return DriftReportResponse(model_id=model.model_id, format=format, summary=summary, files=files)

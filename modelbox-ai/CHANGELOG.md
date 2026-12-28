@@ -17,11 +17,12 @@ three timestamp types differently (below).
 - **Evidence pack:** `evidence/run_evidence.sh` installs a fresh appliance with AI off, runs
   a credit-union merger on two invented schemas, and writes the artifacts that answer six
   questions a buyer asks, with an index. It stops if a demonstration no longer holds.
-- **Exports in the audit trail:** one rule for every export. Its audit event is written
+- **Exports in the audit trail:** one rule for every export and drift report. Its audit event is written
   before the file is sent: who, when, what and in which format, never the content. If the
   event cannot be written, the export is refused with status `503` and a message that says
   why. Exporting decisions, or an audit trail itself, now writes an event too,
-  `RECORDS_EXPORTED`; a model's or a mapping's export is `ARTIFACT_GENERATED`, as before.
+  `RECORDS_EXPORTED`; for a model, a mapping or a drift report it is `ARTIFACT_GENERATED`,
+  as before.
 - **Export labels:** every label, draft or final, of a model or a mapping, ends with one
   line on the limits of separation of duties: people are compared by account, model
   sign-off is not subject to separation of duties, and a single-operator exception exists.

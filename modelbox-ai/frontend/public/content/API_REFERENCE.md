@@ -289,12 +289,12 @@ Where the files carry it:
 ### The audit event of every export
 
 Every export, of a model, a contract, a semantic layer, a data dictionary,
-synthetic seeds, a mapping, decisions or an audit trail, writes one audit event
-before its file is sent: who, what, in which format, and whether an API key was
-used (`detail.credential`), never the content. The action is
-`ARTIFACT_GENERATED` for a model or a mapping, and `RECORDS_EXPORTED` for
-decisions and audit trails. If the event cannot be written, the export is
-refused with `503` and a `detail` that says so, no file is sent, and `/health`
+synthetic seeds, a mapping, decisions or an audit trail, and every drift report,
+writes one audit event before its file is sent: who, what, in which format, and
+whether an API key was used (`detail.credential`), never the content. The action
+is `ARTIFACT_GENERATED` for a model, a mapping or a drift report, and
+`RECORDS_EXPORTED` for decisions and audit trails. If the event cannot be
+written, the export is refused with `503` and a `detail` that says so, no file is sent, and `/health`
 reports the failure.
 
 ### `GET /api/v1/model/{model_id}/export`
@@ -647,7 +647,7 @@ affected) and `files` (`drift_report.md`, `.html` or `.json`). Columns are
 matched by name, so a rename is a removal and an addition; each drift names
 its classification rule (D1-D19, listed in the user guide).
 
-**Responses:** `200` Successful Response, `403` Below VIEWER, `413` File too large, `422` Nothing importable or unknown dialect
+**Responses:** `200` Successful Response, `403` Below VIEWER, `413` File too large, `422` Nothing importable or unknown dialect, `503` The report's audit event could not be written, so no report is sent
 
 ### `GET /api/v1/model/{model_id}/import-report`
 

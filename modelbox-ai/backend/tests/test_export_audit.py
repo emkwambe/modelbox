@@ -1,5 +1,6 @@
-"""One rule for every export: its audit event is committed before the file is
-returned, and an export that cannot be recorded is refused with a plain message.
+"""One rule for every export, drift reports included: its audit event is committed
+before the file is returned, and one that cannot be recorded is refused with a
+plain message.
 
 Every export route is driven over HTTP with real credentials, in each format it
 has. The routes are read from ``route_policy.py``, which ``test_route_policy.py``
@@ -46,6 +47,7 @@ _MODEL = f"{_V1}/model/{{model_id}}/export"
 _MAPPING = f"{_V1}/mappings/{{document_id}}/export"
 _DECISIONS = f"{_V1}/workspaces/{{workspace_id}}/decisions/export"
 _DECISION = f"{_V1}/decisions/{{decision_id}}/export"
+_DRIFT = f"{_V1}/model/{{model_id}}/drift"
 DDL = b"CREATE TABLE orders (order_id INT PRIMARY KEY, total NUMERIC(10,2));"
 
 Export = tuple[tuple[str, str], dict[str, Any]]
@@ -63,6 +65,8 @@ EXPORTS: dict[str, Export] = {
     **{f"decisions, {f}": (("GET", _DECISIONS), {"format": f}) for f in ("markdown", "json")},
     "open decisions, json": (("GET", _DECISIONS), {"scope": "open", "format": "json"}),
     **{f"one decision, {f}": (("GET", _DECISION), {"format": f}) for f in ("markdown", "json")},
+    **{f"drift report, {f}": (("POST", _DRIFT), {"format": f, "dialect": "postgres"})
+       for f in ("markdown", "html", "json")},
     "audit trail": (("GET", f"{_V1}/audit/export"), {"workspace_id": "{workspace_id}"}),
     "appliance audit trail": (("GET", f"{_V1}/audit/appliance-export"), {}),
 }
@@ -71,7 +75,7 @@ EXPORTS: dict[str, Export] = {
 def _export_routes() -> set[tuple[str, str]]:
     """Every route that hands over a file. ``/export/status`` describes the build and exports nothing."""
     return {key for key in ROUTE_POLICY
-            if any(part in ("export", "appliance-export") for part in key[1].split("/"))
+            if any(part in ("export", "appliance-export", "drift") for part in key[1].split("/"))
             and key[1] != f"{_V1}/export/status"}
 
 
@@ -117,8 +121,10 @@ def _app_client() -> AsyncClient:
 async def _call(c: AsyncClient, w: dict[str, Any], name: str, headers: dict[str, str]) -> Response:
     (method, path), given = EXPORTS[name]
     args = {k: v.format(**w["ids"]) if isinstance(v, str) else v for k, v in given.items()}
-    return await c.request(method, path.format(**w["ids"]), headers=headers,
-                           **({"params": args} if method == "GET" else {"json": args}))
+    sent: dict[str, Any] = {"params": args} if method == "GET" else {"json": args}
+    if path == _DRIFT:  # compared with a file, so a form
+        sent = {"data": args, "files": {"file": ("deployed.sql", DDL, "application/sql")}}
+    return await c.request(method, path.format(**w["ids"]), headers=headers, **sent)
 
 
 async def _events(session: AsyncSession) -> list[AuditEvent]:
@@ -195,7 +201,7 @@ async def test_the_event_says_what_was_taken_and_not_what_it_holds(session, worl
     one = "one decision, markdown"
     async with _app_client() as c:
         for name in ("open decisions, json", one, "audit trail", "appliance audit trail", "model, ddl",
-                     "mapping, csv"):
+                     "mapping, csv", "drift report, json"):
             assert (await _call(c, world, name, bearer(world["owner"]))).status_code == 200
         minted = await c.post(f"{_V1}/auth/api-keys", headers=bearer(world["owner"]), json={
             "name": "k", "workspace_id": ids["workspace_id"], "role_cap": "VIEWER"})
@@ -213,6 +219,8 @@ async def test_the_event_says_what_was_taken_and_not_what_it_holds(session, worl
         ("appliance", "audit_trail", None, owner, {**trail, **signed_in}),
         ("workspace", "model", ids["model_id"], owner,
          {"title": "m", "artifact": "ddl", "dialect": "postgres", **signed_in}),
+        ("workspace", "model", ids["model_id"], owner,
+         {"title": "m", "artifact": "drift_report", "format": "json", "dialect": "postgres", **signed_in}),
         ("workspace", "mapping", ids["document_id"], owner, {"artifact": "mapping", "format": "csv", **signed_in}),
         ("workspace", "decision", ids["decision_id"], owner, {**decision, **by_key}),
         ("workspace", "decision", ids["decision_id"], viewer, {**decision, **signed_in}),
