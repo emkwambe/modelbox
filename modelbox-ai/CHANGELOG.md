@@ -14,6 +14,9 @@ three timestamp types differently (below).
   JSON, with its proposals, evidence, sign-off and full event history. Any member of the
   workspace can export. With `scope=open` it is a workshop agenda: the open decisions,
   blocking first, then oldest.
+- **Export labels:** every label, draft or final, of a model or a mapping, ends with one
+  line on the limits of separation of duties: people are compared by account, model
+  sign-off is not subject to separation of duties, and a single-operator exception exists.
 - **Egress ledger:** each request that carries a prompt is an attempt of its own, one sent
   again after a temporary failure included. Rows written by earlier releases can cover up
   to four requests.

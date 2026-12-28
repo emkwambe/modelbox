@@ -1432,7 +1432,7 @@ tests in the Backend Pytest (Postgres) job):
   counts as two. One account per person is for the organisation's identity
   provider to enforce.
 * **Model sign-off is not subject to separation of duties.** Whoever edited a
-  model may approve it, and every final label says so (PL-033).
+  model may approve it, and every export label says so (PL-033).
 * **Only blocking decisions and mapping documents (PL-034) are covered.** A
   non-blocking decision is superseded or narrowed without a second person, and
   the act is recorded.
@@ -1474,8 +1474,14 @@ in the Frontend Lint job):
 * **Some files cannot carry a label:** dbt's `.sql` models, CSV seeds and the
   dictionary's CSV files. The API response and the export panel show it for
   those.
-* **Model sign-off is not subject to separation of duties**, and a final label
-  states that. People are compared by account in the decisions behind it.
+* **Separation of duties keeps its three limits** (PL-032): people are compared
+  by account, model sign-off is not subject to separation of duties, and a
+  single-operator exception exists. For releases after v1.14.2 (added
+  2026-12-28), every label, draft or final, of a model or a mapping, states the
+  three on one line
+  (`test_export_label.py::test_every_label_draft_or_final_states_the_three_limits`;
+  negative control `test_negative_control_a_label_missing_a_limit_is_found`).
+  Up to v1.14.2, only a final label of a model stated a limit, the second.
 * **An ODCS contract's `status` stays `draft`**, with the label in its
   `customProperties`: the standard has no value that means "approved".
 

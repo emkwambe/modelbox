@@ -17,8 +17,8 @@ and no blocking decision governing the model is still open. Otherwise it is
 Exports are produced in every state; the label never withholds one. It names
 each open blocking decision by its question, and every decision settled by a
 single-operator exception, so that such a settlement is never read as an
-independent sign-off. A final label also states that model sign-off itself is
-not subject to separation of duties.
+independent sign-off. Every label, draft or final, of a model or of a mapping
+document, ends with the limits of separation of duties (:data:`DUTIES_NOTE`).
 
 **Where it goes.** :func:`apply` writes the lines into each format where it
 already states its gaps and notes: comment lines after a file's leading
@@ -45,9 +45,10 @@ from dataclasses import dataclass, replace
 
 import yaml
 
-#: Stated on every final label of a model: model sign-off (``MODEL_APPROVED``)
-#: has no second-person rule, whatever the decisions behind it had.
-SIGN_OFF_NOTE = "Model sign-off is not subject to separation of duties."
+#: The last line of every label. A label speaks of approvals and sign-offs, so it
+#: also says what separation of duties does not cover. PL-032 is its Proof Log entry.
+DUTIES_NOTE = ("Separation of duties limits (PL-032): people are compared by account; model sign-off is not "
+               "subject to separation of duties; a single-operator exception exists.")
 
 #: The line comment each labelled file type takes, by extension.
 _COMMENT = {".sql": "--", ".yml": "#", ".yaml": "#", ".js": "//", ".lkml": "#", ".proto": "//"}
@@ -116,25 +117,19 @@ class ExportApproval:
                 reasons.append(f"{what}not approved at version {self.version}")
         return "draft: " + "; ".join(reasons)
 
-    @property
-    def note(self) -> str | None:
-        return SIGN_OFF_NOTE if self.final and self.subject is None else None
-
     def lines(self) -> list[str]:
         """The label and everything it names, one line each, in a fixed order."""
         lines = [f"Approval: {self.label}"]
         lines += [f"Open blocking decision: {d.title} ({d.state})" for d in self.open_blocking]
         lines += [f"Settled by single-operator exception, not an independent sign-off: {d.title}"
                   for d in self.single_operator]
-        if self.note:
-            lines.append(self.note)
-        return lines
+        return [*lines, DUTIES_NOTE]
 
     def as_dict(self) -> dict[str, object]:
         return {"label": self.label, "final": self.final, "approved": self.approved, "version": self.version,
                 "dialect": self.dialect, "lapsed": list(self.lapsed), "open_blocking_decisions": [d.as_dict() for d in self.open_blocking],
                 "single_operator_decisions": [d.as_dict() for d in self.single_operator],
-                "note": self.note, "lines": self.lines()}
+                "note": DUTIES_NOTE, "lines": self.lines()}
 
 
 def apply(files: Mapping[str, str], kind: str, approval: ExportApproval | None) -> dict[str, str]:
@@ -201,7 +196,7 @@ def _avro(text: str, approval: ExportApproval) -> str:
     questions, which a schema's doc is no place for (a named limit; the
     response carries them)."""
     record = json.loads(text)
-    doc = " ".join(part for part in (f"ModelBox approval: {approval.label}.", approval.note) if part)
+    doc = f"ModelBox approval: {approval.label}. {DUTIES_NOTE}"
     labelled: dict[str, object] = {}
     for key, value in record.items():
         labelled[key] = value

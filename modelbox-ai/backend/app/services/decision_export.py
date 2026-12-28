@@ -45,7 +45,6 @@ from app.models.metadata_store import (
 )
 from app.services import decision_store as store
 from app.services import separation
-from app.services.export_label import SIGN_OFF_NOTE
 
 Scope = Literal["decision", "all", "open"]
 
@@ -58,7 +57,7 @@ NOT_INDEPENDENT = "not an independent sign-off"
 #: Stated in every file, because every file shows who settled what.
 LIMITS = (
     "People are compared by account: one person with two unlinked accounts counts as two.",
-    SIGN_OFF_NOTE,
+    "Model sign-off is not subject to separation of duties.",
     ("A single-operator exception exists: where nobody else in the workspace could settle a decision, the one "
      f"approver may, and the act is recorded and labelled \"{NOT_INDEPENDENT}\"."),
 )

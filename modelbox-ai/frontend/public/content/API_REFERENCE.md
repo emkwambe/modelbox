@@ -259,13 +259,16 @@ Every export states its standing, as a label and as a response field,
 A blocking decision is open until it is settled (`settled_by` on the
 decision): one decided but not yet signed off is open. The label names each
 open blocking decision by its question and state, and each decision settled by
-a single-operator exception, as "not an independent sign-off". A final label
-adds "Model sign-off is not subject to separation of duties."
+a single-operator exception, as "not an independent sign-off". Every label,
+draft or final, ends with one line: "Separation of duties limits (PL-032):
+people are compared by account; model sign-off is not subject to separation of
+duties; a single-operator exception exists." PL-032 is the Proof Log entry on
+separation of duties.
 
 `approval` has `label`, `final`, `approved`, `version`, `dialect` (the
 dialect the export was rendered in, or `null`), `open_blocking_decisions` and `single_operator_decisions` (each with
-`decision_id`, `title`, `state` and `settled_by`), `note`, and `lines` (the
-label as the files carry it). Questions are flattened to one line; in comments,
+`decision_id`, `title`, `state` and `settled_by`), `note` (the line of limits),
+and `lines` (the label as the files carry it, the note last). Questions are flattened to one line; in comments,
 Jinja delimiters are broken apart (`{{` as `{ {`).
 
 Where the files carry it:
@@ -275,8 +278,8 @@ Where the files carry it:
 - MetricFlow and LookML: `#` comments. Cube.js and Protobuf: `//` comments.
 - ODCS: a root `customProperties` entry, `modelboxApproval`, with the lines in
   `modelboxApprovalLines`. `status` stays `draft`.
-- Avro: each record's `doc` carries the label, but not the decisions'
-  questions.
+- Avro: each record's `doc` carries the label and the line of limits, but not
+  the decisions' questions.
 - Data dictionary: Markdown and HTML state it after the header; JSON has an
   `approval` key after `source`.
 - **Not in the files:** CSV seeds and the two dictionary CSV files are data,

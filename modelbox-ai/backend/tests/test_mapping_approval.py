@@ -40,6 +40,7 @@ from app.schemas.data_model import SynthesizedModel
 from app.services import mapping as rules
 from app.services import mapping_store as store
 from app.services import separation
+from app.services.export_label import DUTIES_NOTE
 from tests._real_auth import (
     bearer,
     make_user,
@@ -182,8 +183,7 @@ async def test_an_approver_who_did_not_shape_it_approves_and_the_export_reads_fi
         "SELECT detail FROM audit_event WHERE action = 'MAPPING_DECIDED'"))).scalars().all()
     details = [d if isinstance(d, dict) else json.loads(d) for d in audit]
     assert details[-1]["decision"] == "document_approved"
-    # The mapping's own approval is subject to separation of duties: no model sign-off note.
-    assert (after["approval"]["label"], after["approval"]["lines"]) == ("final", ["Approval: final"])
+    assert (after["approval"]["label"], after["approval"]["lines"]) == ("final", ["Approval: final", DUTIES_NOTE])
     assert json.loads(after["content"])["document"]["status"] == "approved"
     assert "Approval: final" in markdown["content"]
 
