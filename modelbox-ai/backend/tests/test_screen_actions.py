@@ -238,8 +238,9 @@ async def test_the_offers_follow_the_decisions_state(session, world) -> None:
             seen[name] = {act for act, offer in offered.items() if offer["allowed"]}
             for act, offer in offered.items():
                 if not offer["allowed"]:
-                    # Refused for its state: the route says the same.
-                    refused = await _act(c, act, record, h, {"accepts": str(uuid.uuid4())} if act == "decide" else None)
+                    # Refused for its state, given a body the route accepts: it says the same.
+                    refused = await _act(c, act, {**record, "body": None}, h,
+                                         {"accepts": str(uuid.uuid4())} if act == "decide" else None)
                     assert (refused.status_code, refused.json()["detail"]) == (409, offer["reason"]), (name, act)
             if name == "decided":
                 # Not "propose an answer first": that is refused too.

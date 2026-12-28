@@ -428,10 +428,11 @@ async def _lapse(c: AsyncClient, w: dict[str, Any], document: str) -> dict[str, 
 
 
 async def _saves(session: AsyncSession, model: str) -> list[AuditEvent]:
-    """The audit events of ``model``'s saves, in order."""
-    return list((await session.execute(select(AuditEvent).where(
-        AuditEvent.action == "MODEL_UPDATED", AuditEvent.resource_id == model)
-        .order_by(AuditEvent.occurred_at))).scalars())
+    """The audit events of ``model``'s saves, in the order of the versions they
+    made. Not by time: SQLite keeps whole seconds, so saves can share one."""
+    events = (await session.execute(select(AuditEvent).where(
+        AuditEvent.action == "MODEL_UPDATED", AuditEvent.resource_id == model))).scalars()
+    return sorted(events, key=lambda e: e.detail["version"])
 
 
 def _same_moment(stated: str, event: AuditEvent) -> bool:
@@ -458,8 +459,9 @@ async def test_a_lapse_names_the_column_what_changed_and_the_save_that_did_it(se
         "side": "source", "element": "src_orders.amount", "what": f"changed type ({was} to BIGINT)",
         "model_id": ids["source"], "entity": "src_orders", "column": "amount"}]
     assert (lapse["approved_by_email"], lapse["unexplained"]) == ("approver@example.com", [])
+    # Two people, so that the name tells the saves apart where their times cannot.
+    assert [e.actor_email for e in saves] == ["editor@example.com", "admin@example.com", "admin@example.com"]
     assert _same_moment(lapse["returned_to_draft_at"], saves[0])
-    assert not _same_moment(lapse["returned_to_draft_at"], saves[2])
     assert lapse["returned_to_draft_by"] == "editor@example.com"
 
 
