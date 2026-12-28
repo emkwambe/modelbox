@@ -5,15 +5,19 @@ steps are in `docs/RELEASE_NOTES_v<version>.md`; this file is the index.
 
 ## Unreleased
 
-No migration and no required configuration change. **Compatibility:** a provider's redirect
-is no longer followed, so a `base_url` in your router file must be the provider's own
-address; no AI task runs if `DISABLE_AIOHTTP_TRANSPORT` is set; and Snowflake DDL spells
+One migration, `0035`, which admits one more audit action; rolling back keeps every event.
+No required configuration change. **Compatibility:** a provider's redirect is no longer
+followed, so a `base_url` in your router file must be the provider's own address; no AI task runs if `DISABLE_AIOHTTP_TRANSPORT` is set; and Snowflake DDL spells
 three timestamp types differently (below).
 
 - **Decision export (API):** one decision, or every decision in a workspace, as Markdown or
   JSON, with its proposals, evidence, sign-off and full event history. Any member of the
   workspace can export. With `scope=open` it is a workshop agenda: the open decisions,
   blocking first, then oldest.
+- **Exports in the audit trail:** exporting decisions, or an audit trail itself, now writes
+  an audit event, `RECORDS_EXPORTED`: who, when, what and in which format, never the
+  content. If the event cannot be written, the file is not sent. A model's or a mapping's
+  export is recorded as before, as `ARTIFACT_GENERATED`.
 - **Export labels:** every label, draft or final, of a model or a mapping, ends with one
   line on the limits of separation of duties: people are compared by account, model
   sign-off is not subject to separation of duties, and a single-operator exception exists.

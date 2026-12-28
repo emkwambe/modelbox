@@ -606,10 +606,11 @@ jobs:
         run: docker compose -p modelbox-ai down -v --remove-orphans
 
       - name: "Rollback: return to v1.14.1 and run its published images"
-        # This release's appliance is given a signed-off decision, an approved
-        # mapping and a synthesis job that names its provider, taken to v1.14.1's
-        # migration head (the same as this release's), and then run by the
-        # v1.14.1 images pulled from GHCR (tests/blackbox/test_rollback.py).
+        # This release's appliance is given a signed-off and exported decision,
+        # an approved mapping and a synthesis job that names its provider, taken
+        # to v1.14.1's migration head (0034; this release adds 0035), and then
+        # run by the v1.14.1 images pulled from GHCR
+        # (tests/blackbox/test_rollback.py).
         if: ${{ !cancelled() }}
         env:
           BLACKBOX_PROFILE: hardened
@@ -624,15 +625,16 @@ jobs:
         run: docker compose -p modelbox-ai down -v --remove-orphans
 
       - name: "Rollback control: a downgrade that loses history fails the check"
-        # The same check, given a downgrade that also drops a kept table, then
-        # one that changes a kept table's rows, must fail and name the table
+        # The same check, given a downgrade that also drops a kept table, one
+        # that changes a kept table's rows, then one that removes an export's
+        # audit event, must fail and name the table or the action
         # (tests/blackbox/test_rollback_control.py). Each starts from empty
         # volumes; a -k that selects no test exits 5 and fails the step.
         if: ${{ !cancelled() }}
         env:
           BLACKBOX_PROFILE: hardened
         run: |
-          for variant in drops_a_table alters_a_table; do
+          for variant in drops_a_table alters_a_table removes_an_audit_event; do
             $COMPOSE up -d
             python -m pytest tests/blackbox -m rollback_control -k "$variant" -v --no-header -rA
             docker compose -p modelbox-ai down -v --remove-orphans

@@ -1742,14 +1742,23 @@ SQLite and on PostgreSQL in CI):
 | Every file states the three limits of separation of duties | `test_every_export_states_the_three_limits`; negative control `test_negative_control_an_export_missing_a_limit_fails` |
 | Every role in the workspace may export, and nobody outside it | `test_every_member_may_export_and_nobody_else`, `test_a_member_who_is_removed_can_no_longer_export`, `test_a_key_exports_its_own_workspace_only`; negative control `test_negative_control_without_the_role_check_an_outsider_exports` |
 | Text someone entered cannot add a heading or an event to a Markdown file | `test_entered_text_adds_no_line_to_a_markdown_file`; negative control `test_negative_control_unescaped_text_adds_an_event` |
+| Every route that hands over a file writes one audit event naming who; a decision's or an audit trail's export says what was taken and never what it holds (added 2026-12-28) | `test_export_audit.py::test_every_export_writes_one_event_naming_who`, `test_the_event_says_what_was_taken_and_not_what_it_holds`, `test_every_export_route_is_driven_here`; negative control `test_negative_control_without_the_event_the_check_names_each_route` |
+| A decision or audit trail export that cannot be recorded is not delivered (added 2026-12-28) | `test_export_audit.py::test_an_export_that_cannot_be_recorded_is_not_delivered`; negative control `test_negative_control_outside_the_request_a_refused_event_stops_nothing` |
+| Rolling back to the previous release keeps the export's event, and that release reads it (added 2026-12-28) | black-box `test_rollback.py::test_the_previous_release_runs_on_a_downgraded_database`; negative control `test_rollback_control.py::test_the_rollback_check_fails_on_a_downgrade_that_loses_history` |
 
 **Honest limits:**
 
+* **A model's or a mapping's export is delivered even if its event cannot be
+  written.** `/health` then reports the failure. Only decision and audit trail
+  exports are withheld.
+* **The drift report and the import report are not recorded as exports.**
 * **Through the API only.** No screen exports a decision yet.
 * **The file is a copy, and it is not signed.** It shows what the appliance held
   at the time it states. Someone can edit it afterwards, so check it against the
   appliance when it matters.
-* **Exporting is not recorded in the audit trail**, as reading a decision is not.
+* ~~**Exporting is not recorded in the audit trail**, as reading a decision is
+  not.~~ Lifted 2026-12-28: each export writes one event (below). Reading a
+  decision in the API is still not recorded.
 * **It holds the email addresses** of the people who took part.
 * **Markdown puts entered text on one line.** JSON carries it exactly.
 * **Two acts recorded at the same moment can hold one place in the history.**

@@ -948,7 +948,10 @@ single-operator exception exists.
   cannot look like one of the file's own headings or events.
 
 The file is a copy made at the time it states. It is not signed: the record is
-the one in the appliance. **Responses:** `200`, `403`, `404`, `422`.
+the one in the appliance. Each export writes a `RECORDS_EXPORTED` audit event
+(who, the scope, the format, how many decisions, and whether an API key was
+used) before the file is sent; if the event cannot be written, neither is the
+file. **Responses:** `200`, `403`, `404`, `422`.
 
 ### `POST /api/v1/workspaces/{workspace_id}/decisions`
 

@@ -16,8 +16,10 @@ everyone it records is not much of a control. Membership alone is not enough —
 people's authentication and role changes. Enforced by the route's dependency,
 `require_query_workspace_role("ADMIN")`, which `route_policy.py` declares.
 
-Read-only by construction: there is no route here that writes. The rows are the
-record, and a view that could edit them would undo the point of having them.
+No route here changes or removes a row: the rows are the record, and a view that
+could edit them would undo the point of having them. The two exports add one,
+which says who took the trail out. It is committed before the file is sent, so
+the file holds its own event, and an export that cannot be recorded is not sent.
 """
 
 from __future__ import annotations
@@ -26,14 +28,16 @@ import json
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.dependencies import (
+    CurrentUserDep,
     SessionDep,
     StreamingSessionDep,
+    principal_of,
     require_appliance_owner,
     require_query_workspace_role,
 )
@@ -43,6 +47,7 @@ AdminWorkspace = Annotated[uuid.UUID, Depends(require_query_workspace_role("ADMI
 ApplianceOwner = Annotated[User, Depends(require_appliance_owner)]
 from app.models.metadata_store import AuditEvent
 from app.schemas.data_model import AuditEventOut, AuditEventPage
+from app.services import audit_log
 
 router = APIRouter(prefix="/audit", tags=["audit"])
 
@@ -119,6 +124,13 @@ async def _page(
     )
 
 
+def _record_export(session: AsyncSession, request: Request, user: User, workspace_id: uuid.UUID | None) -> None:
+    principal = principal_of(request)
+    audit_log.add_export(
+        session, user, by_api_key=principal is not None and principal.is_api_key, workspace_id=workspace_id,
+        resource_type="audit_trail", resource_id=workspace_id, detail={"records": "audit_trail", "format": "jsonl"})
+
+
 def _jsonl(
     session: AsyncSession, workspace_id: uuid.UUID | None, filename: str
 ) -> StreamingResponse:
@@ -145,7 +157,10 @@ def _jsonl(
     summary="Export the audit trail as JSONL for a SIEM",
 )
 async def export_audit_events(
-    session: StreamingSessionDep,
+    request: Request,
+    session: SessionDep,
+    stream: StreamingSessionDep,
+    user: CurrentUserDep,
     workspace_id: AdminWorkspace,
 ) -> StreamingResponse:
     """Stream every audit row for a workspace as newline-delimited JSON.
@@ -164,7 +179,8 @@ async def export_audit_events(
     shipping, and an export that silently stops at a page boundary produces a
     SIEM that is confidently missing events.
     """
-    return _jsonl(session, workspace_id, f"audit-{workspace_id}.jsonl")
+    _record_export(session, request, user, workspace_id)
+    return _jsonl(stream, workspace_id, f"audit-{workspace_id}.jsonl")
 
 
 # ---------------------------------------------------------------------------
@@ -196,7 +212,8 @@ async def list_appliance_events(
     summary="Export appliance-wide events as JSONL for a SIEM",
 )
 async def export_appliance_events(
-    session: StreamingSessionDep, _owner: ApplianceOwner
+    request: Request, session: SessionDep, stream: StreamingSessionDep, owner: ApplianceOwner
 ) -> StreamingResponse:
     """Stream every appliance-scope row as newline-delimited JSON, unpaginated."""
-    return _jsonl(session, None, "audit-appliance.jsonl")
+    _record_export(session, request, owner, None)
+    return _jsonl(stream, None, "audit-appliance.jsonl")

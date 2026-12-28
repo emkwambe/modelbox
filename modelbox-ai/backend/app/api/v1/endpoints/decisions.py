@@ -44,6 +44,7 @@ from app.models.metadata_store import (
     DecisionElement,
     DecisionEvent,
     DecisionEvidence,
+    User,
     Workspace,
 )
 from app.schemas.decision import (
@@ -70,7 +71,7 @@ from app.schemas.decision import (
     SupersedeRequest,
     UnblockRequest,
 )
-from app.services import decision_export, separation
+from app.services import audit_log, decision_export, separation
 from app.services import decision_store as store
 
 router = APIRouter(tags=["decisions"])
@@ -174,9 +175,17 @@ async def get_decision(session: SessionDep, decision: DecisionViewer) -> Decisio
 ExportFormat = Annotated[Literal["markdown", "json"], Query()]
 
 
-async def _file(session: SessionDep, workspace: Workspace, scope: decision_export.Scope,
-                format: Literal["markdown", "json"], name: str, decision: Decision | None = None) -> PlainTextResponse:
+async def _file(session: SessionDep, request: Request, user: User, workspace: Workspace,
+                scope: decision_export.Scope, format: Literal["markdown", "json"], name: str,
+                decision: Decision | None = None) -> PlainTextResponse:
+    """The file, and the audit event that says who took it, committed before it is sent."""
     document = await decision_export.build(session, workspace, scope, decision=decision)
+    principal = principal_of(request)
+    audit_log.add_export(
+        session, user, by_api_key=principal is not None and principal.is_api_key, workspace_id=workspace.workspace_id,
+        resource_type="decision" if decision else "workspace",
+        resource_id=decision.decision_id if decision else workspace.workspace_id,
+        detail={"records": "decisions", "scope": scope, "format": format, "count": document["decision_count"]})
     if format == "json":
         text, media_type, extension = decision_export.to_json(document), "application/json", "json"
     else:
@@ -187,19 +196,20 @@ async def _file(session: SessionDep, workspace: Workspace, scope: decision_expor
 
 @router.get("/workspaces/{workspace_id}/decisions/export", response_class=PlainTextResponse,
             summary="This workspace's decisions as a file; scope=open is the workshop agenda")
-async def export_decisions(session: SessionDep, workspace: WorkspaceViewer,
+async def export_decisions(session: SessionDep, request: Request, user: CurrentUserDep, workspace: WorkspaceViewer,
                            scope: Annotated[Literal["all", "open"], Query()] = "all",
                            format: ExportFormat = "markdown") -> PlainTextResponse:
     name = f"{'agenda' if scope == 'open' else 'decisions'}-{workspace.workspace_id}"
-    return await _file(session, workspace, scope, format, name)
+    return await _file(session, request, user, workspace, scope, format, name)
 
 
 @router.get("/decisions/{decision_id}/export", response_class=PlainTextResponse,
             summary="A decision as a file, with its full history")
-async def export_decision(session: SessionDep, decision: DecisionViewer,
+async def export_decision(session: SessionDep, request: Request, user: CurrentUserDep, decision: DecisionViewer,
                           format: ExportFormat = "markdown") -> PlainTextResponse:
     workspace = await session.get_one(Workspace, decision.workspace_id)
-    return await _file(session, workspace, "decision", format, f"decision-{decision.decision_id}", decision)
+    return await _file(session, request, user, workspace, "decision", format, f"decision-{decision.decision_id}",
+                       decision)
 
 
 # ---------------------------------------------------------------------------

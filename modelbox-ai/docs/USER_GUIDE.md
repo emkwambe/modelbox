@@ -258,7 +258,9 @@ curl -H "X-API-Key: $MODELBOX_KEY" -o agenda.md \
 ```
 
 The file is a copy made at the time it states, and it holds the email addresses
-of the people who took part. Share it as you would share those.
+of the people who took part. Share it as you would share those. Each export is
+recorded in the audit trail: who took it, when, and which decisions, never
+their content.
 
 Open **Export artifacts** on the canvas. Tabs:
 
