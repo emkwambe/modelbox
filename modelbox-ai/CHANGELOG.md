@@ -14,6 +14,9 @@ three timestamp types differently (below).
   JSON, with its proposals, evidence, sign-off and full event history. Any member of the
   workspace can export. With `scope=open` it is a workshop agenda: the open decisions,
   blocking first, then oldest.
+- **Evidence pack:** `evidence/run_evidence.sh` installs a fresh appliance with AI off, runs
+  a credit-union merger on two invented schemas, and writes the artifacts that answer six
+  questions a buyer asks, with an index. It stops if a demonstration no longer holds.
 - **Exports in the audit trail:** exporting decisions, or an audit trail itself, now writes
   an audit event, `RECORDS_EXPORTED`: who, when, what and in which format, never the
   content. If the event cannot be written, the file is not sent. A model's or a mapping's

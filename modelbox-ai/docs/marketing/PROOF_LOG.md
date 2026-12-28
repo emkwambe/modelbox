@@ -1751,7 +1751,8 @@ SQLite and on PostgreSQL in CI):
 * **A model's or a mapping's export is delivered even if its event cannot be
   written.** `/health` then reports the failure. Only decision and audit trail
   exports are withheld.
-* **The drift report and the import report are not recorded as exports.**
+* **Reading an import report is not recorded.** A drift report is, as
+  `ARTIFACT_GENERATED`.
 * **Through the API only.** No screen exports a decision yet.
 * **The file is a copy, and it is not signed.** It shows what the appliance held
   at the time it states. Someone can edit it afterwards, so check it against the
@@ -1772,6 +1773,48 @@ SQLite and on PostgreSQL in CI):
 exported without its label, if an agenda lists a settled decision, or if anyone
 outside the workspace can export.
 **Usable in:** engagement proposal, regulated-buyer review, workshop material.
+
+---
+
+## PL-040 — The evidence pack is produced by a script that anyone can rerun, and a demonstration that stops holding fails the build
+
+**Claim** (2026-12-28, for releases after v1.14.2): "One script installs a fresh
+ModelBox with AI off, runs a credit-union merger through it on two invented
+schemas, and writes the artifacts that answer six questions a buyer asks. It
+checks every artifact as it goes: if a demonstration no longer holds, the script
+stops and names the step. The index gives each question its artifact, its Proof
+Log entry and its limit. The same script runs in our build on every change."
+
+**Evidence** (`evidence/run_evidence.sh`, run on a fresh appliance by the
+Evidence Pack job; the artifacts are kept with each run):
+
+| Property | Test |
+| :-- | :-- |
+| The seven steps hold, and each writes its artifacts | `test_evidence_pack.py::test_every_demonstration_holds_and_the_index_matches_its_artifacts`, and the Evidence Pack job on the appliance |
+| One wrong answer stops the scenario at its step: an import, a sign-off, a history, a label, a silent column, a lapse, a drift, the ledger | negative control `test_evidence_pack.py::test_negative_control_a_wrong_answer_stops_the_scenario_at_its_step`, `test_negative_control_an_ai_control_left_on_or_an_unseen_ledger_row_stops_step_7`; on the appliance, the job's control, which leaves one AI control on and requires step 7 to fail |
+| No question in the index lacks an artifact, a Proof Log entry or a limit, and no artifact is left out of it | `test_an_index_row_needs_an_artifact_an_entry_and_a_limit`, `test_a_missing_empty_or_unlisted_artifact_is_found` |
+| Every schema says that it is invented | `test_every_schema_says_in_its_first_lines_that_it_is_invented` |
+| No password, token or key is in an artifact | `run.py` searches every artifact for each one it used, and `test_a_secret_in_an_artifact_is_found` |
+
+**Honest limits:**
+
+* **The schemas are invented and small**, three tables each. The pack shows how
+  ModelBox behaves on them, not how it copes with a real core system.
+* **It runs through the API.** Decisions and mapping approval have no screen yet.
+* **The second person's account is written to the database**, because ModelBox
+  has no page that creates one. Joining the workspace and everything after it go
+  through the API.
+* **"No AI request" is what the egress ledger says**, with the limits of PL-008.
+  The machine is not cut off from the internet during the run; PL-010 has the
+  test on a network with no way out.
+* **Each limit of the entries behind it still applies**, and the index states one
+  beside each question.
+
+**Verified:** 2026-12-28 · **Sprint:** 11 · **Version:** unreleased
+**Expires:** if the Evidence Pack job fails or stops running, or if a question
+in the index loses its artifact.
+**Usable in:** engagement proposal, regulated-buyer review, technical review,
+always with the index's limits and the word "invented".
 
 ---
 

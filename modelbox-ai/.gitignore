@@ -35,6 +35,9 @@ Thumbs.db
 .idea/
 .vscode/
 
+# --- What evidence/run_evidence.sh writes ---
+evidence/artifacts/
+
 # --- Logs ---
 *.log
 npm-debug.log*
