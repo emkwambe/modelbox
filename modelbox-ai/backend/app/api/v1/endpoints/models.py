@@ -116,7 +116,7 @@ async def _record_comparison(record_export: ExportRecorderDep, models: list[Data
                       compared_with="a model in another workspace")
 
 
-def _to_synthesized(model:SynthesizeResponse) -> SynthesizedModel:
+def _to_synthesized(model: SynthesizeResponse) -> SynthesizedModel:
     """Rebuild the LLM-shaped model from a persisted response DTO."""
     return SynthesizedModel(
         paradigm=model.paradigm,

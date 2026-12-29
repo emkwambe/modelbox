@@ -98,6 +98,7 @@ function QuestionForm({ workspaceId }: { workspaceId: string }) {
 
       <section aria-label="What it governs" style={stack}>
         <h2 style={subheading}>What it governs</h2>
+        <p style={meta}>Nothing can be added to this list once the question is open.</p>
         {models.state === 'failed' && (
           <StatusText tone="breaking">The models could not be read. {models.message}</StatusText>
         )}
@@ -133,6 +134,7 @@ function QuestionForm({ workspaceId }: { workspaceId: string }) {
         </label>
         <p style={meta}>
           Until a blocking decision is settled, every export of the models it governs is labelled a draft.
+          A question cannot be made blocking later.
           {blocking && elements.length === 0 && ' With no model chosen above, it holds back no export.'}
         </p>
       </div>

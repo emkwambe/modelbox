@@ -31,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import cli
 from app.api.v1 import dependencies
 from app.api.v1.route_policy import ROUTE_POLICY
-from app.models.metadata_store import AuditEvent, DataModel, WorkspaceMember
+from app.models.metadata_store import AuditEvent, WorkspaceMember
 from app.schemas.data_model import (
     ContractFormat,
     DictionaryFormat,
@@ -246,18 +246,20 @@ async def test_the_event_says_what_was_taken_and_not_what_it_holds(session, worl
 
 async def test_a_comparison_across_workspaces_is_recorded_in_each_without_naming_the_other(session, world) -> None:
     owner, ids = world["owner"], world["ids"]
-    other = await make_workspace(session, "Other", {owner: "VIEWER"})
-    model = DataModel(workspace_id=other.workspace_id, title="theirs", target_dialect="postgres")
-    session.add(model)
+    other = str((await make_workspace(session, "Other", {owner: "MEMBER"})).workspace_id)
     await session.commit()
     async with _app_client() as c:
+        made = await c.post(f"{_V1}/import/ddl", headers=bearer(owner), params={"workspace_id": other},
+                            data={"dialect": "postgres"}, files={"file": ("t.sql", DDL, "application/sql")})
+        assert made.status_code == 201, made.text
+        theirs = made.json()["model_id"]
         response = await c.post(f"{_V1}/model/diff", headers=bearer(owner), json={
-            "source_model_id": ids["model_id"], "target_model_id": str(model.model_id), "dialect": "postgres"})
+            "source_model_id": ids["model_id"], "target_model_id": theirs, "dialect": "postgres"})
     assert response.status_code == 200, response.text
     found = {str(e.workspace_id): (e.resource_id, e.detail["compared_with"]) for e in await _events(session)}
     assert found == {
         ids["workspace_id"]: (ids["model_id"], "a model in another workspace"),
-        str(other.workspace_id): (str(model.model_id), "a model in another workspace")}
+        other: (theirs, "a model in another workspace")}
 
 
 async def test_an_export_refused_for_its_role_is_not_recorded_as_one(session, world) -> None:

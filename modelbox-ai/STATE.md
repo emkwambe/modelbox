@@ -1,7 +1,7 @@
 # ModelBox AI — state
 
-*Regenerated 2026-12-28 on `feat/sprint-11-step-4a`, branched from `main` at
-`07555a6`. This file is rewritten at every stop, merge, deploy and
+*Regenerated 2026-12-29 on `feat/sprint-11-step-4b`, branched from `main` at
+`f327adb`. This file is rewritten at every stop, merge, deploy and
 tag; a figure here is the output of a command run for it, not a copy from
 another document.*
 
@@ -9,7 +9,7 @@ another document.*
 
 | Ref | Commit | Notes |
 | :-- | :-- | :-- |
-| `main` | `07555a6` | the evidence pack, audited exports and the limits on every label (#59), on the decision export and the workshop agenda (#58), on a named setting and a named export gap (#57), on the egress ledger, the file viewer and Snowflake types (#56), on the records for the released v1.14.2 (#55), on the v1.14.2 patch (#54), on the records for the released v1.14.1 (#53), on the v1.14.1 patch (#52), on public documents brought up to date with v1.14.0 (#51), on the records for the released v1.14.0 (#50), on the v1.14.0 release preparation (#49), on claims, a tested rollback to v1.13.0 and the records for v1.14.0 (#48), on one dialect for linting and export (#47), on the polish fixes (#46), the provider each synthesis job used (#45), provider configuration (#44), the background worker (#43), mapping approval (#42), draft and final labels (#41), who may settle a decision (#40), a decision's domain owner (#39), the decision API (#38), the decision record (#37), the v1.13.0 release preparation (#36), what the semantic exports sum, and MetricFlow on imported schemas (#35), on claims, a tested rollback to v1.12.0 and the records for v1.13.0 (#34), on PII and aggregation-time suggestions (#33), on source-to-target mapping with proposals, and the collation gap (#32), on T-SQL `LIKE` character classes kept in PostgreSQL (#31), on the dbt export on imported schemas and seed data under every constraint (#30), on computed columns as PostgreSQL generated columns (#29), on type, identity and sequence mappings to PostgreSQL (#28), on STATE.md and OUTSTANDING_ISSUES.md for the released v1.12.0 (#27), on the v1.12.0 release preparation (#26), on claims, a tested rollback to v1.11.1 and the records for v1.12.0 (#25), the engagement journey, the Verify control and the drift panel (#24), two silent-loss fixes and workspace members (#23), the drift report (#22), dictionary fields, a classification scale and per-field verification (#21), exported DDL applied to PostgreSQL and the data dictionary rebuilt (#20), keys, constraints and the saved-model journey (#19), SQL Server import and original type text (#18), the offline DDL import for Oracle, PostgreSQL and Snowflake (#17), the PostgreSQL and Snowflake fixtures (#16), the Oracle and SQL Server fixtures (#15) and records and CI hygiene (#14) |
+| `main` | `f327adb` | decisions and mapping approval on screen (#60), on the evidence pack, audited exports and the limits on every label (#59), on the decision export and the workshop agenda (#58), on a named setting and a named export gap (#57), on the egress ledger, the file viewer and Snowflake types (#56), on the records for the released v1.14.2 (#55), on the v1.14.2 patch (#54), on the records for the released v1.14.1 (#53), on the v1.14.1 patch (#52), on public documents brought up to date with v1.14.0 (#51), on the records for the released v1.14.0 (#50), on the v1.14.0 release preparation (#49), on claims, a tested rollback to v1.13.0 and the records for v1.14.0 (#48), on one dialect for linting and export (#47), on the polish fixes (#46), the provider each synthesis job used (#45), provider configuration (#44), the background worker (#43), mapping approval (#42), draft and final labels (#41), who may settle a decision (#40), a decision's domain owner (#39), the decision API (#38), the decision record (#37), the v1.13.0 release preparation (#36), what the semantic exports sum, and MetricFlow on imported schemas (#35), on claims, a tested rollback to v1.12.0 and the records for v1.13.0 (#34), on PII and aggregation-time suggestions (#33), on source-to-target mapping with proposals, and the collation gap (#32), on T-SQL `LIKE` character classes kept in PostgreSQL (#31), on the dbt export on imported schemas and seed data under every constraint (#30), on computed columns as PostgreSQL generated columns (#29), on type, identity and sequence mappings to PostgreSQL (#28), on STATE.md and OUTSTANDING_ISSUES.md for the released v1.12.0 (#27), on the v1.12.0 release preparation (#26), on claims, a tested rollback to v1.11.1 and the records for v1.12.0 (#25), the engagement journey, the Verify control and the drift panel (#24), two silent-loss fixes and workspace members (#23), the drift report (#22), dictionary fields, a classification scale and per-field verification (#21), exported DDL applied to PostgreSQL and the data dictionary rebuilt (#20), keys, constraints and the saved-model journey (#19), SQL Server import and original type text (#18), the offline DDL import for Oracle, PostgreSQL and Snowflake (#17), the PostgreSQL and Snowflake fixtures (#16), the Oracle and SQL Server fixtures (#15) and records and CI hygiene (#14) |
 | `v1.14.2` | `0f63b55` | the latest release; tagged 2026-12-26 22:23 -05:00; published by the gated release workflow (run 52050225201: gate, backend and frontend images all green); verified on the published images (run 52050588756, below) |
 | `v1.14.1` | `37b33a3` | tagged 2026-12-26 15:59 -05:00, published by run 52007849043; superseded by v1.14.2, tag and images kept |
 | `v1.14.0` | `c682bde` | tagged 2026-12-26 09:23 -05:00, published by run 51960685182; superseded by v1.14.1, tag and images kept |
@@ -17,10 +17,36 @@ another document.*
 | `v1.12.0` | `d38d6ec` | tagged 2026-09-29 22:28 -04:00, published by run 36659993511; superseded by v1.13.0, tag and images kept |
 | `v1.11.1` | `e8d9ac1` | tagged 2026-09-29 (UTC), published by run 36516574170; superseded by v1.12.0, tag and images kept |
 | `v1.11.0` | `d5822f1` | tagged 2026-09-29 (UTC), published by run 36511971512; superseded by v1.11.1, tag and images kept |
-| `feat/sprint-11-step-4a` | this branch | the Decisions pages and mapping approval on screen (below) |
-| `feat/sprint-11-step-3`, `feat/sprint-11-step-2`, `fix/sprint-11-step-1b`, `fix/sprint-11-step-1`, `records/v1.14.2`, `fix/v1.14.2`, `records/v1.14.1`, `fix/v1.14.1`, `records/sales-readiness`, `release/v1.14.0-records`, `release/v1.14.0`, `release/v1.14.0-claims`, `sprint-10a/step-2-decision-ledger`, `sprint-10a/step-3-decision-api`, `sprint-10a/step-3b-domain-owner`, `sprint-10a/step-4-separation`, `sprint-10a/step-5-draft-labels`, `sprint-10a/step-6-mapping-approval`, `fix/worker-path`, `fix/provider-config`, `fix/job-provider`, `fix/polish`, `fix/export-dialect`, `scratch/rename-interactions`, `release/v1.13.0`, `sprint-9/step-5a1-money-measures`, `sprint-9/step-5a-claims-and-records`, `sprint-9/step-4-suggestions`, `sprint-9/step-3-mapping`, `sprint-9/step-2c-like-patterns`, `sprint-9/step-2b-dbt-export`, `sprint-9/step-1b-computed-columns`, `sprint-9/step-1a-type-mappings`, `sprint-9/step-0-state`, `release/v1.12.0`, `sprint-8/step-8a-claims-and-records`, `sprint-8/step-7-engagement-journey`, `sprint-8/step-6-members-and-fixes`, `sprint-8/step-5-drift-report`, `sprint-8/step-4b-dictionary-verification`, `sprint-8/step-4a-dictionary-export`, `sprint-8/step-3-journey`, `sprint-8/step-2b-sqlserver`, `sprint-8/step-2a-import-core`, `sprint-8/step-1-5-pg-snowflake-fixtures`, `sprint-8/step-1-export-fixtures`, `sprint-8/engagement-toolkit`, `sprint-7/secure-by-default`, `sprint-7/records`, `release/v1.11.0`, `fix/v1.11.1`, `sprint-7/close` | kept | the records cite their commits and runs |
+| `feat/sprint-11-step-4b` | this branch | the home page, the page that opens a decision, and plain answers when AI fails (below) |
+| `records/readme-development` | `4200295` | one sentence in the README on how ModelBox is developed (#61, open) |
+| `feat/sprint-11-step-4a`, `feat/sprint-11-step-3`, `feat/sprint-11-step-2`, `fix/sprint-11-step-1b`, `fix/sprint-11-step-1`, `records/v1.14.2`, `fix/v1.14.2`, `records/v1.14.1`, `fix/v1.14.1`, `records/sales-readiness`, `release/v1.14.0-records`, `release/v1.14.0`, `release/v1.14.0-claims`, `sprint-10a/step-2-decision-ledger`, `sprint-10a/step-3-decision-api`, `sprint-10a/step-3b-domain-owner`, `sprint-10a/step-4-separation`, `sprint-10a/step-5-draft-labels`, `sprint-10a/step-6-mapping-approval`, `fix/worker-path`, `fix/provider-config`, `fix/job-provider`, `fix/polish`, `fix/export-dialect`, `scratch/rename-interactions`, `release/v1.13.0`, `sprint-9/step-5a1-money-measures`, `sprint-9/step-5a-claims-and-records`, `sprint-9/step-4-suggestions`, `sprint-9/step-3-mapping`, `sprint-9/step-2c-like-patterns`, `sprint-9/step-2b-dbt-export`, `sprint-9/step-1b-computed-columns`, `sprint-9/step-1a-type-mappings`, `sprint-9/step-0-state`, `release/v1.12.0`, `sprint-8/step-8a-claims-and-records`, `sprint-8/step-7-engagement-journey`, `sprint-8/step-6-members-and-fixes`, `sprint-8/step-5-drift-report`, `sprint-8/step-4b-dictionary-verification`, `sprint-8/step-4a-dictionary-export`, `sprint-8/step-3-journey`, `sprint-8/step-2b-sqlserver`, `sprint-8/step-2a-import-core`, `sprint-8/step-1-5-pg-snowflake-fixtures`, `sprint-8/step-1-export-fixtures`, `sprint-8/engagement-toolkit`, `sprint-7/secure-by-default`, `sprint-7/records`, `release/v1.11.0`, `fix/v1.11.1`, `sprint-7/close` | kept | the records cite their commits and runs |
 
-## In progress on this branch: decisions and mapping approval on screen
+## In progress on this branch: the home page, opening a decision, and plain failures
+
+- **Home page** (`/`): every page in three groups, the version, the workspace and
+  role in full, the controls in force, what needs attention, the work in five
+  steps, and the models. Import is the first action.
+- **New pages:** `/decisions/new` opens a decision; `/mappings` lists a workspace's
+  mappings; `/drift` compares a model with a deployed schema; `/settings/audit`
+  shows an ADMIN the workspace's audit trail and exports it.
+- **What a page offers is what the route enforces.** `GET /workspaces/{id}/actions`
+  answers from the routes' own checks, and `test_workspace_actions.py` drives each
+  act at every role, with negative controls.
+- **AI provider:** "Configured, not tested" until someone runs the test, which is
+  one recorded request (`POST /workspaces/{id}/provider-test`).
+- **Plain failures.** A paradigm transform, a tutor turn and a synthesis made in the
+  request answer in a job's words, with a log reference (`ai_failures.py`).
+- **One lock per act.** Every act on a decision takes the decision's lock before it
+  reads (`test_decision_lock.py`).
+- **A comparison of two models is audited** before it is sent, or refused.
+- **Canvas:** the findings are in a bar under the drawing, and a measure's type is
+  shown beside its aggregation.
+- **The engagement journey** opens its questions on the new page, and photographs
+  each new page at full width and at 375 px.
+- What is still done only through the API is listed in PL-031.
+- No migration. Not in any release yet.
+
+## Decisions and mapping approval on screen (on `main`, #60)
 
 - **Decisions pages** (`/decisions`, `/decisions/<id>`). A list filtered by open,
   blocking and settled, and a page with every event, where people propose, cite
@@ -39,8 +65,6 @@ another document.*
 - **The engagement journey** covers both screens in a browser with two people,
   checks contrast, labels, focus and a width of 375 px, and keeps its screenshots
   with the run.
-- Opening a decision, commenting, recording what someone else said, confirming it
-  and superseding are still done through the API.
 - No migration. Not in any release yet.
 
 ## The evidence pack (on `main`, #59)

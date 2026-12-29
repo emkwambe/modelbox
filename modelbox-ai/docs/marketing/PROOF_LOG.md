@@ -1380,6 +1380,8 @@ real credentials and read stored rows back by SQL):
 | Each act writes its audit event, and a rolled-back act leaves neither | `test_decision_store.py::test_each_act_writes_its_audit_event_with_the_recorder`, `test_a_rolled_back_act_leaves_neither_its_event_nor_its_audit_event` |
 | A downgrade keeps every decision, and upgrading again adopts the tables | `test_migration_0015_to_head_populated.py::test_0032_downgrade_keeps_every_table_and_a_re_upgrade_adopts_them`, `test_0033_widens_the_kind_check_and_a_downgrade_keeps_it` |
 | Each act on the decision page is refused by the server below its minimum role and accepted at it, and the page is told the same (added 2026-12-28) | `test_screen_actions.py::test_each_act_is_enforced_by_its_route_and_the_page_is_told_the_same`, `test_every_write_the_pages_make_to_these_records_is_covered`; negative controls `test_negative_control_without_the_role_check_a_refused_act_lands`, `test_negative_control_an_offer_that_does_not_ask_disagrees` |
+| A question is opened on its own page, at MEMBER and above, and holds what the page sent and who sent it (added 2026-12-29) | `test_workspace_actions.py::test_each_act_is_enforced_by_its_route_and_the_page_is_told_the_same`, `test_an_opened_decision_holds_what_the_page_sent_and_who_sent_it`, `test_every_write_the_pages_make_to_a_workspace_is_tried_or_named_here`; negative controls `test_workspace_actions.py::test_negative_control_without_the_role_check_a_refused_act_lands`, `test_workspace_actions.py::test_negative_control_an_offer_that_does_not_ask_disagrees`; the page, `frontend/src/app/decisions/new/page.test.tsx` |
+| Every act on a decision takes its lock before it reads, so two at once leave one answer and two places in the history (added 2026-12-29) | `test_decision_lock.py::test_every_act_takes_the_lock_before_it_looks`, `test_two_answers_at_once_leave_one_decision`, `test_two_comments_at_once_take_two_places`; negative controls `test_negative_control_an_act_that_looks_first_is_found`, `test_negative_control_without_the_lock_both_answers_land`, `test_negative_control_without_the_lock_two_comments_share_a_place` |
 | The page shows every event in the server's order, with who said it and who entered it (added 2026-12-28) | `frontend/src/app/decisions/[id]/page.test.tsx`; in a browser, with two people, `e2e/tests/decisions-and-mapping.spec.ts` |
 
 **Honest limits:**
@@ -1394,10 +1396,24 @@ real credentials and read stored rows back by SQL):
   pages list, show, propose, cite evidence, name the domain owner, decide, sign
   off and export (`test_screen_actions.py::test_each_act_is_enforced_by_its_route_and_the_page_is_told_the_same`,
   and in a browser `e2e/tests/decisions-and-mapping.spec.ts`).
-* **Some acts are still done through the API only:** opening a decision,
+* ~~**Some acts are still done through the API only:** opening a decision,
   commenting, recording what someone else said, confirming or rejecting it as
   that person, withdrawing evidence, linking a change, changing the assignee,
-  turning `blocking` off, removing governed elements, and superseding.
+  turning `blocking` off, removing governed elements, and superseding.~~
+  **Narrowed 2026-12-29**, for releases after v1.14.2: a page opens a decision,
+  and offers it only to someone the route would accept
+  (`test_workspace_actions.py::test_each_act_is_enforced_by_its_route_and_the_page_is_told_the_same`,
+  and in a browser `e2e/tests/decisions-and-mapping.spec.ts`). The list below
+  replaces this one, which left four acts out.
+* **These acts are done through the API only:** commenting; recording what
+  someone else said, and confirming or rejecting it as that person; dating a
+  decision; giving a proposal a confidence; citing a mapping decision, an audit
+  event, a suggestion or a model element as evidence; withdrawing evidence;
+  linking a change; assigning the decision; turning `blocking` off; governing a
+  relationship; removing a governed element; and superseding.
+* **Once a question is open, it cannot be made blocking, and nothing can be added
+  to what it governs,** on screen or through the API. Another question can be
+  opened.
 * **No AI writes a decision today.** The rule exists in the database so that a
   later feature starts under it.
 * **A database superuser can remove a trigger.** The claim covers the roles the
@@ -1538,7 +1554,8 @@ tests in the Backend Pytest (Postgres) job):
   and in a browser `e2e/tests/decisions-and-mapping.spec.ts`).
 * **What lapsed an approval is named in detail only for approvals given after
   v1.14.2.** For an earlier one the page names the model that changed, not the
-  column. Where the records do not hold the date, it says so
+  column, and says why: that release kept a fingerprint of each model, not its
+  content. Where the records do not hold the date, it says so
   (`test_mapping_approval.py::test_what_the_records_do_not_say_is_not_said`).
 * **The limits of PL-032 apply:** people are compared by account, and a
   single-operator exception is possible where nobody else is eligible.
@@ -1622,8 +1639,24 @@ ones each case names):
 | Every default model has a dated check against its provider's own pages, and one no longer offered is named in the release notes | `test_release_checklist.py::test_every_default_model_was_checked_for_this_version`, `test_a_model_no_longer_offered_is_named_in_the_release_notes` |
 | From v1.14.2, the request to OpenAI carries the two settings its default model requires, read where the request arrives | `test_openai_request_shape.py::test_the_shipped_openai_entry_sends_a_request_its_model_accepts`; negative controls `test_negative_control_without_either_setting_the_request_is_refused`, `test_negative_control_without_the_permission_the_setting_never_arrives` |
 
-The home page says "ready to synthesize" only when synthesis has a configured
-provider (`SynthesisReadiness.test.tsx`, in the Frontend Lint job).
+After v1.14.2 the home page says "Configured, not tested" when synthesis has a
+configured provider, and offers a test of it to a MEMBER or above
+(`SynthesisReadiness.test.tsx`, in the Frontend Lint job; added 2026-12-29). The
+test is one request, with nothing from the appliance in it, recorded in the
+egress ledger, and a failure says what to check
+(`test_workspace_actions.py::test_an_answer_is_one_request_reported_and_in_the_ledger`,
+`test_a_failure_is_one_request_and_says_what_to_do`,
+`test_a_request_the_ledger_cannot_record_is_not_sent`; negative control
+`test_negative_control_sent_as_a_synthesis_is_it_is_several_requests`). Up to
+v1.14.2 the page said "ready to synthesize" there.
+
+After v1.14.2 a paradigm transform, a tutor turn and a synthesis made in the
+request say what failed, in a synthesis job's words, with a reference that is also
+in the log (`test_ai_failures.py::test_a_failure_is_answered_in_plain_words`,
+`test_a_failed_transform_leaves_the_model_as_it_was`; negative controls
+`test_negative_control_without_the_account_it_is_a_plain_server_error`,
+`test_negative_control_an_answer_with_the_exceptions_text_fails_the_check`; added
+2026-12-29).
 
 **Honest limits:**
 
@@ -1651,8 +1684,11 @@ provider (`SynthesisReadiness.test.tsx`, in the Frontend Lint job).
   v1.14.1, `deepseek-chat` and `kimi-k2-0711-preview`, are no longer offered, so
   v1.14.2 removed both providers. The tests on an added provider replace the
   provider client: they show how it is routed and asked, not that it answers.
-* **Ready means configured, not checked.** Nothing calls a provider to test a
-  key or a model before a task uses it.
+* **Ready means configured, not checked.** ~~Nothing calls a provider to test a
+  key or a model before a task uses it.~~ **Narrowed 2026-12-29**, for releases
+  after v1.14.2: nothing does so until a person chooses **Test provider**. The
+  test asks only the provider that synthesis asks first, says what it answered at
+  that moment, and does not show that it can write a model.
 * **Two routes in the router, DDL generation and dictionary enrichment, are
   called by no feature today.** No claim is made for them.
 
@@ -1761,14 +1797,19 @@ SQLite and on PostgreSQL in CI):
 | Every file states the three limits of separation of duties | `test_every_export_states_the_three_limits`; negative control `test_negative_control_an_export_missing_a_limit_fails` |
 | Every role in the workspace may export, and nobody outside it | `test_every_member_may_export_and_nobody_else`, `test_a_member_who_is_removed_can_no_longer_export`, `test_a_key_exports_its_own_workspace_only`; negative control `test_negative_control_without_the_role_check_an_outsider_exports` |
 | Text someone entered cannot add a heading or an event to a Markdown file | `test_entered_text_adds_no_line_to_a_markdown_file`; negative control `test_negative_control_unescaped_text_adds_an_event` |
-| Every export, of a model, a contract, a semantic layer, a data dictionary, seeds, a mapping, decisions or an audit trail, and every drift report, in each of its formats, writes one audit event naming who; the event says what was taken and never what it holds (added 2026-12-28) | `test_export_audit.py::test_every_export_writes_one_event_naming_who`, `test_the_event_says_what_was_taken_and_not_what_it_holds`, `test_every_export_route_is_driven_here`; negative control `test_negative_control_an_export_that_skips_the_event_is_found` |
+| Every export, of a model, a contract, a semantic layer, a data dictionary, seeds, a mapping, decisions or an audit trail, and every drift report, in each of its formats, and every comparison of two saved models (since 2026-12-29), writes one audit event naming who; the event says what was taken and never what it holds (added 2026-12-28) | `test_export_audit.py::test_every_export_writes_one_event_naming_who`, `test_the_event_says_what_was_taken_and_not_what_it_holds`, `test_every_export_route_is_driven_here`; negative control `test_negative_control_an_export_that_skips_the_event_is_found` |
 | Any of them that cannot be recorded is refused with a plain message, and no file is sent (added 2026-12-28) | `test_export_audit.py::test_an_export_that_cannot_be_recorded_is_refused_plainly`; negative control `test_negative_control_a_recorder_that_carries_on_delivers_unrecorded`. On screen, for a zip: `frontend/src/lib/downloadRefusal.test.ts` |
 | Rolling back to the previous release keeps the export's event, and that release reads it (added 2026-12-28) | black-box `test_rollback.py::test_the_previous_release_runs_on_a_downgraded_database`; negative control `test_rollback_control.py::test_the_rollback_check_fails_on_a_downgrade_that_loses_history` |
 
 **Honest limits:**
 
-* **Two things a person can keep are not recorded:** reading an import report,
-  and comparing two saved models, whose answer holds migration DDL.
+* ~~**Two things a person can keep are not recorded:** reading an import report,
+  and comparing two saved models, whose answer holds migration DDL.~~ **Narrowed
+  2026-12-29**, for releases after v1.14.2: a comparison is recorded before it is
+  sent, in the workspace of each model, or refused
+  (`test_export_audit.py::test_every_export_writes_one_event_naming_who`,
+  `test_a_comparison_across_workspaces_is_recorded_in_each_without_naming_the_other`).
+  Reading an import report is still not recorded.
 * **An event says the file was released, not that it arrived.** It is written
   before the file is sent.
 * ~~**Through the API only.** No screen exports a decision yet.~~ **Struck
@@ -1784,8 +1825,10 @@ SQLite and on PostgreSQL in CI):
   decision in the API is still not recorded.
 * **It holds the email addresses** of the people who took part.
 * **Markdown puts entered text on one line.** JSON carries it exactly.
-* **Two acts recorded at the same moment can hold one place in the history.**
-  Both are listed, by time and then ID.
+* ~~**Two acts recorded at the same moment can hold one place in the history.**
+  Both are listed, by time and then ID.~~ **Narrowed 2026-12-29:** this holds only
+  for acts recorded by v1.14.2 or earlier. After it, each act takes its own place
+  (`test_decision_lock.py::test_two_comments_at_once_take_two_places`).
 * **Separation of duties keeps its three limits** (PL-032): people are compared
   by account, model sign-off is not subject to separation of duties, and a
   single-operator exception exists.

@@ -10,17 +10,35 @@ No required configuration change. **Compatibility:** a provider's redirect is no
 followed, so a `base_url` in your router file must be the provider's own address; no AI task runs if `DISABLE_AIOHTTP_TRANSPORT` is set; and Snowflake DDL spells
 three timestamp types differently (below).
 
+- **Home page:** an overview of the chosen workspace. It has every page in three groups,
+  the version, the workspace and your role in full, the controls in force, what needs
+  attention, the work in five steps, and the models. Importing a schema export comes
+  first; drafting a model from a description is further down.
+- **Pages for mappings, drift and the audit trail:** every mapping with its approval, a
+  model compared with a deployed schema, and an ADMIN's view of the workspace's audit
+  events, with the whole trail as a file.
+- **AI provider:** the home page says "Configured, not tested" where it said "ready", and
+  **Test provider** asks the provider with one recorded request that holds nothing of yours.
+- **Plain failures:** a paradigm transform, a Trainer tutor turn or a synthesis made in the
+  request says what failed and what to do next, with a reference that is in the log.
+- **Model comparison:** recorded in the audit trail before it is shown, and refused with
+  `503` if it cannot be.
+- **Canvas:** the findings are in a bar under the canvas, which says "Structure valid" with
+  the number of findings, and a measure's row shows its type beside its aggregation.
+- **Decisions:** two people acting on one decision at once are taken one after the other.
 - **Decisions on screen:** a list filtered by open, blocking and settled, and a page for each
   decision with its full history, where people propose, cite evidence, name the domain
-  owner, decide and sign off. Each page offers only what the server would accept from the
-  person signed in, and says why when it would not. Opening a decision is still done
-  through the API.
+  owner, decide and sign off, and a page to open one. Each page offers only what the server
+  would accept from the person signed in, and says why when it would not.
 - **Mapping approval on screen:** approve in the mapping panel or on the mapping's own page,
   or under the recorded single-operator exception, shown as "not an independent sign-off".
   When an approval lapses, a banner names the column, what changed, the date and who
-  changed it, with a link. Approvals given on v1.14.2 or earlier name only the model.
-- **API:** `GET /decisions/{id}/actions` and `GET /mappings/{id}/actions` say what the caller
-  may do now; a decision has `is_open`, and a mapping has `lapse`.
+  changed it, with a link. Approvals given on v1.14.2 or earlier name only the model,
+  because that release kept a fingerprint of it and not its content.
+- **API:** `GET /decisions/{id}/actions`, `GET /mappings/{id}/actions` and
+  `GET /workspaces/{id}/actions` say what the caller may do now;
+  `GET /workspaces/{id}/mappings` lists a workspace's mappings; and
+  `POST /workspaces/{id}/provider-test` tests the AI provider; a decision has `is_open`, and a mapping has `lapse`.
 - **Decision export:** one decision, or every decision in a workspace, as Markdown or
   JSON, with its proposals, evidence, sign-off and full event history. Any member of the
   workspace can export. With `scope=open` it is a workshop agenda: the open decisions,

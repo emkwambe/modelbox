@@ -123,6 +123,24 @@ workspace at once.
 
 **Responses:** `204` Removed, `403` Above your own role, `404` No such member, `409` The last OWNER
 
+### `GET /api/v1/workspaces/{workspace_id}/actions`
+
+What the caller may start in the workspace now (VIEWER+): `open_decision`,
+`import_schema`, `synthesize` and `test_provider`, each with `allowed`,
+`exception_available` (always `false` here) and `reason`, the words the act
+itself would be refused with. It reports and grants nothing: each act's own route
+checks again. **Responses:** `200`, `403`, `404`.
+
+### `POST /api/v1/workspaces/{workspace_id}/provider-test`
+
+Ask the AI provider that synthesis asks first whether it answers (MEMBER+). It
+sends one request, with a fixed sentence and nothing from the appliance, and
+nothing is sent again or to another provider. The request is in the egress ledger
+as `provider_test`. The answer has `sent` (whether anything left the appliance),
+`answered`, `provider` and `model` (`null` when nothing was sent) and `problem`,
+what failed and what to do. A provider that fails is an answer, so it is
+reported with `200`. **Responses:** `200`, `403`, `404`.
+
 ### `GET /api/v1/workspaces/{workspace_id}/classification`
 
 The workspace's classification scale (VIEWER): its levels, least to most
@@ -179,7 +197,12 @@ lists the same text.
 two models may be in different dialects, so neither model's is used, and types
 are read in SQLGlot's general grammar.
 
-**Responses:** `200` Successful Response, `422` Validation Error
+The answer holds migration DDL, so it is recorded before it is sent, as an export
+is ("The audit event of every export", below).
+
+**Responses:** `200` Successful Response, `403` Not a member of either workspace,
+`404` No such model, `422` Validation Error, `503` The audit event could not be
+written, so no comparison is sent
 
 ### `POST /api/v1/model/synthesize`
 
@@ -187,7 +210,8 @@ Synthesize a data model from natural language or documents
 
 **Request body:** `SynthesizeRequest`
 
-**Responses:** `201` Successful Response, `422` Validation Error
+**Responses:** `201` Successful Response, `422` Validation Error, `500`, `502` or
+`503` It failed, and `detail` says why ("Paradigm Transformation" below)
 
 ### `DELETE /api/v1/model/{model_id}`
 
@@ -289,11 +313,13 @@ Where the files carry it:
 ### The audit event of every export
 
 Every export, of a model, a contract, a semantic layer, a data dictionary,
-synthetic seeds, a mapping, decisions or an audit trail, and every drift report,
-writes one audit event before its file is sent: who, what, in which format, and
-whether an API key was used (`detail.credential`), never the content. The action
-is `ARTIFACT_GENERATED` for a model, a mapping or a drift report, and
-`RECORDS_EXPORTED` for decisions and audit trails. If the event cannot be
+synthetic seeds, a mapping, decisions or an audit trail, every drift report and
+every comparison of two saved models, writes one audit event before its file is
+sent: who, what, in which format, and whether an API key was used
+(`detail.credential`), never the content. The action is `ARTIFACT_GENERATED` for
+a model, a mapping, a drift report or a comparison, and `RECORDS_EXPORTED` for
+decisions and audit trails. A comparison of models in two workspaces writes an
+event in each, which does not name the other model. If the event cannot be
 written, the export is refused with `503` and a `detail` that says so, no file is sent, and `/health`
 reports the failure.
 
@@ -547,8 +573,18 @@ Transform a model into another modeling paradigm
 
 **Request body:** `TransformParadigmRequest`
 
-**Responses:** `200` Successful Response, `422` Validation Error, `503`
-`DISABLE_AIOHTTP_TRANSPORT` is set, so nothing is sent to an AI provider
+**Responses:** `200` Successful Response, `409` The current version is approved,
+`422` Validation Error, or the result has linter errors, `500`, `502` or `503` It
+failed (below). Whatever the failure, the stored model is unchanged.
+
+**When it fails,** `detail` says what failed and what to do next, as a synthesis
+job's `error` does, and ends with a request reference that is also in the backend
+log. `502`: the AI provider refused the request, or its answer could not be used.
+`503`: nothing could take the request at the moment, such as no provider
+configured, provider calls turned off, `DISABLE_AIOHTTP_TRANSPORT` set, a request
+the egress ledger could not record, or a provider limiting requests. `500`: an
+internal error. `POST /api/v1/model/synthesize` and
+`POST /api/v1/trainer/socratic/step` answer in the same way.
 
 ---
 
@@ -686,6 +722,12 @@ records who decided, when, and the evidence shown, in an append-only record. A
 request with an API key is refused with `403`, because a decision needs a
 person. No request body can name a decider (`422`).
 
+### `GET /api/v1/workspaces/{workspace_id}/mappings`
+
+Every mapping document in the workspace, newest first (VIEWER+), each with its
+status now, both models' titles and, when an approval has lapsed, why.
+**Responses:** `200`, `403`, `404`.
+
 ### `GET /api/v1/model/{model_id}/mappings`
 
 The mapping documents whose target is this model (VIEWER+).
@@ -706,8 +748,9 @@ says why; otherwise it is `null`:
   read as a sentence (`orders.total`, `changed type (NUMERIC(10, 2) to INT)`);
   `side` is `document`, `source` or `target`; `model_id`, `entity` and `column`
   say where it is.
-- `unexplained`: what moved without a record of its detail, such as a model
-  covered by an approval given on v1.14.2 or earlier.
+- `unexplained`: what moved without a record of its detail. For a model covered by
+  an approval given on v1.14.2 or earlier it says why the column is not named:
+  that release kept a fingerprint of each model, not its content.
 - `returned_to_draft_at` and `returned_to_draft_by`: the change that returned it
   to draft, or `null` when the records do not say.
 
@@ -1150,8 +1193,8 @@ Get the tutor's next guiding question
 
 **Request body:** `SocraticStepRequest`
 
-**Responses:** `200` Successful Response, `422` Validation Error, `503`
-`DISABLE_AIOHTTP_TRANSPORT` is set, so nothing is sent to an AI provider
+**Responses:** `200` Successful Response, `422` Validation Error, `500`, `502` or
+`503` It failed, and `detail` says why ("Paradigm Transformation" above)
 
 ---
 

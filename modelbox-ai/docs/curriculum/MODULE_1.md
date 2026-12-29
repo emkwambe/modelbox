@@ -37,7 +37,7 @@ Business language first: nouns become entities, verbs/events become facts.
 "A customer places an order for products" → entities *Customer*, *Product*;
 event *Order*. Draft the conceptual model before touching types or keys.
 
-*In ModelBox:* describe the domain on the home studio and **Synthesize** — or
+*In ModelBox:* describe the domain on the home page and **Synthesize** — or
 load a **Requirements Library** template to inspect a gold-standard star.
 
 ### 1.2 Facts vs. dimensions
