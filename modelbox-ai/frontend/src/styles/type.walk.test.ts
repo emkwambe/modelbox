@@ -58,7 +58,7 @@ const BUDGET: Readonly<Record<string, number>> = {
   'components/migration/DiffPanel.tsx': 18,
   'app/settings/egress/page.tsx': 16,
   'app/settings/connectors/page.tsx': 16,
-  'components/TemplateLibraryModal.tsx': 15,
+  'components/TemplateLibraryModal.tsx': 14,
   'app/canvas/page.tsx': 15,
   'components/canvas/EntityNode.tsx': 11,
   'components/trainer/LabModal.tsx': 10,
