@@ -1,5 +1,5 @@
-"""One rule for every export, drift reports included: its audit event is committed
-before the file is returned, and one that cannot be recorded is refused with a
+"""One rule for every export, drift reports and model comparisons included: its audit
+event is committed before the file is returned, and one that cannot be recorded is refused with a
 plain message.
 
 Every export route is driven over HTTP with real credentials, in each format it
@@ -31,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import cli
 from app.api.v1 import dependencies
 from app.api.v1.route_policy import ROUTE_POLICY
-from app.models.metadata_store import AuditEvent, WorkspaceMember
+from app.models.metadata_store import AuditEvent, DataModel, WorkspaceMember
 from app.schemas.data_model import (
     ContractFormat,
     DictionaryFormat,
@@ -40,7 +40,13 @@ from app.schemas.data_model import (
     SemanticEngine,
 )
 from app.services import audit_log
-from tests._real_auth import bearer, make_user, real_client, sqlite_session
+from tests._real_auth import (
+    bearer,
+    make_user,
+    make_workspace,
+    real_client,
+    sqlite_session,
+)
 
 _V1 = "/api/v1"
 _MODEL = f"{_V1}/model/{{model_id}}/export"
@@ -67,15 +73,17 @@ EXPORTS: dict[str, Export] = {
     **{f"one decision, {f}": (("GET", _DECISION), {"format": f}) for f in ("markdown", "json")},
     **{f"drift report, {f}": (("POST", _DRIFT), {"format": f, "dialect": "postgres"})
        for f in ("markdown", "html", "json")},
+    "model comparison": (("POST", f"{_V1}/model/diff"), {"source_model_id": "{model_id}",
+                                                         "target_model_id": "{model_id}", "dialect": "postgres"}),
     "audit trail": (("GET", f"{_V1}/audit/export"), {"workspace_id": "{workspace_id}"}),
     "appliance audit trail": (("GET", f"{_V1}/audit/appliance-export"), {}),
 }
 
 
 def _export_routes() -> set[tuple[str, str]]:
-    """Every route that hands over a file. ``/export/status`` describes the build and exports nothing."""
+    """Every route that hands over something to keep. ``/export/status`` describes the build and exports nothing."""
     return {key for key in ROUTE_POLICY
-            if any(part in ("export", "appliance-export", "drift") for part in key[1].split("/"))
+            if any(part in ("export", "appliance-export", "drift", "diff") for part in key[1].split("/"))
             and key[1] != f"{_V1}/export/status"}
 
 
@@ -201,7 +209,7 @@ async def test_the_event_says_what_was_taken_and_not_what_it_holds(session, worl
     one = "one decision, markdown"
     async with _app_client() as c:
         for name in ("open decisions, json", one, "audit trail", "appliance audit trail", "model, ddl",
-                     "mapping, csv", "drift report, json"):
+                     "mapping, csv", "drift report, json", "model comparison"):
             assert (await _call(c, world, name, bearer(world["owner"]))).status_code == 200
         minted = await c.post(f"{_V1}/auth/api-keys", headers=bearer(world["owner"]), json={
             "name": "k", "workspace_id": ids["workspace_id"], "role_cap": "VIEWER"})
@@ -221,6 +229,9 @@ async def test_the_event_says_what_was_taken_and_not_what_it_holds(session, worl
          {"title": "m", "artifact": "ddl", "dialect": "postgres", **signed_in}),
         ("workspace", "model", ids["model_id"], owner,
          {"title": "m", "artifact": "drift_report", "format": "json", "dialect": "postgres", **signed_in}),
+        ("workspace", "model", ids["model_id"], owner,
+         {"title": "m", "artifact": "model_comparison", "dialect": "postgres", "compared_with": ids["model_id"],
+          **signed_in}),
         ("workspace", "mapping", ids["document_id"], owner, {"artifact": "mapping", "format": "csv", **signed_in}),
         ("workspace", "decision", ids["decision_id"], owner, {**decision, **by_key}),
         ("workspace", "decision", ids["decision_id"], viewer, {**decision, **signed_in}),
@@ -231,6 +242,22 @@ async def test_the_event_says_what_was_taken_and_not_what_it_holds(session, worl
 
     found = [(e.scope, e.resource_type, e.resource_id, e.actor_email, e.detail) for e in await _events(session)]
     assert sorted(found, key=order) == sorted(expected, key=order)
+
+
+async def test_a_comparison_across_workspaces_is_recorded_in_each_without_naming_the_other(session, world) -> None:
+    owner, ids = world["owner"], world["ids"]
+    other = await make_workspace(session, "Other", {owner: "VIEWER"})
+    model = DataModel(workspace_id=other.workspace_id, title="theirs", target_dialect="postgres")
+    session.add(model)
+    await session.commit()
+    async with _app_client() as c:
+        response = await c.post(f"{_V1}/model/diff", headers=bearer(owner), json={
+            "source_model_id": ids["model_id"], "target_model_id": str(model.model_id), "dialect": "postgres"})
+    assert response.status_code == 200, response.text
+    found = {str(e.workspace_id): (e.resource_id, e.detail["compared_with"]) for e in await _events(session)}
+    assert found == {
+        ids["workspace_id"]: (ids["model_id"], "a model in another workspace"),
+        str(other.workspace_id): (str(model.model_id), "a model in another workspace")}
 
 
 async def test_an_export_refused_for_its_role_is_not_recorded_as_one(session, world) -> None:

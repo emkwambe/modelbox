@@ -132,6 +132,12 @@ class MappingDocumentSchema(BaseModel):
     approval_lapsed: list[str] = Field(default_factory=list)
 
 
+class MappingListItem(MappingDocumentSchema):
+    """A document in a workspace's list, which names the model it maps to."""
+
+    target_model_title: str
+
+
 class Completeness(BaseModel):
     total: int
     mapped: int

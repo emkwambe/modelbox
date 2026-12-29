@@ -66,6 +66,17 @@ _LITELLM_PREFIX: dict[str, str] = {
 # Provider ``egress`` values considered local / air-gap safe.
 _LOCAL_EGRESS = {"local"}
 
+#: What a provider test is called in the egress ledger. It is not a routed task.
+PROVIDER_TEST_TASK = "provider_test"
+_TEST_PROMPT = "This is a connection test. Set ok to true."
+
+
+class _TestAnswer(BaseModel):
+    """The smallest structured answer: a provider that gives it can be asked for a model."""
+
+    ok: bool
+
+
 # The request fields a provider's ``output_limit_field`` may name.
 _OUTPUT_LIMIT_FIELDS = frozenset({"max_tokens", "max_completion_tokens"})
 
@@ -1042,6 +1053,55 @@ class LLMGateway:
         raise AssertionError("unreachable: the last iteration returns or raises")
 
     # -- execution ----------------------------------------------------------
+    def _refuse_unless_allowed(self) -> None:
+        """The fail-closed gate, before anything is constructed.
+
+        Called ahead of `self.client` deliberately: a refusal that fires after
+        the client is built has already imported the SDK and, for some
+        providers, opened a connection. Refusing after dialling out is not
+        refusing.
+        """
+        if not self._settings.allow_provider_calls:
+            raise ProviderCallsDisabledError(
+                "Outbound provider calls are disabled. Set "
+                "MODELBOX_ALLOW_PROVIDER_CALLS=1 to permit them. This gateway "
+                "is the only path to a provider, so nothing reaches the network "
+                "while it is off."
+            )
+        if transport_disabled():
+            raise ProviderTransportDisabledError
+
+    async def test_provider(
+        self, task: str, *, user_id: uuid.UUID, workspace_id: uuid.UUID, trace: ProviderTrace
+    ) -> None:
+        """Send one minimal request to the provider ``task`` asks first, or raise why not.
+
+        One request and no more: nothing is sent again, asked again or sent to
+        the next provider, so the answer is about the one named in ``trace``.
+        It goes out as the task's own requests do, with the same model, settings
+        and residency pin, and is in the ledger under :data:`PROVIDER_TEST_TASK`.
+        """
+        self._refuse_unless_allowed()
+        provider = self.resolve_route(task)[0]
+        call_kwargs = self._litellm_kwargs(provider)
+        attempt = EgressAttempt(
+            attempt_id=uuid.uuid4(), task=PROVIDER_TEST_TASK, provider=provider,
+            egress_class=self._egress_class(provider), prompt_sha256=prompt_digest(_TEST_PROMPT),
+            prompt_chars=len(_TEST_PROMPT), user_id=user_id, workspace_id=workspace_id)
+        try:
+            await self._call_provider(
+                attempt=attempt, permitted_egress=self._permitted_egress_classes(task),
+                response_model=_TestAnswer, messages=[{"role": "user", "content": _TEST_PROMPT}],
+                temperature=self._resolve_task_temperature(task), call_kwargs=call_kwargs, trace=trace)
+        except (EgressLedgerError, EgressResidencyError, EgressPolicyError):
+            raise
+        except Exception as exc:
+            classification = classify_provider_failure(exc)
+            raise classification(describe_provider_failure(
+                exc, classification=classification, provider=provider,
+                model=str(call_kwargs["model"]))) from exc
+        trace.answered(provider)
+
     async def structured_completion(
         self,
         task: str,
@@ -1067,20 +1127,7 @@ class LLMGateway:
         ``trace``, when given, is told of every provider this call contacts and
         of the one that answers. One trace can follow several calls.
         """
-        # ---- fail-closed gate, before anything is constructed ---------------
-        # Placed ahead of `self.client` deliberately: a refusal that fires after
-        # the client is built has already imported the SDK and, for some
-        # providers, opened a connection. Refusing after dialling out is not
-        # refusing.
-        if not self._settings.allow_provider_calls:
-            raise ProviderCallsDisabledError(
-                "Outbound provider calls are disabled. Set "
-                "MODELBOX_ALLOW_PROVIDER_CALLS=1 to permit them. This gateway "
-                "is the only path to a provider, so nothing reaches the network "
-                "while it is off."
-            )
-        if transport_disabled():
-            raise ProviderTransportDisabledError
+        self._refuse_unless_allowed()
 
         chain = self.resolve_route(task, llm_override)
         temp = temperature if temperature is not None else self._resolve_task_temperature(task)
@@ -1089,10 +1136,10 @@ class LLMGateway:
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
         # ---- egress choke point -------------------------------------------
-        # Every outbound prompt in the application passes through here; there
-        # are exactly three call sites into this method (synthesis_engine,
-        # paradigm_translator, trainer_service). The append-only ledger (B3,
-        # D3) is written in `_call_provider`, so that each provider in a
+        # Every prompt a feature sends passes through here (synthesis_engine,
+        # paradigm_translator, trainer_service); `test_provider` above sends its
+        # own fixed one. The append-only ledger (B3, D3) is written in
+        # `_call_provider`, which both go through, so that each provider in a
         # failover chain, and each schema re-ask or resend to one provider, is
         # recorded as the separate request it is. Prompt masking previously sat here
         # and did nothing; see Settings.mask_metadata_in_prompts.

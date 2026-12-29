@@ -27,5 +27,14 @@ class DecisionActions(BaseModel):
     sign_off: Offer
 
 
+class WorkspaceActions(BaseModel):
+    """What the caller may start in a workspace."""
+
+    open_decision: Offer
+    import_schema: Offer
+    synthesize: Offer
+    test_provider: Offer
+
+
 class MappingActions(BaseModel):
     approve: Offer

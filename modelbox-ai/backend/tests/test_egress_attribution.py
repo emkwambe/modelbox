@@ -37,7 +37,7 @@ REQUIRED_KWARGS = ("user_id", "workspace_id")
 
 
 def _call_sites() -> list[tuple[Path, ast.Call]]:
-    """Every `…structured_completion(…)` call in the application."""
+    """Every call into the gateway that sends a request, whatever makes it."""
     found: list[tuple[Path, ast.Call]] = []
     for path in sorted(APP.rglob("*.py")):
         if path == GATEWAY:
@@ -48,7 +48,9 @@ def _call_sites() -> list[tuple[Path, ast.Call]]:
                 continue
             func = node.func
             name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
-            if name == "structured_completion":
+            # A route function may share the provider test's name; the gateway's
+            # is always called on the gateway.
+            if name == "structured_completion" or (name == "test_provider" and isinstance(func, ast.Attribute)):
                 found.append((path, node))
     return found
 
@@ -61,9 +63,9 @@ def test_the_call_sites_are_still_discoverable() -> None:
     check quietly stop looking.
     """
     sites = _call_sites()
-    assert len(sites) >= 3, (
-        f"expected the known synthesis / paradigm / trainer call sites, found "
-        f"{len(sites)}"
+    assert len(sites) >= 4, (
+        f"expected the known synthesis / paradigm / trainer / provider-test "
+        f"call sites, found {len(sites)}"
     )
 
 

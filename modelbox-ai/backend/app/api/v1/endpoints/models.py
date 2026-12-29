@@ -62,7 +62,14 @@ from app.schemas.dictionary import (
     VerifyResponse,
     VerifyResultSchema,
 )
-from app.services import approval, attestation, audit_log, export_label, mapping_lapse
+from app.services import (
+    ai_failures,
+    approval,
+    attestation,
+    audit_log,
+    export_label,
+    mapping_lapse,
+)
 from app.services.diff_engine import DiffEngine
 from app.services.exporter_service import (
     ExporterError,
@@ -95,7 +102,21 @@ async def _record(record_export: ExportRecorderDep, model: DataModel, **detail: 
                         title=model.title, **detail)
 
 
-def _to_synthesized(model: SynthesizeResponse) -> SynthesizedModel:
+async def _record_comparison(record_export: ExportRecorderDep, models: list[DataModel], payload: DiffRequest) -> None:
+    """One event in each workspace the comparison reads from. An event names the
+    other model only where that model is in the same workspace."""
+    by_id = {m.model_id: m for m in models}
+    source, target = by_id[payload.source_model_id], by_id[payload.target_model_id]
+    if source.workspace_id == target.workspace_id:
+        await _record(record_export, source, artifact="model_comparison", dialect=payload.dialect,
+                      compared_with=str(target.model_id))
+        return
+    for model in (source, target):
+        await _record(record_export, model, artifact="model_comparison", dialect=payload.dialect,
+                      compared_with="a model in another workspace")
+
+
+def _to_synthesized(model:SynthesizeResponse) -> SynthesizedModel:
     """Rebuild the LLM-shaped model from a persisted response DTO."""
     return SynthesizedModel(
         paradigm=model.paradigm,
@@ -121,10 +142,12 @@ async def synthesize_model(
     """Generate, validate, and persist a data model (FR-1, Blueprint §6).
 
     MEMBER+ in the target workspace; when omitted, a personal workspace is
-    resolved/created for the user.
+    resolved/created for the user. 502 or 503 if no provider could do it,
+    saying why.
     """
     payload.workspace_id = workspace_id
-    return await engine.synthesize(payload, user_id=user.user_id)
+    with ai_failures.answered_plainly(ai_failures.SYNTHESIS):
+        return await engine.synthesize(payload, user_id=user.user_id)
 
 
 @router.get(
@@ -161,7 +184,8 @@ async def list_models(
 async def diff_models(
     payload: DiffRequest,
     engine: SynthesisEngineDep,
-    _models: Annotated[
+    record_export: ExportRecorderDep,
+    models: Annotated[
         list[DataModel],
         Depends(require_body_models_role("VIEWER", ("source_model_id", "target_model_id"))),
     ],
@@ -170,7 +194,8 @@ async def diff_models(
 
     Both models are authorized independently, VIEWER+ in each one's workspace.
     Emits dialect-specific migration statements and flags destructive/breaking
-    changes.
+    changes. Recorded before it is returned, as an export is, in the workspace
+    of each model it reads.
     """
     source_model = await engine.get_model(payload.source_model_id)
     target_model = await engine.get_model(payload.target_model_id)
@@ -182,6 +207,7 @@ async def diff_models(
         _to_synthesized(source_model), _to_synthesized(target_model),
         same_model=payload.source_model_id == payload.target_model_id,
     )
+    await _record_comparison(record_export, models, payload)
     return DiffResponse(
         source_model_id=payload.source_model_id,
         target_model_id=payload.target_model_id,

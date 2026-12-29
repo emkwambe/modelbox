@@ -25,6 +25,7 @@ from app.schemas.data_model import (
     SocraticStepRequest,
     SocraticStepResponse,
 )
+from app.services import ai_failures
 from app.services.trainer_service import TrainerService
 
 router = APIRouter(prefix="/trainer", tags=["trainer"])
@@ -103,11 +104,13 @@ async def socratic_step(
     gateway: GatewayDep,
     assignment: AssignmentFromBody,
 ) -> SocraticStepResponse:
-    return await TrainerService(session, gateway).socratic_step(
-        payload,
-        user_id=user.user_id,
-        workspace_id=assignment.workspace_id,
-    )
+    """502 or 503 if no provider could answer, saying why."""
+    with ai_failures.answered_plainly(ai_failures.TUTOR):
+        return await TrainerService(session, gateway).socratic_step(
+            payload,
+            user_id=user.user_id,
+            workspace_id=assignment.workspace_id,
+        )
 
 
 @router.post(
