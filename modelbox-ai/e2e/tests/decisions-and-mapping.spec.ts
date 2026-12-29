@@ -377,13 +377,18 @@ test('negative controls: each accessibility check finds what it looks for', asyn
   expect(wide).toContain('right:3000px');
   expect((await focusProblems(page)).join()).toContain('ringless');
 
-  // A wide table is exempt inside its box, because the box scrolls. A box too wide is found.
-  const boxed = (style: string) => page.evaluate((s) => {
-    document.querySelector('main')!.innerHTML =
-      `<div class="mb-table-box" style="${s}"><p style="width:3000px">a wide table</p></div>`;
-  }, style);
-  await boxed('');
-  expect(await tooWide(page)).toEqual([]);
-  await boxed('width:2500px');
-  expect((await tooWide(page)).join()).toContain('mb-table-box');
+  // A wide table is exempt inside its box, and a long line inside a document's code
+  // block, because both scroll. A box too wide is found.
+  const boxed = (open: string, close: string) => page.evaluate(([before, after]) => {
+    document.querySelector('main')!.innerHTML = `${before}<p style="width:3000px">wide</p>${after}`;
+  }, [open, close] as const);
+  for (const [box, close] of [
+    ['<div class="mb-table-box"', '</div>'],
+    ['<div class="markdown-body"><pre', '</pre></div>'],
+  ] as const) {
+    await boxed(`${box}>`, close);
+    expect(await tooWide(page), box).toEqual([]);
+    await boxed(`${box} style="width:2500px">`, close);
+    expect((await tooWide(page)).join(), box).toContain('width:2500px');
+  }
 });

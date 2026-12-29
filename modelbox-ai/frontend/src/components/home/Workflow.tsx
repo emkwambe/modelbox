@@ -34,7 +34,7 @@ const STEPS: readonly Step[] = [
   {
     name: 'Map',
     href: '/mappings',
-    rule: 'Every target column is accounted for.',
+    rule: 'Every target column is counted, silent ones included.',
     count: ({ mappings: m }) =>
       `${m.total} target columns: ${m.mapped} mapped, ${m.explicitly_unmapped} explicitly unmapped, ` +
       `${m.pending} pending${m.in_drift ? `, ${m.in_drift} in drift` : ''}, ${m.silent} silent`,

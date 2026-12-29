@@ -93,13 +93,14 @@ export function unnamedOrUnreal(page: Page): Promise<string[]> {
 
 /**
  * Whatever reaches past either side of the screen, the navigation included.
- * What is inside a table box is exempt, because the box scrolls; the box is not.
+ * What is inside a table box or a document's code block is exempt, because
+ * those scroll; the box itself is not.
  */
 export function tooWide(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const width = document.documentElement.clientWidth;
     return Array.from(document.querySelectorAll('body *'))
-      .filter((el) => el.checkVisibility() && !el.closest('option') && !el.parentElement?.closest('.mb-table-box'))
+      .filter((el) => el.checkVisibility() && !el.closest('option') && !el.parentElement?.closest('.mb-table-box, .markdown-body pre'))
       .map((el) => ({ el, box: el.getBoundingClientRect() }))
       .filter(({ box }) => box.left < -0.5 || box.right > width + 0.5)
       .map(({ el, box }) => `${Math.round(box.left)} to ${Math.round(box.right)} of ${width}: ${el.outerHTML.slice(0, 80)}`);

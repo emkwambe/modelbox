@@ -108,6 +108,7 @@ body {
   margin: 12px 0;
   display: block;
   overflow-x: auto;
+  overflow-wrap: normal; /* The table scrolls, so its words stay whole. */
 }
 .markdown-body th,
 .markdown-body td {

@@ -81,12 +81,13 @@ async function merger(owner: Page, approver: Page) {
   await api(approver, 'POST', `/model/${legacy}/approve`);
 
   // The change that the approval did not cover.
-  const model = await api<{ entities: { entity_name: string; columns: { name: string; data_type: string }[] }[]; relationships: object[] }>(
+  const model = await api<{ entities: { entity_name: string; columns: { name: string; data_type: string; source_data_type: string }[] }[]; relationships: object[] }>(
     owner, 'GET', `/model/${core}`);
   const balance = model.entities.find((e) => e.entity_name === 'ShareAccount')!
     .columns.find((c) => c.name === 'CurrentBalance')!;
   const was = balance.data_type;
   balance.data_type = was.replace('12', '14');
+  balance.source_data_type = balance.source_data_type.replace('12', '14'); // The type as declared.
   expect(balance.data_type, 'fixture sanity: the change is a change').not.toBe(was);
   await api(owner, 'PUT', `/model/${core}/graph`, {
     data: { entities: model.entities, relationships: model.relationships } });
