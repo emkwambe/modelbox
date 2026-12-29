@@ -178,7 +178,7 @@ export default function CanvasPage() {
             ModelBox AI
           </Link>
           <span style={{ color: color.neutral[500], fontSize: 13 }}>
-            {paradigm ?? 'No model'} · {entityCount} entities
+            {paradigm ?? 'No model'} · {entityCount} {entityCount === 1 ? 'entity' : 'entities'}
             {dirty && ' · unsaved changes'}
           </span>
           <Link href="/models" style={{ color: color.neutral[700] }}>

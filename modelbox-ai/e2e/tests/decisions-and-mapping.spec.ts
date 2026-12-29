@@ -18,7 +18,7 @@ import path from 'node:path';
 
 import type { Page } from '@playwright/test';
 
-import { focusProblems, lowContrast, tooWide, unnamedOrUnreal } from './accessibility';
+import { brokenHeadings, focusProblems, lowContrast, tooWide, unnamedOrUnreal } from './accessibility';
 import { Requests, expect, test } from './network';
 import { required, signIn } from './signIn';
 
@@ -104,6 +104,7 @@ async function expectAccessible(page: Page, shot: string) {
   for (const [width, height, suffix] of [[1600, 1000, ''], [375, 812, '-375']] as const) {
     await page.setViewportSize({ width, height });
     expect(await tooWide(page), `wider than the screen at ${width} px`).toEqual([]);
+    expect(await brokenHeadings(page), `table headings at ${width} px`).toEqual([]);
     expect(await lowContrast(page), `below 4.5:1 at ${width} px`).toEqual([]);
     expect(await unnamedOrUnreal(page), `controls at ${width} px`).toEqual([]);
     expect(await focusProblems(page), `keyboard focus at ${width} px`).toEqual([]);
@@ -390,7 +391,7 @@ test('negative controls: each accessibility check finds what it looks for', asyn
   await signIn(page);
   await page.goto('/decisions');
   await expect(page.getByRole('button', { name: /^All \(/ })).toBeVisible();
-  for (const check of [lowContrast, unnamedOrUnreal, tooWide, focusProblems]) {
+  for (const check of [lowContrast, unnamedOrUnreal, tooWide, brokenHeadings, focusProblems]) {
     expect(await check(page), `${check.name} on the page as it is`).toEqual([]);
   }
   await page.evaluate(() => {
@@ -398,6 +399,7 @@ test('negative controls: each accessibility check finds what it looks for', asyn
     bad.innerHTML =
       '<p style="color:#94a3b8;background:#ffffff">pale</p>' +
       '<button type="button"></button><div role="button">pretend</div>' +
+      '<table style="width:40px;overflow-wrap:anywhere"><tr><th>Paradigm</th></tr></table>' +
       '<div style="width:3000px">wide</div>' +
       '<div style="position:relative;right:3000px">off the left</div>' +
       '<button type="button" class="ringless" style="outline:none">ringless</button>';
@@ -407,6 +409,7 @@ test('negative controls: each accessibility check finds what it looks for', asyn
   const controls = (await unnamedOrUnreal(page)).join();
   expect(controls).toContain('no name');
   expect(controls).toContain('not a real control');
+  expect((await brokenHeadings(page)).join()).toContain('broken: Paradigm');
   const wide = (await tooWide(page)).join();
   expect(wide).toContain('width:3000px');
   expect(wide).toContain('right:3000px');

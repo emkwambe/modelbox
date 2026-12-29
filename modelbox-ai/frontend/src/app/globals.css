@@ -23,6 +23,13 @@ body {
   box-sizing: border-box;
 }
 
+/* On a phone the canvas's overview map would cover half of the drawing. */
+@media (max-width: 640px) {
+  .react-flow__minimap {
+    display: none;
+  }
+}
+
 /* In-app documentation (/docs) markdown rendering. */
 .markdown-body {
   color: #0f172a;

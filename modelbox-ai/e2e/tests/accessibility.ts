@@ -78,6 +78,19 @@ export function tooWide(page: Page): Promise<string[]> {
   });
 }
 
+/** Table headings of one word that are broken over two lines. */
+export function brokenHeadings(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLElement>('main th'))
+      .filter((th) => th.checkVisibility() && !/\s/.test(th.textContent!.trim()))
+      .filter((th) => {
+        const text = document.createRange();
+        text.selectNodeContents(th);
+        return new Set(Array.from(text.getClientRects(), (r) => Math.round(r.top))).size > 1;
+      })
+      .map((th) => `broken: ${th.textContent}`));
+}
+
 /** Tab through the page: every control is reached, and shows a ring when it is. */
 export async function focusProblems(page: Page): Promise<string[]> {
   const expected = await page.evaluate(() => {

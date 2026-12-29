@@ -2,12 +2,12 @@
 
 import Link from 'next/link';
 
-import { color, space } from '@/styles/tokens';
+import { color, space, type } from '@/styles/tokens';
 import type { ModelInfo } from '@/types/schema';
 
 export default function ModelsTable({ models }: { models: readonly ModelInfo[] }) {
   return (
-    <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: type.bodySmall.size }}>
       <thead>
         <tr>
           <th scope="col" style={cell}>
@@ -27,7 +27,7 @@ export default function ModelsTable({ models }: { models: readonly ModelInfo[] }
       <tbody>
         {models.map((m) => (
           <tr key={m.model_id} style={{ borderTop: `1px solid ${color.neutral[200]}` }}>
-            <td style={cell}>
+            <td style={{ ...cell, overflowWrap: 'anywhere' }}>
               <Link href={`/canvas/${m.model_id}`} style={{ color: color.blue }}>
                 {m.title}
               </Link>
@@ -42,4 +42,9 @@ export default function ModelsTable({ models }: { models: readonly ModelInfo[] }
   );
 }
 
-const cell: React.CSSProperties = { textAlign: 'left', padding: `${space.sm}px ${space.sm}px ${space.sm}px 0` };
+/** Only a title breaks inside a word; the page's own rule would break the headings too. */
+const cell: React.CSSProperties = {
+  textAlign: 'left',
+  padding: `${space.sm}px ${space.sm}px ${space.sm}px 0`,
+  overflowWrap: 'normal',
+};

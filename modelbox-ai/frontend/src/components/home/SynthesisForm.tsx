@@ -138,18 +138,21 @@ export default function SynthesisForm({ signedIn, offer }: SynthesisFormProps) {
           />
         </Field>
         <div style={{ ...row, alignItems: 'flex-end' }}>
-          <Field label="Paradigm">
-            <Select value={paradigm} onChange={(e) => setParadigm(e.target.value as Paradigm)}>
-              {PARADIGMS.map((p) => (
-                <option key={p} value={p}>
-                  {p}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Dialect">
-            <Input value={dialect} onChange={(e) => setDialect(e.target.value)} />
-          </Field>
+          {/* Aligned at their labels: the two controls differ in height. */}
+          <div style={{ ...row, alignItems: 'flex-start' }}>
+            <Field label="Paradigm">
+              <Select value={paradigm} onChange={(e) => setParadigm(e.target.value as Paradigm)}>
+                {PARADIGMS.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Dialect">
+              <Input value={dialect} onChange={(e) => setDialect(e.target.value)} />
+            </Field>
+          </div>
           <Button type="submit" loading={progress !== null} disabled={!content.trim() || refused}>
             {progress ?? (signedIn ? 'Synthesize model' : 'Sign in to synthesize')}
           </Button>

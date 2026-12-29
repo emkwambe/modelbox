@@ -123,19 +123,17 @@ export default function DriftPanel({ model, onClose }: DriftPanelProps) {
                 <strong>Unreconciled import.</strong> {w}
               </p>
             ))}
-            <p style={note}>
-              <strong>Design:</strong> {sourceLine(report.design)}
-            </p>
-            <p style={note}>
-              <strong>Deployed:</strong> {sourceLine(report.deployed)}
-            </p>
+            {/* Each line begins with its own label, "Design" or "Deployed". */}
+            <p style={note}>{sourceLine(report.design)}</p>
+            <p style={note}>{sourceLine(report.deployed)}</p>
             <p style={note}>
               <strong>Drifts:</strong> {s.total} — {s.breaking} breaking, {s['non-breaking']} non-breaking,{' '}
               {s.informational} informational; {s.verified_fields_affected} touch a verified field
             </p>
             <table style={tableStyle}>
               <thead>
-                <tr>
+                {/* A long name in a cell may break inside a word; a heading may not. */}
+                <tr style={{ overflowWrap: 'normal' }}>
                   <th style={cell}>Class</th>
                   <th style={cell}>Rule</th>
                   <th style={cell}>Drift</th>

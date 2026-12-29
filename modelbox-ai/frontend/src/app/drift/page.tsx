@@ -70,7 +70,7 @@ function Compare({ workspaceId }: { workspaceId: string }) {
           ))}
         </Select>
       </Field>
-      <div style={{ ...card, padding: 0 }}>
+      <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
         {/* Keyed: one model's report is not shown under another's name. */}
         <DriftPanel key={model} model={model} />
       </div>
