@@ -311,6 +311,10 @@ git push origin v1.2.0
 Produces (per tag): `ghcr.io/emkwambe/modelbox-backend:{1.2.0,1.2,latest}` and
 `ghcr.io/emkwambe/modelbox-frontend:{1.2.0,1.2,latest}`.
 
+## Development
+
+ModelBox was developed with Claude Code.
+
 ## License
 
 Proprietary — ModelBox AI. All rights reserved.
