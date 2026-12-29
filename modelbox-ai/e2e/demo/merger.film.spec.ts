@@ -63,7 +63,7 @@ test('the merger, filmed', async ({ browser, baseURL }) => {
     await film.click(page.getByRole('button', { name: 'Import', exact: true }));
     const result = page.getByRole('region', { name: 'Import result' });
     await expect(result.getByRole('heading', { level: 2 })).toHaveText(title, { timeout: 120_000 });
-    await result.scrollIntoViewIfNeeded();
+    await film.look(result, 'start');
     return result;
   }
 
@@ -132,7 +132,7 @@ test('the merger, filmed', async ({ browser, baseURL }) => {
     const signOff = act('Sign off');
     await expect(signOff).toContainText('Not available: you cannot settle a decision you shaped');
     await expect(signOff.getByRole('button')).toHaveCount(0);
-    await signOff.scrollIntoViewIfNeeded();
+    await film.look(signOff);
     await film.say('Whoever shaped a blocking decision is not offered its sign-off, not even the workspace’s owner.');
     await film.still();
 
@@ -141,7 +141,7 @@ test('the merger, filmed', async ({ browser, baseURL }) => {
     await film.click(act('Sign off').getByRole('button', { name: 'Sign off', exact: true }));
     await expect(history.getByRole('listitem')).toHaveCount(6);
     await expect(history.getByRole('listitem').last()).toContainText('Signed off');
-    await history.scrollIntoViewIfNeeded();
+    await film.look(history.getByRole('listitem').last());
     await film.say('Signed off. The history keeps every event in order: who, what and when. ModelBox adds to it and '
       + 'does not rewrite it.');
     await film.still();
@@ -157,6 +157,11 @@ test('the merger, filmed', async ({ browser, baseURL }) => {
     await film.click(main.getByRole('link', { name: CORE }).or(main.getByRole('button', { name: CORE })).first());
     await page.waitForURL(/\/canvas\/[0-9a-f-]{36}$/);
     core = new URL(page.url()).pathname.split('/').pop()!;
+    // An imported model is laid out when it first opens. Until the layout is
+    // saved, leaving the canvas asks first.
+    await expect(page.getByText('unsaved changes')).toBeVisible();
+    await film.click(page.getByRole('button', { name: 'Save', exact: true }));
+    await expect(page.getByText('unsaved changes')).toHaveCount(0);
     await film.click(page.getByRole('button', { name: 'Mapping', exact: true }));
     const panel = page.getByRole('region', { name: 'Source-to-target mapping' });
     await film.pick(panel.getByLabel('Source model'), { label: LEGACY });

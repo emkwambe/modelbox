@@ -28,7 +28,7 @@ function draw({ kind, title, lines }: Overlay) {
   });
   const box = document.createElement('div');
   Object.assign(box.style, {
-    font: '500 22px/1.45 system-ui, sans-serif', color: '#ffffff', background: 'rgba(15, 23, 42, 0.94)',
+    font: '500 22px/1.45 system-ui, sans-serif', color: '#ffffff', background: '#0f172a',
     padding: kind === 'caption' ? '16px 48px' : '64px 120px', boxSizing: 'border-box',
     height: kind === 'caption' ? 'auto' : '100%', display: 'flex', flexDirection: 'column',
     justifyContent: 'center', textAlign: kind === 'caption' ? 'center' : 'left',
@@ -96,6 +96,11 @@ export class Film {
   async go(url: string) {
     await this.page.goto(url);
     if (this.now) await this.page.evaluate(draw, this.now);
+  }
+
+  /** Put what a caption is about where the caption does not cover it. */
+  async look(at: Locator, block: 'start' | 'center' = 'center') {
+    await at.evaluate((el: HTMLElement, where) => el.scrollIntoView({ block: where, behavior: 'instant' }), block);
   }
 
   /** Mark a control, so a viewer sees what is about to be used. */
