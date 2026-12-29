@@ -1057,6 +1057,9 @@ AUDIT_ACTIONS: tuple[str, ...] = (
     # Decisions, or an audit trail, taken out as a file (Sprint 11 Step 3,
     # migration 0035). A model's or a mapping's export is ARTIFACT_GENERATED.
     "RECORDS_EXPORTED",
+    # Text for an AI provider held rows of data, and was not sent (Sprint 11
+    # Step 5, migration 0036). Its outcome is DENIED.
+    "PROMPT_REFUSED",
 )
 
 #: Outcomes. `DENIED` is separate from `FAILURE` on purpose: a refused

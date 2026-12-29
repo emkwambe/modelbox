@@ -33,8 +33,11 @@ export default function Facts({ ai, egress }: Pick<WorkspaceOverview, 'ai' | 'eg
           An import keeps none of a file’s rows, and reading a database’s schema reads only its catalogs.
         </p>
         <p style={meta}>
-          Text you type or paste is kept, and a draft request is sent to the AI provider, as written. Leave rows of data
-          out of it.
+          Text for a draft, a transform or the tutor is checked before it goes to the AI provider, and refused if it
+          holds SQL that carries rows. Otherwise it is sent as written.
+        </p>
+        <p style={meta}>
+          The check does not recognise data in another form, such as CSV, JSON or a value in a sentence. Leave that out.
         </p>
       </Fact>
       <Fact

@@ -23,6 +23,7 @@ from app.schemas.data_model import (
     SocraticStepRequest,
     SocraticStepResponse,
 )
+from app.services import row_guard
 from app.services.graph_engine import GraphEngine
 from app.services.llm_gateway import LLMGateway
 
@@ -89,9 +90,15 @@ class TrainerService:
         volume of the three call sites — a tutoring session is many requests,
         not one — so an unattributed row here is the easiest way for a ledger to
         fill with egress nobody can account for.
+
+        The whole conversation is sent on every turn, so every turn is checked
+        for rows of data (``row_guard``) and one that holds them is refused.
         """
         if self._gateway is None:  # pragma: no cover - wired at the route
             raise RuntimeError("TrainerService.socratic_step requires a gateway")
+        await row_guard.refuse_rows(
+            self._session, row_guard.strings(request.conversation_history), feature="tutor",
+            where="a message in the conversation", user_id=user_id, workspace_id=workspace_id)
 
         history = "\n".join(
             f"{turn.get('role', 'user')}: {turn.get('content', '')}"

@@ -23,6 +23,7 @@ from app.schemas.data_model import (
     TransformParadigmResponse,
     ValidationIssue,
 )
+from app.services import row_guard
 from app.services.approval import is_current_version_approved
 from app.services.graph_engine import GraphEngine
 from app.services.graph_repository import GraphRepository
@@ -94,13 +95,17 @@ class ParadigmTranslator:
         operator seeing that a prompt went to a provider and seeing which of
         their models it described.
 
-        Two refusals, both before the graph is touched. An approved version is
+        Three refusals, all before the graph is touched. Options that hold rows
+        of data are refused first (``row_guard``). An approved version is
         refused before the provider is called, since nothing could be saved
         and the prompt would leave for no purpose. A result with linter errors
         is refused after the call and before the overwrite, so the model keeps
         the graph it had.
         """
         started = time.perf_counter()
+        await row_guard.refuse_rows(
+            self._session, row_guard.strings(request.options.model_dump()), feature="transform",
+            where="an option of the transform", user_id=user_id, workspace_id=workspace_id)
 
         model = await self._session.get(DataModel, model_id)
         if model is None:

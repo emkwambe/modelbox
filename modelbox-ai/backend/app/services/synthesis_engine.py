@@ -48,6 +48,7 @@ from app.schemas.data_model import (
     ValidationReport,
     unify_foreign_keys,
 )
+from app.services import row_guard
 from app.services.exporter_service import export_dialect
 from app.services.graph_engine import GraphEngine
 from app.services.graph_repository import GraphRepository
@@ -369,7 +370,11 @@ class SynthesisEngine:
         request leaves there is nothing to name. Recording the id assigned
         afterwards would date the row to a model that did not exist when the
         prompt was sent.
+
+        Text that holds rows of data is refused first (``row_guard``).
         """
+        await row_guard.refuse_rows(self._session, [request.content], feature="synthesis", where="the text",
+                                    user_id=user_id, workspace_id=request.workspace_id)
         synthesized, report = await self.build_graph(
             request, user_id=user_id, trace=trace
         )

@@ -116,14 +116,22 @@ async def _record_comparison(record_export: ExportRecorderDep, models: list[Data
                       compared_with="a model in another workspace")
 
 
-def _to_synthesized(model: SynthesizeResponse) -> SynthesizedModel:
-    """Rebuild the LLM-shaped model from a persisted response DTO."""
+def _to_synthesized(saved: SynthesizeResponse, model: DataModel) -> SynthesizedModel:
+    """Rebuild the LLM-shaped model from a persisted response DTO.
+
+    409 for a model with no tables, which a person can leave by deleting every
+    one on the canvas: there is nothing to compare or export.
+    """
+    if not saved.entities:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=(
+            f"“{model.title}” has no tables, so it cannot be compared or exported. Add a table to it and save it, "
+            "or choose another model."))
     return SynthesizedModel(
-        paradigm=model.paradigm,
-        entities=model.entities,
-        relationships=model.relationships,
-        suggested_metrics=model.suggested_metrics,
-        sequences=model.sequences,
+        paradigm=saved.paradigm,
+        entities=saved.entities,
+        relationships=saved.relationships,
+        suggested_metrics=saved.suggested_metrics,
+        sequences=saved.sequences,
     )
 
 
@@ -142,8 +150,8 @@ async def synthesize_model(
     """Generate, validate, and persist a data model (FR-1, Blueprint §6).
 
     MEMBER+ in the target workspace; when omitted, a personal workspace is
-    resolved/created for the user. 502 or 503 if no provider could do it,
-    saying why.
+    resolved/created for the user. 422 if the text holds rows of data, which
+    are not sent; 502 or 503 if no provider could do it, saying why.
     """
     payload.workspace_id = workspace_id
     with ai_failures.answered_plainly(ai_failures.SYNTHESIS):
@@ -195,7 +203,7 @@ async def diff_models(
     Both models are authorized independently, VIEWER+ in each one's workspace.
     Emits dialect-specific migration statements and flags destructive/breaking
     changes. Recorded before it is returned, as an export is, in the workspace
-    of each model it reads.
+    of each model it reads. 409 if either has no tables.
     """
     source_model = await engine.get_model(payload.source_model_id)
     target_model = await engine.get_model(payload.target_model_id)
@@ -203,8 +211,10 @@ async def diff_models(
 
     # Column ids are shared only between versions of one model; two saved
     # models number their columns independently (owner decision, Step 6).
+    by_id = {m.model_id: m for m in models}
     result = DiffEngine(payload.dialect).diff_report(
-        _to_synthesized(source_model), _to_synthesized(target_model),
+        _to_synthesized(source_model, by_id[payload.source_model_id]),
+        _to_synthesized(target_model, by_id[payload.target_model_id]),
         same_model=payload.source_model_id == payload.target_model_id,
     )
     await _record_comparison(record_export, models, payload)
@@ -495,11 +505,11 @@ async def export_model(
     gaps: list[ExportGapSchema] = []
     try:
         if export_format == ExportFormat.DDL:
-            ddl = exporter.generate_ddl_export(_to_synthesized(result), dialect, extensions)
+            ddl = exporter.generate_ddl_export(_to_synthesized(result, model), dialect, extensions)
             files = {f"model_{dialect}.sql": ddl.sql}
             gaps = [ExportGapSchema(kind=gap.kind, entity=gap.entity, detail=gap.detail) for gap in ddl.gaps]
         else:
-            files = exporter.export(_to_synthesized(result), export_format.value, dialect)
+            files = exporter.export(_to_synthesized(result, model), export_format.value, dialect)
     except ExporterError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
@@ -552,7 +562,7 @@ async def export_synthetic_data(
 
     dialect = payload.dialect or export_dialect(model.target_dialect) or "postgres"
     seed = _exporter_for(model).generate_synthetic_seed(
-        _to_synthesized(result),
+        _to_synthesized(result, model),
         row_count=payload.row_count_per_entity,
         seed_format=payload.format,
         dialect=dialect,
@@ -590,7 +600,7 @@ async def export_contract(
     assert result is not None  # guaranteed by AuthorizedModelDep
     try:
         files = exporter.export_data_contract(
-            _to_synthesized(result), contract_format.value, dataset_name=model.title
+            _to_synthesized(result, model), contract_format.value, dataset_name=model.title
         )
     except ExporterError as exc:
         raise HTTPException(
@@ -623,7 +633,7 @@ async def export_semantic(
     assert result is not None  # guaranteed by AuthorizedModelDep
     try:
         files = exporter.export_semantic_layer(
-            _to_synthesized(result), semantic_engine.value
+            _to_synthesized(result, model), semantic_engine.value
         )
     except ExporterError as exc:
         raise HTTPException(
@@ -659,7 +669,7 @@ async def export_dictionary(
     state = await approval.export_state(session, model)
     try:
         files = exporter.export_data_dictionary(
-            _to_synthesized(result), dictionary_format.value, dataset_name=model.title,
+            _to_synthesized(result, model), dictionary_format.value, dataset_name=model.title,
             reconciliation=model.reconciliation_status,
             statuses=attestation.status_map(rows),
             levels=await attestation.levels(session, model.workspace_id),
@@ -694,7 +704,7 @@ async def export_model_zip(
     exporter = _exporter_for(model)
     dialect = dialect or export_dialect(model.target_dialect) or "snowflake"
     try:
-        files = exporter.export(_to_synthesized(result), export_format.value, dialect)
+        files = exporter.export(_to_synthesized(result, model), export_format.value, dialect)
     except ExporterError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)

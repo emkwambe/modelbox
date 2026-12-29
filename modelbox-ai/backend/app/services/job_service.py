@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.metadata_store import SynthesisJob, User
 from app.schemas.data_model import SynthesizeRequest
-from app.services import ai_failures
+from app.services import ai_failures, row_guard
 from app.services.llm_gateway import LLMGateway, ProviderTrace
 from app.services.synthesis_engine import SynthesisEngine
 
@@ -41,7 +41,13 @@ class JobService:
         request: SynthesizeRequest,
         workspace_id: uuid.UUID,
     ) -> SynthesisJob:
-        """Persist a PENDING job for a (pre-authorized) workspace."""
+        """Persist a PENDING job for a (pre-authorized) workspace.
+
+        Text that holds rows is refused here, before it is stored; the
+        synthesis checks it again, for a job stored by an earlier release.
+        """
+        await row_guard.refuse_rows(self._session, [request.content], feature="synthesis", where="the text",
+                                    user_id=user.user_id, workspace_id=workspace_id)
         job = SynthesisJob(
             workspace_id=workspace_id,
             user_id=user.user_id,

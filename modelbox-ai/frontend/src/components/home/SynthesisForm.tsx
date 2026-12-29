@@ -9,6 +9,7 @@
  */
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
 import TemplateLibraryModal from '@/components/TemplateLibraryModal';
@@ -126,8 +127,13 @@ export default function SynthesisForm({ signedIn, offer }: SynthesisFormProps) {
       <h2 style={subheading}>Draft a model from a description</h2>
       <p style={meta}>
         An AI provider writes a first draft from your description, for a modeller to review and edit. The description is
-        kept with the job and sent to the provider as written, so leave rows of data out of it. The request is in the
-        egress ledger. To bring in a schema file, import it.
+        kept with the job and sent to the provider as written, and the request is in the egress ledger. SQL that carries
+        rows, such as INSERT, COPY or a VALUES list, is refused before that. Rows in another form, such as CSV, are not
+        recognised, so leave them out. To bring in a schema file,{' '}
+        <Link href="/import" className="mb-link">
+          import it
+        </Link>
+        .
       </p>
       <form onSubmit={submit} style={stack}>
         <Field label="What the model must hold">

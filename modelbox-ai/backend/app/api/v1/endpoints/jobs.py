@@ -20,6 +20,7 @@ from app.schemas.data_model import (
     JobStatusResponse,
     SynthesizeRequest,
 )
+from app.services import ai_failures
 from app.services.job_service import JobService
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
@@ -55,8 +56,12 @@ async def enqueue_synthesis(
     enqueue: EnqueuerDep,
     workspace_id: Annotated[uuid.UUID, Depends(require_body_workspace_role("MEMBER"))],
 ) -> JobCreatedResponse:
-    """Create a PENDING job for the caller's workspace and dispatch it (MEMBER+)."""
-    job = await JobService(session).create_job(user, payload, workspace_id)
+    """Create a PENDING job for the caller's workspace and dispatch it (MEMBER+).
+
+    422 if the text holds rows of data: it is neither stored nor sent.
+    """
+    with ai_failures.answered_plainly(ai_failures.SYNTHESIS):
+        job = await JobService(session).create_job(user, payload, workspace_id)
     # Ensure the row is committed before the worker (separate session) reads it.
     await session.commit()
     enqueue(str(job.job_id))

@@ -34,6 +34,7 @@ from app.services.llm_gateway import (
     describe_supported,
 )
 from app.services.provider_transport import TRANSPORT_DISABLED_MESSAGE
+from app.services.row_guard import RowsRefused
 
 logger = logging.getLogger(__name__)
 
@@ -131,6 +132,8 @@ _BAD_GATEWAY = (ProviderAuthError, ProviderPermissionError, ProviderNotFoundErro
 
 def explain(exc: BaseException, feature: Feature) -> str:
     """The plain account of ``exc``, without a reference."""
+    if isinstance(exc, RowsRefused):
+        return str(exc)  # Written for the person who asked, and quotes nothing.
     if isinstance(exc, NoConfiguredProviderError):
         # Built from the router configuration, not from the exception's text:
         # which providers the task can use, and the variable that sets each.
@@ -161,6 +164,9 @@ def answered_plainly(feature: Feature, *, but: tuple[type[Exception], ...] = ())
     """
     try:
         yield
+    except RowsRefused as exc:
+        # The request's own text is the reason, and it is in the audit trail.
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     except Exception as exc:
         if isinstance(exc, (HTTPException, *but)):
             raise
