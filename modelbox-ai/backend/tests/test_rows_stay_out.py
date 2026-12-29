@@ -8,8 +8,8 @@ Three lists, each pinned so that an addition fails here until someone reads it:
 * every export, taken from a model whose file also held rows, and the drift
   report on a file that holds rows.
 
-The limit is tested too. Text that a person gives to a draft or a transform is
-sent as it was given, so rows pasted there leave with it.
+Text that a person gives to a draft, a transform or the tutor is checked for rows
+before it is sent. ``test_row_guard.py`` drives that check, and its limit.
 """
 
 from __future__ import annotations
@@ -287,14 +287,26 @@ async def test_a_prompt_about_a_model_holds_its_names_and_no_literal() -> None:
     assert len(gateway.prompts) == 1
 
 
-def test_text_a_person_gives_is_sent_as_it_was_given() -> None:
-    """The limit: rows pasted into a request leave with it."""
+def test_text_a_person_gives_is_checked_for_rows_wherever_a_provider_is_asked() -> None:
+    """A prompt holds a person's text as it was given, so each place that asks
+    a provider has the text checked first, and a job is checked before it is
+    stored (``test_row_guard.py`` drives them)."""
     draft = SynthesisEngine._build_prompt(SynthesizeRequest(source_type="raw_ddl", content=DUMP))
-    assert DUMP in draft
-    model = import_ddl(DUMP.encode(), "postgres", "dump.sql").model
-    transform = ParadigmTranslator._build_prompt(model, TransformParadigmRequest.model_validate(
-        {"target_paradigm": "KIMBALL", "options": {"note": ROW}}))
-    assert ROW in transform
+    assert DUMP in draft, "precondition: nothing is taken out of the text"
+    assert _where({"refuse_rows"}, imports=False) == {
+        "services/job_service.py": Counter(refuse_rows=1),
+        "services/synthesis_engine.py": Counter(refuse_rows=1),
+        "services/paradigm_translator.py": Counter(refuse_rows=1),
+        "services/trainer_service.py": Counter(refuse_rows=1),
+    }
+    # What makes a draft's prompt is reached only past that check. Other classes
+    # have a ``build_graph`` too, so this looks where the engine is named.
+    engine_users = {p.relative_to(APP).as_posix() for p in APP.rglob("*.py")
+                    if "SynthesisEngine" in p.read_text(encoding="utf-8")}
+    assert "api/v1/endpoints/models.py" in engine_users, "precondition: a user of the engine is found"
+    calls = _where({"build_graph"}, imports=False)
+    assert {name: calls[name] for name in engine_users & set(calls)} == {
+        "services/synthesis_engine.py": Counter(build_graph=1)}
 
 
 # ---------------------------------------------------------------------------

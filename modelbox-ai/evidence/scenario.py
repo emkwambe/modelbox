@@ -88,6 +88,10 @@ class Appliance(Protocol):
         """Per service: each AI control's value, and which provider keys are set (names, never values)."""
         ...
 
+    def images(self) -> dict[str, str]:
+        """Per service: the image its container runs. Raises if it is not the one asked for."""
+        ...
+
     def ledger_rows(self) -> int:
         """Every row of the egress ledger, counted in the database, whatever workspace it belongs to."""
         ...
@@ -396,6 +400,10 @@ def _table(title: str, heads: tuple[str, str], rows: list[tuple[str, str]]) -> s
     return "\n".join(lines) + "\n"
 
 
+def images_page(images: dict[str, str]) -> str:
+    return _table("The images this run used", ("Service", "Image"), sorted(images.items()))
+
+
 #: A link to an artifact: into a step's folder, or to a page beside the index.
 _LINK = re.compile(r"\]\((?!https?://)([^)]+)\)")
 
@@ -427,6 +435,7 @@ def index_problems(index: str, out: Path) -> list[str]:
 def run_scenario(api: Appliance, out: Path) -> Run:
     """Every step, the record of what was checked, and the index beside it."""
     run = Run(api, out)
+    run.write("IMAGES.md", images_page(api.images()))
     for name, step in STEPS:
         run.step = name
         step(run)

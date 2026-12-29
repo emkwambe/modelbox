@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import subprocess
 import sys
 import uuid
@@ -68,6 +69,9 @@ class InProcess:
 
     def configuration(self) -> dict[str, dict[str, Any]]:
         return {s: {"controls": self.controls, "provider_keys_set": []} for s in scenario.SERVICES}
+
+    def images(self) -> dict[str, str]:
+        return {"modelbox-backend": "in process, no image"}
 
     def ledger_rows(self) -> int:
         async def count() -> int:
@@ -125,6 +129,51 @@ async def test_every_demonstration_holds_and_the_index_matches_its_artifacts(api
     # Six questions, and an artifact folder for each of the seven steps.
     assert sorted(p.name for p in tmp_path.iterdir() if p.is_dir()) == [
         "01-import", "02-decision", "03-mapping", "04-approval", "05-drift", "06-exports", "07-egress"]
+    assert "| modelbox-backend | in process, no image |" in (tmp_path / "IMAGES.md").read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------
+# The published-images mode: only by digest, and only what was asked for
+# ---------------------------------------------------------------------------
+_BACKEND = "ghcr.io/example/modelbox-backend@sha256:" + "a" * 64
+_FRONTEND = "ghcr.io/example/modelbox-frontend@sha256:" + "b" * 64
+
+
+def _run_script(out: Path, **images: str) -> subprocess.CompletedProcess[str]:
+    """The script, told to write to a folder that is not empty, so that it stops
+    there at the latest and starts nothing."""
+    out.mkdir(exist_ok=True)
+    (out / "kept.md").write_text("Someone's file.", encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("EVIDENCE_")}
+    return subprocess.run(["sh", (EVIDENCE / "run_evidence.sh").as_posix(), out.as_posix()], capture_output=True,
+                          text=True, check=False, env={**env, **images}, timeout=60)
+
+
+@pytest.mark.parametrize("backend", ["ghcr.io/example/modelbox-backend:1.15.0", _BACKEND[:-1], _BACKEND + "0",
+                                     "", "sha256:" + "a" * 64])
+def test_a_published_image_not_named_by_its_digest_is_refused(tmp_path: Path, backend: str) -> None:
+    refused = _run_script(tmp_path / "out", EVIDENCE_BACKEND_IMAGE=backend, EVIDENCE_FRONTEND_IMAGE=_FRONTEND)
+    assert refused.returncode == 2
+    assert "EVIDENCE_BACKEND_IMAGE must name an image by its digest" in refused.stderr
+
+
+def test_negative_control_two_digests_or_no_image_pass_that_check(tmp_path: Path) -> None:
+    for images in ({"EVIDENCE_BACKEND_IMAGE": _BACKEND, "EVIDENCE_FRONTEND_IMAGE": _FRONTEND}, {}):
+        stopped = _run_script(tmp_path / "out", **images)
+        assert stopped.returncode == 2, "fixture sanity: it stopped before it started anything"
+        assert "digest" not in stopped.stderr
+
+
+def test_a_service_that_runs_another_image_than_the_one_asked_for_is_found() -> None:
+    asked = evidence_run.asked_images({"EVIDENCE_BACKEND_IMAGE": _BACKEND, "EVIDENCE_FRONTEND_IMAGE": _FRONTEND})
+    assert set(asked) == {"modelbox-ui", "modelbox-backend", "modelbox-worker", "modelbox-migrate"}
+    running = {service: [image, "another/name@sha256:" + "c" * 64] for service, image in asked.items()}
+    assert evidence_run.wrong_images(running, asked) == []
+    running["modelbox-worker"] = [_BACKEND.replace("a" * 64, "d" * 64)]
+    del running["modelbox-ui"]
+    assert evidence_run.wrong_images(running, asked) == ["modelbox-ui", "modelbox-worker"]
+    # A build has no digest to hold it to.
+    assert evidence_run.asked_images({}) == {}
 
 
 # ---------------------------------------------------------------------------

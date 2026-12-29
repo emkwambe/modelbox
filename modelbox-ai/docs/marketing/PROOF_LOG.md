@@ -1860,6 +1860,7 @@ Evidence Pack job; the artifacts are kept with each run):
 | No question in the index lacks an artifact, a Proof Log entry or a limit, and no artifact is left out of it | `test_an_index_row_needs_an_artifact_an_entry_and_a_limit`, `test_a_missing_empty_or_unlisted_artifact_is_found` |
 | Every schema says that it is invented | `test_every_schema_says_in_its_first_lines_that_it_is_invented` |
 | No password, token or key is in an artifact | `run.py` searches every artifact for each one it used, and `test_a_secret_in_an_artifact_is_found` |
+| It can run on published images, building nothing. An image must be named by its digest, a service that runs another one stops the run, and the pack names the images it ran on | `test_a_published_image_not_named_by_its_digest_is_refused`, `test_a_service_that_runs_another_image_than_the_one_asked_for_is_found`, and the Evidence Pack job, which publishes its images to a registry of its own, removes them, and runs the pack again by digest |
 
 **Honest limits:**
 
@@ -1872,6 +1873,8 @@ Evidence Pack job; the artifacts are kept with each run):
 * **The second person's account is written to the database**, because ModelBox
   has no page that creates one. Joining the workspace and everything after it go
   through the API.
+* **`IMAGES.md` names what a run used.** A pack built from a checkout says so, and
+  is not evidence about a release's published images.
 * **"No AI request" is what the egress ledger says**, with the limits of PL-008.
   The machine is not cut off from the internet during the run; PL-010 has the
   test on a network with no way out.
@@ -1894,8 +1897,10 @@ An import keeps the definitions, lists the other statements by their kind, line
 and table, and keeps no value of a row: not in the model, its report, the
 database or the log. Reading a connected database's schema reads its catalogs
 and no table. No export of the model, and no drift report, holds a value of a
-row. Text that a person types or pastes is kept, and sent to an AI provider for a
-draft, as written."
+row. Text that a person gives for a draft, a transform or the tutor is checked
+before it goes to an AI provider, and refused if it holds SQL that carries rows.
+The check does not recognise data in another form, such as CSV, JSON or a value in
+a sentence."
 
 **Evidence** (`backend/tests/test_import_keeps_no_rows.py`):
 
@@ -1916,18 +1921,38 @@ And in `backend/tests/test_rows_stay_out.py`, against the running code:
 | One route opens a client's database. The drift report is given a file | `test_only_the_connector_route_reads_a_clients_database` |
 | No export of a model, no drift report and no comparison holds a value of a row, and a drift report's file leaves none in the database. A new export route fails the test until it is added | `test_no_export_or_report_holds_a_value_of_a_row` |
 | A provider is asked from four places. A prompt about a model holds names, and not even a literal of a definition | `test_a_provider_is_asked_from_four_places`, `test_a_prompt_about_a_model_holds_its_names_and_no_literal` |
+| Text from a person is checked at each of the four | `test_text_a_person_gives_is_checked_for_rows_wherever_a_provider_is_asked` |
+
+And in `backend/tests/test_row_guard.py`, on the text a person gives. The routes
+are a draft as a job, a draft made in the request, a transform and the tutor, and
+the provider is a double that records what it is sent:
+
+| Property | Test |
+| :-- | :-- |
+| On each route, text with a row statement gets `422`, a message with the kind and line of what was found, and is not sent: `INSERT`, `COPY`, `VALUES`, `UPDATE`, rows written as `SELECT`, a query that compares with a literal | `test_text_that_holds_rows_is_refused_and_not_sent` |
+| A refusal is in the audit trail (`PROMPT_REFUSED`), and the refused text is in no table, message or log | `test_a_refusal_is_audited_and_its_text_is_kept_nowhere` |
+| A job stored by an earlier release is checked before it is sent | `test_a_job_queued_by_an_earlier_release_is_checked_before_it_is_sent` |
+| Definitions without rows, and plain sentences, are sent as given | `test_text_without_rows_is_sent_as_it_was_given`, `test_real_schema_files_and_the_shipped_requirements_pass` |
+| The check is what stops them: without it the rows are sent on every route, and one that refused every literal would refuse ordinary definitions | `test_negative_control_without_the_check_the_rows_are_sent`, `test_negative_control_a_check_that_refuses_every_literal_refuses_a_definition` |
 
 **Honest limits:**
 
-* **A definition can hold literals, and they are kept and exported**: a column's
-  default, the values a `CHECK` allows, a comment
-  (`test_what_a_definition_says_is_kept`). They are part of the schema.
-* **Text that people type or paste is kept as written**: a description, an answer,
-  evidence, a prompt. ModelBox does not look for data values in it. **It is also
-  the one way a row can reach a provider**: requirements text for a draft, the
-  options of a transform and a tutor conversation are sent as written, and a
-  pasted schema file would take its rows with it
-  (`test_text_a_person_gives_is_sent_as_it_was_given`).
+* **A definition can hold literals, and they are kept, exported and, in text for a
+  provider, sent**: a column's default, the values a `CHECK` allows, a comment
+  (`test_what_a_definition_says_is_kept`). They are part of the schema, and the
+  same for every row.
+* **The check on text for a provider recognises SQL, by fixed patterns.** It does
+  not recognise data in another form: comma-separated lines, JSON, a value in a
+  sentence (`test_the_limit_data_that_is_not_sql_is_not_recognised`). Such text is
+  sent as written.
+* **It reads what a person writes for the provider.** The names of a saved model's
+  tables and columns, which a transform and the tutor send, are not checked; nor
+  are a drafted model and the linter's findings, which a repair sends back.
+* **It can refuse text that holds no client's data**, such as a function whose body
+  has an `INSERT`. Import reads such a file.
+* **Other text that people type is kept as written, and not checked**: a
+  description, an answer to a decision, evidence. No provider is asked with it. A
+  job stored by an earlier release keeps its text.
 * **The connectors' statements are recorded from driver doubles**, not from live
   servers. A driver's own session set-up, such as a character set or a type
   lookup, is not in the record.
@@ -1937,10 +1962,10 @@ And in `backend/tests/test_rows_stay_out.py`, against the running code:
 * **The rows are read, in memory, to be passed over.** An export made without
   rows holds nothing to pass over, and is the better file to ask for.
 
-**Verified:** 2026-12-29 · **Sprint:** 11 · **Version:** unreleased
+**Verified:** 2026-12-29 · **Sprint:** 11 · **Version:** 1.15.0
 **Expires:** if a value of a row in an imported file is found in the import's
-report, in the database, in the log or in an export, or if introspection reads a
-table.
+report, in the database, in the log or in an export, if introspection reads a
+table, or if a feature sends a person's text to a provider without the check.
 **Usable in:** the home page, regulated-buyer review, security review.
 
 ---

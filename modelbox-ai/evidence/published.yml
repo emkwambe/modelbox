@@ -1,0 +1,17 @@
+# The evidence run on images that are already published, layered on
+# docker/docker-compose.appliance.yml by run_evidence.sh in place of
+# compose.yml. Each is named by its digest, so what is pulled is exactly the
+# image asked for; nothing is built. The script checks both values first.
+services:
+  modelbox-ui:
+    image: ${EVIDENCE_FRONTEND_IMAGE:?EVIDENCE_FRONTEND_IMAGE must name an image by its digest}
+    pull_policy: always
+  modelbox-backend:
+    image: ${EVIDENCE_BACKEND_IMAGE:?EVIDENCE_BACKEND_IMAGE must name an image by its digest}
+    pull_policy: always
+  modelbox-worker:
+    image: ${EVIDENCE_BACKEND_IMAGE:?EVIDENCE_BACKEND_IMAGE must name an image by its digest}
+    pull_policy: always
+  modelbox-migrate:
+    image: ${EVIDENCE_BACKEND_IMAGE:?EVIDENCE_BACKEND_IMAGE must name an image by its digest}
+    pull_policy: always

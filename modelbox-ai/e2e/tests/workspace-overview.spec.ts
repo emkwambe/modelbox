@@ -15,35 +15,11 @@ import type { Page } from '@playwright/test';
 
 import { SHOTS, expectAccessible, tooWide } from './accessibility';
 import { SCHEMAS, api, importModel } from './appliance';
+import { ANSWER, CORE, ENTRIES, LEGACY, MAPPING, QUESTION, addEntry, widenBalance } from './merger';
 import { expect, test } from './network';
 import { required, signIn } from './signIn';
 
 const APPROVER = required('E2E_APPROVER_EMAIL');
-const QUESTION = 'What identifies a member after the merger?';
-const ANSWER = 'member_no, as Example Legacy CU issued it: it is unique and never reused.';
-const MAPPING = 'Example Legacy CU to Example Core CU';
-
-/** Target table and column, and the source it comes from; without one, it is explicitly unmapped. */
-const ENTRIES: readonly [string, string, string?, ...string[]][] = [
-  ['Member', 'MemberNumber', 'member', 'member_no'],
-  ['Member', 'FullName', 'member', 'first_name', 'last_name'],
-  ['Member', 'DateOfBirth', 'member', 'birth_date'],
-  ['Member', 'JoinedOn', 'member', 'joined_date'],
-  ['Member', 'BranchCode', 'member', 'home_branch'],
-  ['Member', 'EStatementConsent'],
-  ['ShareAccount', 'AccountNumber', 'share_account', 'share_account_no'],
-  ['ShareAccount', 'MemberNumber', 'share_account', 'member_no'],
-  ['ShareAccount', 'ShareType', 'share_account', 'share_type'],
-  ['ShareAccount', 'CurrentBalance', 'share_account', 'balance'],
-  ['ShareAccount', 'OpenedOn', 'share_account', 'opened_date'],
-  ['ShareAccount', 'AccountStatus', 'share_account', 'status'],
-  ['Loan', 'LoanNumber', 'loan', 'loan_no'],
-  ['Loan', 'MemberNumber', 'loan', 'member_no'],
-  ['Loan', 'PrincipalBalance', 'loan', 'principal_balance'],
-  ['Loan', 'AnnualRate', 'loan', 'annual_rate'],
-  ['Loan', 'OriginatedOn', 'loan', 'originated_date'],
-  ['Loan', 'MaturesOn', 'loan', 'maturity_date'],
-];
 
 const schema = (file: string) => readFileSync(path.join(SCHEMAS, file), 'utf8');
 
@@ -58,39 +34,19 @@ async function clear(owner: Page) {
 
 /** The merger as far as it has got: the ids of the target model, the mapping and the decision. */
 async function merger(owner: Page, approver: Page) {
-  const legacy = await importModel(owner, 'Example Legacy CU (invented)', schema('example_legacy_cu.sql'), {
+  const legacy = await importModel(owner, LEGACY,schema('example_legacy_cu.sql'), {
     name: 'example_legacy_cu.sql' });
-  const core = await importModel(owner, 'Example Core CU (invented)', schema('example_core_cu.sql'), {
+  const core = await importModel(owner, CORE,schema('example_core_cu.sql'), {
     name: 'example_core_cu.sql', dialect: 'tsql' });
 
   const { document } = await api<{ document: { document_id: string } }>(owner, 'POST', `/model/${core}/mappings`, {
     data: { source_model_id: legacy, title: MAPPING, source_system: 'Example Legacy CU', target_system: 'Example Core CU' } });
-  for (const [entity, column, source, ...columns] of ENTRIES) {
-    await api(owner, 'POST', `/mappings/${document.document_id}/entries`, {
-      data: {
-        target: { entity, column },
-        kind: source ? 'mapped' : 'not_yet_mapped',
-        sources: columns.map((c) => ({ entity: source, column: c })),
-        fields: !source
-          ? { rule_description: 'Example Legacy CU does not record consent. It must be collected.' }
-          : columns.length > 1 ? { rule_description: 'First name, one space, last name.' } : {},
-      },
-    });
-  }
+  for (const entry of ENTRIES) await addEntry(owner, document.document_id, entry);
   await api(approver, 'POST', `/mappings/${document.document_id}/approve`, { data: {} });
   await api(approver, 'POST', `/model/${legacy}/approve`);
 
   // The change that the approval did not cover.
-  const model = await api<{ entities: { entity_name: string; columns: { name: string; data_type: string; source_data_type: string }[] }[]; relationships: object[] }>(
-    owner, 'GET', `/model/${core}`);
-  const balance = model.entities.find((e) => e.entity_name === 'ShareAccount')!
-    .columns.find((c) => c.name === 'CurrentBalance')!;
-  const was = balance.data_type;
-  balance.data_type = was.replace('12', '14');
-  balance.source_data_type = balance.source_data_type.replace('12', '14'); // The type as declared.
-  expect(balance.data_type, 'fixture sanity: the change is a change').not.toBe(was);
-  await api(owner, 'PUT', `/model/${core}/graph`, {
-    data: { entities: model.entities, relationships: model.relationships } });
+  await widenBalance(owner, core);
   // The deployed schema has that change already, and three of its own.
   await api(owner, 'POST', `/model/${core}/drift`, { multipart: { dialect: 'tsql', format: 'json', file: {
     name: 'example_core_cu_deployed.sql', mimeType: 'application/sql',

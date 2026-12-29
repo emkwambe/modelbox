@@ -606,11 +606,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: docker compose -p modelbox-ai down -v --remove-orphans
 
-      - name: "Rollback: return to v1.14.1 and run its published images"
+      - name: "Rollback: return to v1.14.2 and run its published images"
         # This release's appliance is given a signed-off and exported decision,
-        # an approved mapping and a synthesis job that names its provider, taken
-        # to v1.14.1's migration head (0034; this release adds 0035), and then
-        # run by the v1.14.1 images pulled from GHCR
+        # a refused prompt, an approved mapping and a synthesis job that names its
+        # provider, taken to v1.14.2's migration head (0034; this release adds
+        # 0035 and 0036), and then run by the v1.14.2 images pulled from GHCR
         # (tests/blackbox/test_rollback.py).
         if: ${{ !cancelled() }}
         env:
@@ -778,9 +778,12 @@ jobs:
     # The merger scenario a buyer is shown, on a fresh appliance with AI off:
     # evidence/run_evidence.sh, exactly as a reader would run it. It fails when
     # a demonstration no longer holds, or when EVIDENCE_INDEX.md and the
-    # artifacts disagree. The artifacts are kept with the run.
+    # artifacts disagree. The artifacts are kept with the run. The same images
+    # then go to a registry that lives for this job, and the script runs again
+    # on them by digest, as it does on a release's published images; and the
+    # demonstration is filmed on them (e2e/demo/).
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: modelbox-ai
@@ -793,6 +796,13 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: modelbox-ai/e2e/package-lock.json
 
       - name: Run the scenario and collect its artifacts
         run: sh evidence/run_evidence.sh
@@ -817,6 +827,62 @@ jobs:
           fi
           grep "EVIDENCE FAILED: step 7, egress: the appliance says it is air-gapped: NOT shown" "$RUNNER_TEMP/control.log" \
             || { cat "$RUNNER_TEMP/control.log" >&2; exit 1; }
+
+      - name: Publish the images to a registry of this job's own
+        # The local copies are removed, so the next run can only pull.
+        run: |
+          docker run -d --name registry -p 127.0.0.1:5000:5000 \
+            registry:2.8.3@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+          publish() {
+            docker tag "$1" "localhost:5000/$2:ci"
+            docker push "localhost:5000/$2:ci"
+            digest=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "localhost:5000/$2:ci" \
+              | grep "^localhost:5000/$2@sha256:")
+            echo "$3=$digest" >> "$GITHUB_ENV"
+            docker image rm -f "$1" "localhost:5000/$2:ci" "$digest" || true
+          }
+          publish modelbox-evidence/core-engine:local modelbox-backend EVIDENCE_BACKEND_IMAGE
+          publish modelbox-evidence/web-ui:local modelbox-frontend EVIDENCE_FRONTEND_IMAGE
+
+      - name: Run the scenario on the published images, by digest
+        run: |
+          sh evidence/run_evidence.sh "$RUNNER_TEMP/published"
+          cat "$RUNNER_TEMP/published/IMAGES.md"
+          grep -F "| modelbox-backend | $EVIDENCE_BACKEND_IMAGE |" "$RUNNER_TEMP/published/IMAGES.md"
+          grep -F "| modelbox-ui | $EVIDENCE_FRONTEND_IMAGE |" "$RUNNER_TEMP/published/IMAGES.md"
+
+      - name: "Control: the same image by its tag is refused"
+        run: |
+          status=0
+          EVIDENCE_BACKEND_IMAGE=localhost:5000/modelbox-backend:ci \
+            sh evidence/run_evidence.sh "$RUNNER_TEMP/tag" 2> "$RUNNER_TEMP/tag.log" || status=$?
+          test "$status" -eq 2
+          grep "EVIDENCE_BACKEND_IMAGE must name an image by its digest" "$RUNNER_TEMP/tag.log"
+
+      - name: Install Playwright and Chromium
+        working-directory: modelbox-ai/e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Film the demonstration on the same images
+        # At reading speed on a release branch, whose film a person reviews; with
+        # no pauses elsewhere, where it is only a check.
+        env:
+          EVIDENCE_RECORD: "1"
+          DEMO_PACE: ${{ startsWith(github.ref, 'refs/heads/release/') && '1' || '0' }}
+        run: sh evidence/run_evidence.sh "$RUNNER_TEMP/film"
+
+      - name: Keep the film
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: demonstration-film
+          path: |
+            ${{ runner.temp }}/film/
+            modelbox-ai/e2e/test-results-demo/
+          if-no-files-found: ignore
+          retention-days: 90
 
   versions:
     name: Version Consistency

@@ -27,10 +27,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from scenario import AI_OFF, SERVICES, EvidenceError, Reply, run_scenario
+from scenario import AI_OFF, SERVICES, EvidenceError, Reply, images_page, run_scenario
 
 ROOT = Path(__file__).resolve().parents[1]
 PROVIDER_KEYS = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "MISTRAL_API_KEY", "INTERNAL_VLLM_KEY")
@@ -59,10 +60,26 @@ def leaked(out: Path, values: set[str]) -> list[str]:
     """The artifacts that hold any of ``values``."""
     found = []
     for path in sorted(p for p in out.rglob("*") if p.is_file()):
-        text = path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8", errors="replace")  # a recording is not text
         if any(value in text for value in values):
             found.append(path.relative_to(out).as_posix())
     return found
+
+
+#: Each ModelBox service, and the variable that names its published image.
+IMAGE_OF = {"modelbox-ui": "EVIDENCE_FRONTEND_IMAGE", "modelbox-backend": "EVIDENCE_BACKEND_IMAGE",
+            "modelbox-worker": "EVIDENCE_BACKEND_IMAGE", "modelbox-migrate": "EVIDENCE_BACKEND_IMAGE"}
+
+
+def asked_images(env: Mapping[str, str]) -> dict[str, str]:
+    """Per service, the published image it was told to run. Empty when the appliance was built here."""
+    return {service: env[name] for service, name in IMAGE_OF.items() if env.get(name)}
+
+
+def wrong_images(running: dict[str, list[str]], asked: dict[str, str]) -> list[str]:
+    """The services whose container does not run the image asked for. ``running``
+    has, per service, each name-and-digest that Docker gives its image."""
+    return sorted(service for service, image in asked.items() if image not in running.get(service, []))
 
 
 class Console:
@@ -72,9 +89,16 @@ class Console:
         self.base, self.compose = base, compose
         self.workspace_id = ""
         self.tokens: dict[str, str] = {}
+        self.passwords: dict[str, str] = {}
         self.secrets: set[str] = set()
 
     # --- docker compose ------------------------------------------------------
+    def _docker(self, *args: str) -> str:
+        done = subprocess.run(["docker", *args], capture_output=True, text=True, check=False, timeout=60)
+        if done.returncode != 0:
+            raise EvidenceError(f"setup: docker {args[0]} exited {done.returncode}: {done.stderr[-400:]}")
+        return done.stdout.strip()
+
     def _compose(self, *args: str, given: str | None = None, env: dict[str, str] | None = None) -> str:
         done = subprocess.run([*self.compose, *args], cwd=ROOT, input=given, capture_output=True, text=True,
                               check=False, env={**os.environ, **(env or {})}, timeout=300)
@@ -133,7 +157,7 @@ class Console:
                              form={"username": PEOPLE[person], "password": password})
         if reply.status != 200:
             raise EvidenceError(f"setup: the {person} could not sign in: HTTP {reply.status}")
-        self.tokens[person] = reply.json()["access_token"]
+        self.tokens[person], self.passwords[person] = reply.json()["access_token"], password
         self.secrets.add(self.tokens[person])
 
     def make_people(self) -> None:
@@ -161,8 +185,37 @@ class Console:
         return {service: json.loads(self._compose("exec", "-T", service, "python", "-c", read))
                 for service in SERVICES}
 
+    def images(self) -> dict[str, str]:
+        """Read from each container, not from what Compose was told."""
+        ids = {service: self._docker("inspect", "--format", "{{.Image}}", self._compose("ps", "-a", "-q", service))
+               for service in IMAGE_OF}
+        digests = {service: json.loads(self._docker("image", "inspect", "--format", "{{json .RepoDigests}}", image))
+                   or [] for service, image in ids.items()}
+        asked = asked_images(os.environ)
+        wrong = wrong_images(digests, asked)
+        if wrong:
+            raise EvidenceError(f"setup: not running the image asked for: {', '.join(wrong)}")
+        return asked or {service: f"built from this checkout, {image}" for service, image in ids.items()}
+
     def ledger_rows(self) -> int:
         return int(self._sql("SELECT count(*) FROM egress_audit;"))
+
+    # --- the recording ---------------------------------------------------------
+    def record(self, out: Path) -> None:
+        """The demonstration, driven and filmed by Playwright (``e2e/demo/``), with AI off throughout."""
+        (out / "IMAGES.md").write_text(images_page(self.images()), encoding="utf-8", newline="\n")
+        for service, found in self.configuration().items():
+            if found != {"controls": AI_OFF, "provider_keys_set": []}:
+                raise EvidenceError(f"recording: {service} does not have AI switched off")
+        filmed = subprocess.run(
+            ["npx", "playwright", "test", "--config", "demo.config.ts"], cwd=ROOT / "e2e", check=False,
+            env={**os.environ, "E2E_BASE_URL": self.base, "DEMO_OUT": str(out.resolve()),
+                 **{f"DEMO_{person.upper()}_EMAIL": email for person, email in PEOPLE.items()},
+                 **{f"DEMO_{person.upper()}_PASSWORD": value for person, value in self.passwords.items()}})
+        if filmed.returncode != 0:
+            raise EvidenceError(f"recording: Playwright exited {filmed.returncode}")
+        if self.ledger_rows() != 0:
+            raise EvidenceError("recording: the egress ledger is not empty")
 
 
 def env_file() -> dict[str, str]:
@@ -174,6 +227,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run the evidence scenario. Use run_evidence.sh.")
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--record", action="store_true", help="film the demonstration instead")
     parser.add_argument("compose", nargs="+", help="the docker compose command that reaches the appliance")
     args = parser.parse_args()
 
@@ -184,13 +238,16 @@ def main() -> int:
     try:
         console.wait()
         console.make_people()
-        run = run_scenario(console, args.out)
+        run = console.record(args.out) if args.record else run_scenario(console, args.out)
         holding = leaked(args.out, console.secrets)
         if holding:
             raise EvidenceError(f"a password, token or key is in {', '.join(holding)}")
     except EvidenceError as failed:
         print(f"EVIDENCE FAILED: {failed}", file=sys.stderr)
         return 1
+    if run is None:
+        print(f"The recording is in {args.out}.")
+        return 0
     for step, what in run.checks:
         print(f"shown  {step}: {what}")
     print(f"{len(run.checks)} checks passed. The pack is in {args.out}; start with EVIDENCE_INDEX.md.")
