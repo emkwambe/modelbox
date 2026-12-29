@@ -73,7 +73,7 @@ export class Film {
 
   /** A full-screen card: the start of a part, or its limits. */
   async card(title: string, ...lines: string[]) {
-    await this.show({ kind: 'card', title, lines }, [title, ...lines].join(' '));
+    await this.show({ kind: 'card', title, lines }, [/[.?]$/.test(title) ? title : `${title}.`, ...lines].join(' '));
     await this.still();
     await this.clear();
   }

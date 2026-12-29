@@ -250,7 +250,7 @@ test('the merger, filmed', async ({ browser, baseURL }) => {
     ]);
     const text = readFileSync(await download.path(), 'utf8');
     expect(text).toContain('approval lapsed (target model schema changed)');
-    await film.file(download.suggestedFilename(), text, 16);
+    await film.file(download.suggestedFilename(), text, 6); // What it says about itself; its table follows.
 
     await film.go(`/canvas/${core}`);
     await film.click(page.getByRole('button', { name: 'Export artifacts' }));
@@ -259,6 +259,7 @@ test('the merger, filmed', async ({ browser, baseURL }) => {
     await film.click(page.getByRole('button', { name: 'Generate', exact: true }));
     await expect(page.getByRole('status', { name: 'Export approval' })).toContainText('draft: not approved at version',
       { timeout: 120_000 });
+    await expect(page.locator('.monaco-editor .view-lines')).toContainText('draft'); // In the file itself.
     await film.say('The target model’s own DDL says the same: a draft, and why. It reads final only when the model is '
       + 'approved at its current version and no blocking decision about it is open.');
     await film.still();
