@@ -19,6 +19,7 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 
 import { brokenHeadings, focusProblems, lowContrast, tooWide, unnamedOrUnreal } from './accessibility';
+import { api, importModel } from './appliance';
 import { Requests, expect, test } from './network';
 import { required, signIn } from './signIn';
 
@@ -31,25 +32,6 @@ const TARGET = 'CREATE TABLE orders (order_id INT PRIMARY KEY, total NUMERIC(10,
 const DEPLOYED = 'CREATE TABLE orders (order_id INT PRIMARY KEY, total NUMERIC(12,2));';
 const QUESTION = 'Does an order total include tax?';
 const EXCEPTION = 'not an independent sign-off';
-
-/** Call the API as whoever is signed in on ``page``. */
-async function api<T>(page: Page, method: string, url: string, body: object = {}): Promise<T> {
-  const session = await page.evaluate(() => JSON.parse(localStorage.getItem('modelbox-auth')!).state);
-  const response = await page.request.fetch(`/api/v1${url.replace('{ws}', session.activeWorkspaceId)}`, {
-    method,
-    headers: { Authorization: `Bearer ${session.token}` },
-    ...body,
-  });
-  expect(response.ok(), `${method} ${url}: ${response.status()} ${await response.text()}`).toBe(true);
-  return (await response.json()) as T;
-}
-
-async function importModel(page: Page, title: string, ddl: string): Promise<string> {
-  const made = await api<{ model_id: string }>(page, 'POST', '/import/ddl?workspace_id={ws}', {
-    multipart: { title, dialect: 'postgres', file: { name: 'model.sql', mimeType: 'application/sql', buffer: Buffer.from(ddl) } },
-  });
-  return made.model_id;
-}
 
 /** Open a blocking question about `orders.total` of the warehouse, from the list, and return its page. */
 async function openDecision(page: Page, question: string, shot?: string): Promise<string> {
