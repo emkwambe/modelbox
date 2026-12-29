@@ -35,7 +35,7 @@ from typing import Any
 
 import sqlglot
 from sqlglot import exp
-from sqlglot.errors import SqlglotError
+from sqlglot.errors import SqlglotError, TokenError
 
 from app.schemas.data_model import (
     Cardinality,
@@ -61,6 +61,10 @@ from app.services.ddl_import.dialects import IMPORT_DIALECTS
 from app.services.ddl_import.encoding import DecodeError, decode
 
 logger = logging.getLogger(__name__)
+
+# sqlglot warns of a statement it does not know by logging its text. The report
+# names that statement as a failure; the log is given none of it.
+logging.getLogger("sqlglot").setLevel(logging.ERROR)
 
 DIALECTS = tuple(IMPORT_DIALECTS)
 _SQLGLOT_DIALECT = {"oracle": "oracle", "postgres": "postgres", "snowflake": "snowflake", "tsql": "tsql"}
@@ -467,6 +471,10 @@ def parse_statement(text: str, dialect: str, kind: str) -> exp.Expr:
     """
     try:
         parsed = [tree for tree in sqlglot.parse(text, read=_SQLGLOT_DIALECT[dialect]) if tree is not None]
+    except TokenError as exc:
+        # The parser's own message quotes the text around the place it stopped.
+        raise ImportFailure(f"does not parse as {dialect}: it cannot be split into words, "
+                            "as when a quotation mark is not closed") from exc
     except SqlglotError as exc:
         raise ImportFailure(f"does not parse as {dialect}: {str(exc).splitlines()[0]}") from exc
     if len(parsed) != 1:

@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
+import sys
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -105,6 +107,44 @@ def test_a_file_with_rows_still_reconciles_and_its_statements_are_still_listed()
     result = import_ddl(FILES["postgres, copy"][1].encode("utf-8"), "postgres", "dump.sql")
     assert result.status == "reconciled", result.report
     assert [i["statement"] for i in result.report["not_imported"]] == ["COPY member"]
+
+
+@pytest.mark.parametrize(("dialect", "ddl", "reason"), [
+    ("tsql", "CREATE TABLE loan (loan_no INT) INSERT loan VALUES ('Quillfeather', 71190437)", "opaque Command"),
+    ("tsql", "CREATE TABLE loan (loan_no INT) INSERT loan VALUES ('Quillfeather', 71190437, 'x", "is not closed"),
+    ("tsql", "DROP TABLE x EXEC add_loan 71190437 CREATE TABLE loan (loan_no INT)", ""),
+    ("postgres", "CREATE TABLE loan AS SELECT 'Quillfeather' AS n, 71190437 AS m;", ""),
+])
+def test_a_statement_that_fails_is_reported_without_its_values(dialect: str, ddl: str, reason: str) -> None:
+    result = import_ddl(ddl.encode("utf-8"), dialect, "dump.sql")
+    assert result.status == "unreconciled"
+    assert reason in " ".join(f["reason"] for f in result.report["failures"])
+    assert _found(json.dumps(result.report)) == []
+
+
+def _logged(before_import: str) -> str:
+    """What a process of its own writes while it imports a statement the parser does not know."""
+    ddl = "CREATE TABLE loan (loan_no INT) INSERT loan VALUES ('Quillfeather', 71190437)"
+    code = (f"import logging; logging.basicConfig()\nfrom app.services.ddl_import.importer import import_ddl\n"
+            f"{before_import}\nassert import_ddl({ddl!r}.encode(), 'tsql').status == 'unreconciled'")
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=120,
+                         cwd=Path(__file__).resolve().parents[1])
+    return run.stdout + run.stderr
+
+
+def test_a_statement_that_fails_is_not_written_to_the_log() -> None:
+    """In its own process: other test modules silence the parser's log for theirs."""
+    assert _found(_logged("")) == []
+    # Negative control: the parser's own level, and the statement is there.
+    assert _found(_logged("logging.getLogger('sqlglot').setLevel(logging.WARNING)")) == list(VALUES)
+
+
+def test_a_copy_with_no_end_line_is_a_gap_and_not_a_silent_loss() -> None:
+    ddl = f"{_BEFORE}COPY member FROM stdin;\nQuillfeather\t71190437\n{_AFTER}"
+    result = import_ddl(ddl.encode("utf-8"), "postgres", "dump.sql")
+    assert result.status == "unreconciled"
+    assert [(g["table"], g["source"], g["imported"]) for g in result.report["reconciliation"]["gaps"]] == [("loan", 1, 0)]
+    assert _found(json.dumps(result.report)) == []
 
 
 async def test_no_value_of_a_row_is_in_any_table_of_the_database(session: AsyncSession) -> None:

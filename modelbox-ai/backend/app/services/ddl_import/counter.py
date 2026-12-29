@@ -29,6 +29,8 @@ _ORACLE_BLOCK = re.compile(
     r".*?^[ \t]*/[ \t]*$",
     re.IGNORECASE | re.MULTILINE | re.DOTALL,
 )
+# Rows, from COPY … FROM stdin to its \. line; one with no such line is left as it is.
+_COPY_ROWS = re.compile(r"^COPY\b[^;]*\bFROM\s+STDIN\b[^;]*;.*?^\\\.[ \t\r]*$", re.IGNORECASE | re.MULTILINE | re.DOTALL)
 _DOLLAR = re.compile(r"\$([A-Za-z_][A-Za-z_0-9]*)?\$")
 _PART = r"(?:\"[^\"]+\"|\[[^\]]+\]|[\w$#]+)"
 _NAME = rf"({_PART}(?:\s*\.\s*{_PART})*)"
@@ -67,6 +69,8 @@ def _mask(text: str, dialect: str) -> str:
     """
     if dialect == "oracle":
         text = _ORACLE_BLOCK.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
+    if dialect == "postgres":
+        text = _COPY_ROWS.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
     out = list(text)
     i, n = 0, len(text)
     while i < n:
