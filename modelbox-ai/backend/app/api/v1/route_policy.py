@@ -78,6 +78,7 @@ ROUTE_POLICY: dict[tuple[str, str], str] = {
     ("GET", f"{_V1}/workspaces"): AUTHENTICATED,
     # What the caller may start here, for the page: it reports, and writes nothing.
     ("GET", f"{_V1}/workspaces/{{workspace_id}}/actions"): "VIEWER",
+    ("GET", f"{_V1}/workspaces/{{workspace_id}}/overview"): "VIEWER",
     # It calls a model provider, once.
     ("POST", f"{_V1}/workspaces/{{workspace_id}}/provider-test"): "MEMBER",
     ("GET", f"{_V1}/workspaces/{{workspace_id}}/classification"): "VIEWER",

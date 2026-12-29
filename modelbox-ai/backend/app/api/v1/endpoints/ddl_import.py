@@ -36,7 +36,7 @@ from app.api.v1.dependencies import (
     require_query_workspace_role,
 )
 from app.models.metadata_store import DataModel, User
-from app.services import attestation, audit_log
+from app.services import attestation, audit_log, drift_rules
 from app.services import drift_report as drift_report_service
 from app.services.attestation import Actor
 from app.services.ddl_import import report as report_render
@@ -226,5 +226,8 @@ async def drift_report(
     summary = {k: v for k, v in doc["summary"].items() if isinstance(v, int)}
     files = drift_report_service.render(doc, format)
     await record_export("ARTIFACT_GENERATED", model.workspace_id, "model", model.model_id,
-                        title=model.title, artifact="drift_report", format=format, dialect=dialect)
+                        title=model.title, artifact="drift_report", format=format, dialect=dialect,
+                        # The deployed file is not kept: the counts are what the overview can show of it.
+                        version=model.version_number,
+                        drift={cls.replace("-", "_"): summary[cls] for cls in drift_rules.CLASSES})
     return DriftReportResponse(model_id=model.model_id, format=format, summary=summary, files=files)

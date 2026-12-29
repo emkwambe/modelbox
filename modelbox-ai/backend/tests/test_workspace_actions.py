@@ -111,14 +111,18 @@ ACTS = {
     "open_decision": ("POST", "/workspaces/{workspace_id}/decisions"),
     "import_schema": ("POST", "/import/ddl"),
     "synthesize": ("POST", "/jobs/synthesize"),
+    "compare_deployed": ("POST", "/model/{model_id}/drift"),
     "test_provider": ("POST", "/workspaces/{workspace_id}/provider-test"),
 }
 #: Written out rather than read from the table under test.
-MINIMUM = dict.fromkeys(ACTS, "MEMBER")
+MINIMUM = {**dict.fromkeys(ACTS, "MEMBER"), "compare_deployed": "VIEWER"}
+#: The acts a VIEWER is refused, which the negative controls take the check from.
+REFUSED_TO_A_VIEWER = [act for act, role in MINIMUM.items() if role != "VIEWER"]
 
 
-async def _act(c: AsyncClient, act: str, ws: str, headers: dict[str, str]) -> Response:
+async def _act(c: AsyncClient, act: str, ws: str, model: str, headers: dict[str, str]) -> Response:
     sent: dict[str, dict[str, Any]] = {
+        "compare_deployed": {"data": {"dialect": "postgres"}, "files": {"file": ("m.sql", DDL, "application/sql")}},
         "open_decision": {"json": {"question": QUESTION, "blocking": True}},
         "import_schema": {"params": {"workspace_id": ws}, "data": {"dialect": "postgres"},
                           "files": {"file": ("m.sql", DDL, "application/sql")}},
@@ -126,12 +130,14 @@ async def _act(c: AsyncClient, act: str, ws: str, headers: dict[str, str]) -> Re
         "test_provider": {},
     }
     method, path = ACTS[act]
-    return await c.request(method, f"{_V1}{path.format(workspace_id=ws)}", headers=headers, **sent[act])
+    return await c.request(method, f"{_V1}{path.format(workspace_id=ws, model_id=model)}", headers=headers, **sent[act])
 
 
 async def _written(session: AsyncSession) -> tuple[int, ...]:
-    """Everything these acts write, counted with raw SQL."""
-    tables = ("decisions", "decision_events", "data_models", "synthesis_jobs", "egress_audit")
+    """Everything these acts write, counted with raw SQL. A comparison keeps
+    nothing but its audit event."""
+    tables = ("decisions", "decision_events", "data_models", "synthesis_jobs", "egress_audit",
+              "audit_event WHERE action = 'ARTIFACT_GENERATED'")
     counts = [(await session.execute(text(f"SELECT count(*) FROM {t}"))).scalar_one() for t in tables]
     return tuple(counts)
 
@@ -144,6 +150,8 @@ async def _check_act(session: AsyncSession, w: dict[str, Any], gateway: LLMGatew
         minted = await c.post(f"{_V1}/auth/api-keys", headers=bearer(w["OWNER"]), json={
             "name": "automation", "workspace_id": ws, "role_cap": "ADMIN"})
         assert minted.status_code == 201, minted.text
+        imported = await _act(c, "import_schema", ws, "", bearer(w["MEMBER"]))
+        model = imported.json()["model_id"]
         callers = {role: bearer(w[role]) for role in ROLES}
         callers |= {"outsider": bearer(w["outsider"]), "api key": {"X-API-Key": minted.json()["api_key"]}}
         landed = 0
@@ -152,7 +160,7 @@ async def _check_act(session: AsyncSession, w: dict[str, Any], gateway: LLMGatew
             expected = caller == "api key" or (caller in ROLES and ROLES.index(caller) >= ROLES.index(MINIMUM[act]))
             offered = await c.get(f"{_V1}/workspaces/{ws}/actions", headers=headers)
             before = await _written(session)
-            response = await _act(c, act, ws, headers)
+            response = await _act(c, act, ws, model, headers)
             after = await _written(session)
             assert response.is_success is expected, f"{act} by {caller}: {response.status_code} {response.text[:300]}"
             if expected:
@@ -176,7 +184,7 @@ async def test_each_act_is_enforced_by_its_route_and_the_page_is_told_the_same(s
     await _check_act(session, world, _gateway(tmp_path, monkeypatch, _Answer()), act)
 
 
-@pytest.mark.parametrize("act", ACTS)
+@pytest.mark.parametrize("act", REFUSED_TO_A_VIEWER)
 async def test_negative_control_without_the_role_check_a_refused_act_lands(session, world, tmp_path, monkeypatch,
                                                                           act: str) -> None:
     async def allow(request: Any, session: AsyncSession, user: Any, workspace_id: uuid.UUID, role: str) -> Any:
@@ -188,7 +196,7 @@ async def test_negative_control_without_the_role_check_a_refused_act_lands(sessi
         await _check_act(session, world, gateway, act)
 
 
-@pytest.mark.parametrize("act", ACTS)
+@pytest.mark.parametrize("act", REFUSED_TO_A_VIEWER)
 async def test_negative_control_an_offer_that_does_not_ask_disagrees(session, world, tmp_path, monkeypatch,
                                                                     act: str) -> None:
     async def always(self: Any, *args: Any, **kwargs: Any) -> Offer:

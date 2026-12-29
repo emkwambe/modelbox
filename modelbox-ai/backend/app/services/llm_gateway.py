@@ -30,6 +30,7 @@ from pydantic import BaseModel
 from pydantic import ValidationError as PydanticValidationError
 
 from app.core.config import Settings, get_settings
+from app.schemas.overview import AiAssistance
 from app.services.egress_ledger import (
     EGRESS_FAILURE,
     EGRESS_SUCCESS,
@@ -1285,6 +1286,32 @@ class LLMGateway:
                 entry.update(ready=False, problem=TRANSPORT_DISABLED_MESSAGE)
             report[task] = entry
         return report
+
+    def assistance(self) -> AiAssistance:
+        """Whether an AI task may be asked of a provider, and where a request may go.
+
+        The regions are those of every provider that :meth:`candidates` allows a
+        task, configured or not, so a key added later changes nothing it says.
+        """
+        tasks = self.readiness()
+        regions: set[str] = set()
+        for task in tasks:
+            try:
+                allowed = self.candidates(task)
+            except LLMRouterError:
+                continue
+            regions |= {str(self.providers[p].get("region") or "unstated").lower()
+                        for p in allowed if not self._is_local(p)}
+        if transport_disabled():
+            reason: str | None = TRANSPORT_DISABLED_MESSAGE
+        elif not self._settings.is_airgapped and not self._settings.allow_provider_calls:
+            reason = "Calls to AI providers are turned off on this appliance."
+        elif not any(entry["ready"] for entry in tasks.values()):
+            reason = "No AI provider is configured on this appliance."
+        else:
+            reason = None
+        return AiAssistance(on=reason is None, reason=reason, local_only=self._settings.is_airgapped,
+                            regions=sorted(regions))
 
     def configured_models(self) -> list[str]:
         """``synthesis: claude-sonnet-5 (Anthropic)`` per task, for the start-up log.

@@ -33,6 +33,7 @@ class WorkspaceActions(BaseModel):
     open_decision: Offer
     import_schema: Offer
     synthesize: Offer
+    compare_deployed: Offer
     test_provider: Offer
 
 

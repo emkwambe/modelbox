@@ -3,6 +3,7 @@ test of the AI provider that is run from it."""
 
 from __future__ import annotations
 
+import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
@@ -19,7 +20,9 @@ from app.api.v1.offers import OffersDep
 from app.models.metadata_store import Workspace, WorkspaceMember
 from app.schemas.data_model import ProviderTestResult, WorkspaceInfo
 from app.schemas.offer import WorkspaceActions
+from app.schemas.overview import WorkspaceOverview
 from app.services import ai_failures
+from app.services import workspace_overview as overview
 from app.services.llm_gateway import ProviderTrace
 
 router = APIRouter(prefix="/workspaces", tags=["workspaces"])
@@ -77,7 +80,29 @@ async def workspace_actions(workspace: WorkspaceViewer, offers: OffersDep) -> Wo
         open_decision=await offers.of("POST", "/workspaces/{workspace_id}/decisions", ws, nothing_more),
         import_schema=await offers.of("POST", "/import/ddl", ws, nothing_more),
         synthesize=await offers.of("POST", "/jobs/synthesize", ws, nothing_more),
+        compare_deployed=await offers.of("POST", "/model/{model_id}/drift", ws, nothing_more),
         test_provider=await offers.of("POST", "/workspaces/{workspace_id}/provider-test", ws, nothing_more))
+
+
+@router.get(
+    "/{workspace_id}/overview",
+    response_model=WorkspaceOverview,
+    summary="What this workspace holds, and what stands between it and a final export",
+)
+async def workspace_overview(workspace: WorkspaceViewer, session: SessionDep, gateway: GatewayDep) -> WorkspaceOverview:
+    """For the home page, which shows these counts, labels and reasons and none
+    of its own. Each comes from the code that enforces or exports it."""
+    models = await overview.models_of(session, workspace)
+    rows = await overview.model_rows(session, models)
+    map_step, approve_step, lapsed = await overview.mapping_step(session, workspace)
+    decide_step, waiting = await overview.decision_step(session, workspace)
+    return WorkspaceOverview(
+        workspace_id=workspace.workspace_id, title=workspace.name, example_data=overview.holds_example_data(models),
+        ai=gateway.assistance(),
+        egress=await overview.egress_week(session, workspace, datetime.datetime.now(datetime.UTC)),
+        attention=[*lapsed, *waiting, *await overview.drift_items(session, models)],
+        imports=overview.import_step(rows), decisions=decide_step, mappings=map_step, approvals=approve_step,
+        exports=overview.export_step(rows), models=rows)
 
 
 @router.post(
