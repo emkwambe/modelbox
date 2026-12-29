@@ -92,6 +92,13 @@ describe('the form', () => {
     }));
   });
 
+  it('says, before anything is sent, that the text goes as written and rows must stay out of it', async () => {
+    render(<SynthesizePage />);
+    await content();
+    expect(screen.getByRole('region', { name: 'Draft a model from a description' })).toHaveTextContent(
+      'sent to the provider as written, so leave rows of data out of it');
+  });
+
   it('says why a job failed', async () => {
     api.enqueueSynthesis.mockResolvedValue({ job_id: 'j1' });
     api.getJob.mockResolvedValue({ job_id: 'j1', status: 'FAILED', error: 'The key was refused.' });

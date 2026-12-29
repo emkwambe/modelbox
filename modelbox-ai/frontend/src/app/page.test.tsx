@@ -104,6 +104,15 @@ describe('the three facts', () => {
     expect(within(facts).getByRole('link', { name: 'Open the egress ledger' })).toHaveAttribute('href', '/settings/egress');
   });
 
+  it('say what is read, and that typed or pasted text is not checked for rows', async () => {
+    render(<HomePage />);
+    const data = within(await region('Facts')).getByRole('group', { name: 'Data handled' });
+    expect(data).toHaveTextContent('Schema metadata, not table rows');
+    expect(data).toHaveTextContent('An import keeps none of a file’s rows');
+    expect(data).toHaveTextContent('Text you type or paste is kept, and a draft request is sent to the AI provider, as written');
+    expect(data).not.toHaveTextContent('no data values');
+  });
+
   it('say why the AI is off, and name no region on an appliance that asks only its own runtime', async () => {
     api.getWorkspaceOverview.mockResolvedValue(
       overview({ ai: { on: false, reason: 'No AI provider is configured.', local_only: true, regions: ['local'] } }));
