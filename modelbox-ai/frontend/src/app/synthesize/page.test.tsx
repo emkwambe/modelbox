@@ -92,11 +92,25 @@ describe('the form', () => {
     }));
   });
 
-  it('says, before anything is sent, that the text goes as written and rows must stay out of it', async () => {
+  it('says, before anything is sent, what is refused, what goes as written, and where a schema file goes', async () => {
     render(<SynthesizePage />);
     await content();
-    expect(screen.getByRole('region', { name: 'Draft a model from a description' })).toHaveTextContent(
-      'sent to the provider as written, so leave rows of data out of it');
+    const form = screen.getByRole('region', { name: 'Draft a model from a description' });
+    expect(form).toHaveTextContent('kept with the job and sent to the provider as written');
+    expect(form).toHaveTextContent('SQL that carries rows, such as INSERT, COPY or a VALUES list, is refused before that');
+    expect(form).toHaveTextContent('Rows in another form, such as CSV, are not recognised, so leave them out');
+    expect(within(form).getByRole('link', { name: 'import it' })).toHaveAttribute('href', '/import');
+  });
+
+  it('shows the server’s reason when the text is refused, and waits for no job', async () => {
+    const reason = 'Not sent to an AI provider: the text holds an INSERT statement (line 2).';
+    api.enqueueSynthesis.mockRejectedValue({ response: { status: 422, data: { detail: reason } } });
+    render(<SynthesizePage />);
+    fireEvent.change(await content(), { target: { value: 'INSERT INTO t VALUES (1)' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Synthesize model' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(reason);
+    expect(await content()).toHaveValue('INSERT INTO t VALUES (1)');
+    expect(api.getJob).not.toHaveBeenCalled();
   });
 
   it('says why a job failed', async () => {

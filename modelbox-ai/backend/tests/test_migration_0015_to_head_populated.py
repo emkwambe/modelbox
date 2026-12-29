@@ -35,9 +35,10 @@ nullable with no backfill after the upgrade; a downgrade drops them and nothing
 else; upgrading again brings them back empty. In the populated upgrade, jobs
 written at 0019 are at head as they were, naming no provider.
 
-0035 (the RECORDS_EXPORTED audit action): refused at 0034 and accepted after the
-upgrade; a downgrade with such an event keeps it and the wider CHECK, which
-still refuses an unknown action; a re-upgrade changes no audit row.
+0035 and 0036 (the RECORDS_EXPORTED and PROMPT_REFUSED audit actions): each is
+refused at the migration before its own and accepted after the upgrade; a
+downgrade with such an event keeps it and the wider CHECK, which still refuses
+an unknown action; a re-upgrade changes no audit row.
 
 After it: every model and ledger row is still there, ``scope`` was backfilled
 from ``workspace_id``, the key was backfilled to ``VIEWER``, no existing user
@@ -411,7 +412,7 @@ async def test_0025_converts_the_seeded_gold_models_with_nothing_to_list(upgrade
 
 async def test_the_database_reached_head(upgraded) -> None:
     rows = await _fetch(upgraded["dsn"], "SELECT version_num FROM alembic_version")
-    assert rows == [{"version_num": "0035_records_exported_action"}]
+    assert rows == [{"version_num": "0036_prompt_refused_action"}]
 
 
 async def test_0034_keeps_every_earlier_job_and_names_no_provider(upgraded) -> None:
@@ -596,49 +597,50 @@ async def _check_0033(dsn: str) -> None:
         await insert("voted")
 
 
-# --- 0035: exporting records is an audit event ------------------------------------
+# --- 0035 and 0036: an audit action each -------------------------------------------
 
-_EXPORT_EVENT = ("INSERT INTO audit_event (audit_id, action, outcome, scope, workspace_id) "
-                 "VALUES (:a, :action, 'SUCCESS', 'workspace', :w)")
-
-
-def test_0035_admits_the_export_action_and_a_downgrade_keeps_it(server: str) -> None:
-    """0035 is what admits ``RECORDS_EXPORTED``: refused at 0034, accepted after
-    the upgrade. A downgrade to 0034 with such a row present keeps the row and
-    the wider CHECK, which still refuses an unknown action; upgrading again
-    changes no audit row."""
-    asyncio.run(_check_0035(_database(server, "round_0035")))
+_AUDITED = ("INSERT INTO audit_event (audit_id, action, outcome, scope, workspace_id) "
+            "VALUES (:a, :action, 'SUCCESS', 'workspace', :w)")
 
 
-async def _check_0035(dsn: str) -> None:
+@pytest.mark.parametrize(("earlier", "action"), [
+    ("0034_synthesis_job_provider", "RECORDS_EXPORTED"), ("0035_records_exported_action", "PROMPT_REFUSED")])
+def test_a_migration_admits_its_audit_action_and_a_downgrade_keeps_it(server: str, earlier: str, action: str) -> None:
+    """The action is refused at the migration before and accepted after the
+    upgrade. A downgrade with such a row present keeps the row and the wider
+    CHECK, which still refuses an unknown action; upgrading again changes no
+    audit row."""
+    asyncio.run(_check_action(_database(server, f"round_{action.lower()}"), earlier, action))
+
+
+async def _check_action(dsn: str, previous: str, admitted: str) -> None:
     workspace = uuid.uuid4()
 
     async def insert(action: str) -> None:
-        await _execute(dsn, _EXPORT_EVENT, a=uuid.uuid4(), action=action, w=workspace)
+        await _execute(dsn, _AUDITED, a=uuid.uuid4(), action=action, w=workspace)
 
     async def rows() -> list[dict]:
         return await _fetch(dsn, "SELECT audit_id, action, outcome, scope, workspace_id, occurred_at "
                                  "FROM audit_event ORDER BY audit_id")
 
-    _upgrade_to(BACKEND, dsn, "0034_synthesis_job_provider")
+    _upgrade_to(BACKEND, dsn, previous)
     await insert("ARTIFACT_GENERATED")
-    # Control: before 0035 the action is refused, so the upgrade is what admits it.
+    # Control: before its migration the action is refused, so the upgrade is what admits it.
     with pytest.raises(sa.exc.IntegrityError, match="ck_audit_event_action"):
-        await insert("RECORDS_EXPORTED")
+        await insert(admitted)
     earlier = await rows()
     _upgrade_to(BACKEND, dsn, "head")
     assert await rows() == earlier, "the upgrade changed an audit row"
-    await insert("RECORDS_EXPORTED")
+    await insert(admitted)
     with pytest.raises(sa.exc.IntegrityError, match="ck_audit_event_action"):
         await insert("RECORDS_READ")
     before = await rows()
 
-    result = _alembic(BACKEND, dsn, "downgrade", "0034_synthesis_job_provider")
+    result = _alembic(BACKEND, dsn, "downgrade", previous)
     assert result.returncode == 0, result.stderr[-3000:]
-    assert await _fetch(dsn, "SELECT version_num FROM alembic_version") == [
-        {"version_num": "0034_synthesis_job_provider"}]
+    assert await _fetch(dsn, "SELECT version_num FROM alembic_version") == [{"version_num": previous}]
     assert await rows() == before, "a downgrade lost or changed an audit row"
-    await insert("RECORDS_EXPORTED")
+    await insert(admitted)
     with pytest.raises(sa.exc.IntegrityError, match="ck_audit_event_action"):
         await insert("RECORDS_READ")
     kept = await rows()
