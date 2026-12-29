@@ -222,8 +222,9 @@ The answer holds migration DDL, so it is recorded before it is sent, as an expor
 is ("The audit event of every export", below).
 
 **Responses:** `200` Successful Response, `403` Not a member of either workspace,
-`404` No such model, `422` Validation Error, `503` The audit event could not be
-written, so no comparison is sent
+`404` No such model, `409` One of them has no tables, and `detail` names it,
+`422` Validation Error, `503` The audit event could not be written, so no
+comparison is sent
 
 ### `POST /api/v1/model/synthesize`
 
@@ -231,8 +232,9 @@ Synthesize a data model from natural language or documents
 
 **Request body:** `SynthesizeRequest`
 
-**Responses:** `201` Successful Response, `422` Validation Error, `500`, `502` or
-`503` It failed, and `detail` says why ("Paradigm Transformation" below)
+**Responses:** `201` Successful Response, `422` Validation Error, or `content`
+holds rows ("Text for an AI provider" below), `500`, `502` or `503` It failed, and
+`detail` says why ("Paradigm Transformation" below)
 
 ### `DELETE /api/v1/model/{model_id}`
 
@@ -344,6 +346,9 @@ and the number of differences in each class. A comparison of models in two works
 event in each, which does not name the other model. If the event cannot be
 written, the export is refused with `503` and a `detail` that says so, no file is sent, and `/health`
 reports the failure.
+
+A model with no tables has nothing to export: each export of a model answers `409`,
+with a `detail` that names it, and writes no event.
 
 ### `GET /api/v1/model/{model_id}/export`
 
@@ -552,15 +557,32 @@ Re-run topological/structural validation on a model
 
 ## Async Synthesis Jobs
 
+### Text for an AI provider
+
+Text that a person gives for a provider is checked before it is stored or sent: a
+draft's `content`, a transform's `options`, and the tutor's `conversation_history`.
+It is refused with `422` if it holds SQL that carries rows or values:
+
+- an `INSERT`, `REPLACE INTO`, `UPDATE` or `COPY … FROM` statement;
+- a `VALUES` list, or rows written as `SELECT` with literals;
+- a `SELECT` or `DELETE` that compares a column with a literal.
+
+`detail` says what was found and on which line, and quotes none of it. The refusal
+is a `PROMPT_REFUSED` audit event, with the feature, the kind and the line. A
+literal in a definition is allowed: a `DEFAULT`, a `CHECK`, an `ENUM`, a
+partition's bounds, a comment, the filter of a view or an index. Data that is not
+SQL, such as CSV, JSON or a value in a sentence, is not recognised.
+
 ### `POST /api/v1/jobs/synthesize`
 
 Enqueue an async synthesis job
 
 **Request body:** `SynthesizeRequest`. `content` is kept with the job and sent to
-the AI provider as written, whatever `source_type` says: leave rows of data out of
-it. `POST /api/v1/import/ddl` reads a schema file without a provider.
+the AI provider, whatever `source_type` says, once it has passed the check above.
+`POST /api/v1/import/ddl` reads a schema file without a provider.
 
-**Responses:** `202` Successful Response, `422` Validation Error
+**Responses:** `202` Successful Response, `422` Validation Error, or `content`
+holds rows
 
 ### `GET /api/v1/jobs/{job_id}`
 
@@ -598,8 +620,9 @@ Transform a model into another modeling paradigm
 **Request body:** `TransformParadigmRequest`
 
 **Responses:** `200` Successful Response, `409` The current version is approved,
-`422` Validation Error, or the result has linter errors, `500`, `502` or `503` It
-failed (below). Whatever the failure, the stored model is unchanged.
+`422` Validation Error, `options` holds rows ("Text for an AI provider" above), or
+the result has linter errors, `500`, `502` or `503` It failed (below). Whatever the
+failure, the stored model is unchanged.
 
 **When it fails,** `detail` says what failed and what to do next, as a synthesis
 job's `error` does, and ends with a request reference that is also in the backend
@@ -1220,8 +1243,9 @@ Get the tutor's next guiding question
 
 **Request body:** `SocraticStepRequest`
 
-**Responses:** `200` Successful Response, `422` Validation Error, `500`, `502` or
-`503` It failed, and `detail` says why ("Paradigm Transformation" above)
+**Responses:** `200` Successful Response, `422` Validation Error, or the
+conversation holds rows ("Text for an AI provider" above), `500`, `502` or `503` It
+failed, and `detail` says why ("Paradigm Transformation" above)
 
 ---
 

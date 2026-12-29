@@ -28,7 +28,8 @@ provider, to fetch the keys that verify its tokens. ModelBox is a data
 v1.14.2, an import of a file that holds rows keeps none of their values
 (PL-041). Literals inside a definition, such as a default, are part of the
 schema and are kept. **The one way a row can reach a provider is text that a
-person types or pastes**, which is sent as written (below).
+person types or pastes**, which is checked for SQL that carries rows, and for
+nothing else (below).
 
 **The web interface loads everything it runs from the appliance (PL-010).** Our
 CI records every request the browser makes while it works through the product, and
@@ -69,9 +70,18 @@ tutor sends the conversation and the names of the tables on the canvas. An answe
 that does not fit the schema is sent back to the provider that gave it, with what
 was wrong. **None of these takes anything from a row in an imported file or a
 database (PL-041):** they read the model, which holds definitions, and
-reverse-engineering reads the database's catalogue, not table contents. **Text a
-person types or pastes is sent as written.** Requirements text may be a pasted
-schema file; rows in it would leave with it, so import a schema file instead.
+reverse-engineering reads the database's catalogue, not table contents.
+
+**Text a person types or pastes is checked before it is sent (PL-041).** From
+v1.15.0, requirements text, a transform's options and the tutor's conversation are
+refused with a `422` if they hold SQL that carries rows: an `INSERT`, `COPY` or
+`UPDATE` statement, a `VALUES` list, rows written as `SELECT`, or a query that
+compares a column with a literal. The message says what was found and on which
+line; the audit trail records who, when, what kind and which line, never the text.
+**What it does not cover:** data that is not SQL, such as comma-separated lines,
+JSON or a value in a sentence; literals in a definition, such as a default, the
+values a `CHECK` allows or a comment; and the names of a saved model's tables and
+columns. Text that passes is sent as written.
 
 > **Nothing reaches a provider without being recorded first (PL-008).** This is
 > structural, not a matter of remembering to log: no module outside the gateway

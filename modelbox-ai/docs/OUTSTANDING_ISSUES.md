@@ -1,9 +1,10 @@
 # Outstanding issues
 
-**As of 2026-12-27, `main` at `c72b8d7` (the egress ledger, the file viewer
-and Snowflake types, pull request #56); the latest release is v1.14.2**, tagged at `0f63b55`,
+**As of 2026-12-29, prepared for v1.15.0 on `main` at `144c18f` (pull request
+#62).** Up to the v1.15.0 tag, the latest release is v1.14.2, tagged at `0f63b55`,
 published by the gated release run 52050225201 and verified on the published
-images by Verify Release run 52050588756. Companion to
+images by Verify Release run 52050588756. "Releases after v1.14.2" below means
+v1.15.0 and later. Companion to
 `BUILD_EVIDENCE_REVIEW.md`, which argues the evidence; this one is the list.
 The previous edition was written on 2026-09-03 on `sprint/6-product-experience`;
 entries that have not been re-measured since say so rather than being carried
@@ -102,7 +103,9 @@ an answer. Unchanged since 2026-09-03 except where marked.
 | **Once a decision is open, it cannot be made blocking, and nothing can be added to what it governs.** No route does either. | The page that opens one says so. Another question can be opened instead. |
 | **Import reports saved by v1.14.2 or earlier are not rewritten.** Since 2026-12-29, for later releases, an import keeps none of the values in a file's rows (PL-041). A report saved before that stays as it was saved. | If an earlier file held rows, import it again and delete the earlier model. |
 | **A drift report is not kept, only its counts.** The deployed schema's file is read in memory and not saved. | The home page and the Drift page show the latest counts. To read each difference again, compare the file again. |
-| **A model with no tables cannot be compared.** Deleting every table on the canvas and saving leaves one, and a comparison with it answers with a plain server error (500). Found 2026-12-29 by a test; the fault is older. | Add a table, or delete the model. |
+| ~~**A model with no tables cannot be compared.** Deleting every table on the canvas and saving leaves one, and a comparison with it answers with a plain server error (500). Found 2026-12-29 by a test; the fault is older.~~ **Struck 2026-12-29**, for releases after v1.14.2: comparing or exporting one answers `409` and names it (`test_comparing_a_model_with_no_tables_says_so`, `test_exporting_a_model_with_no_tables_says_so`). | Add a table, or delete the model. |
+| **The check on text for an AI provider recognises SQL and nothing else** (PL-041). Data as CSV, JSON or a value in a sentence is sent as written (`test_the_limit_data_that_is_not_sql_is_not_recognised`). The names of a saved model's tables and columns, and a drafted model sent back for repair, are not checked. | A person must still leave data out of what they type. |
+| **The same check can refuse text that holds no client's data**, such as a function whose body has an `INSERT`. Of the schema files in the tests, one is refused for that (`test_real_schema_files_and_the_shipped_requirements_pass`). | Import the file, or take the function out. |
 | ~~**A meeting agenda of open decisions is not built.**~~ **Struck 2026-12-27**, for releases after v1.14.2: the decision export with `scope=open` is the agenda (`test_an_agenda_lists_only_open_decisions_blocking_first_then_oldest`). | ~~Open decisions can be listed through the API, one workspace at a time, not exported as a document.~~ |
 | ~~**Two acts on one decision at the same moment can hold the same place in its history.** An event's place is counted when it is written, without a lock on the decision for the acts that do not settle it.~~ **Struck 2026-12-29**, for releases after v1.14.2: every act takes the decision's lock before it reads (`test_every_act_takes_the_lock_before_it_looks`, `test_two_comments_at_once_take_two_places`). | Where v1.14.2 or earlier recorded two in one place, both events are kept, and an export orders them by their time and then their ID. |
 | **A completed synthesis linked to no model was reported once and has not been reproduced.** Two consecutive jobs in one worker each link to a stored model (`test_two_consecutive_jobs_in_one_worker_both_complete_on_the_real_ledger`). The one known way to lose the link is deleting the model afterwards, by design. | It stays open until it is reproduced or explained. |

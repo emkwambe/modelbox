@@ -48,7 +48,10 @@ reasons come from the records themselves:
 1. On the home page, choose **Draft a model with AI**, and describe your
    domain in plain language (or paste a PRD). Example: *"Track customers, subscriptions, and monthly recurring
    revenue with tier changes over time."* What you type or paste is kept with the
-   job and sent to the AI provider as written, so leave rows of data out of it.
+   job and sent to the AI provider. It is checked first, and refused if it holds
+   SQL that carries rows, such as an `INSERT` or a `VALUES` list; the message
+   names what was found and its line. The check does not recognise data in
+   another form, such as CSV, JSON or a value in a sentence, so leave that out.
    To bring in a DDL file, use **Import a schema export**: it asks no provider,
    and keeps none of the file's rows.
 2. Choose a **paradigm** (3NF, Kimball, Data Vault, OBT) and a **dialect**.

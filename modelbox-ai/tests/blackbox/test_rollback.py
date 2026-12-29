@@ -1,15 +1,17 @@
 """Rollback to the previous release: downgrade, then run its published images.
 
 The CI job starts this release's appliance (hardened) and runs this alone.
-This release adds one migration, 0035, which admits the audit action
-``RECORDS_EXPORTED``; its downgrade keeps the action admitted and every event.
-The test gives the database what a person would have made, and what a rollback
+This release adds two migrations, 0035 and 0036, which admit the audit actions
+``RECORDS_EXPORTED`` and ``PROMPT_REFUSED``; their downgrades keep each action
+admitted and every event. The test gives the database what a person would have made, and what a rollback
 must not touch:
 
 * a blocking decision on an imported model, proposed, decided, cited evidence
   for, given a domain owner and signed off under a single-operator exception,
   so all five decision tables hold rows; it is then exported, which writes an
   audit event the previous release does not write;
+* a request to draft a model, refused because its text holds a row, which
+  writes another;
 * a source-to-target mapping with every target column mapped, approved under
   the same exception;
 * a finished synthesis job that names its provider and the other it contacted.
@@ -21,8 +23,8 @@ GHCR, against that same database.
 
 What must hold: the previous release starts, serves /health naming its own
 version, and reads the decision, the model, the mapping, the job with its
-providers and the export's audit event. That nothing is given up is asserted by SQL, so the release notes
-state an observed fact: the decisions, their elements, events and evidence, the
+providers and both audit events. That nothing is given up is asserted by SQL, so
+the release notes state an observed fact: the decisions, their elements, events and evidence, the
 recorded exceptions, the mapping with its approval, the mapping decisions
 record, the synthesis jobs and the audit events are as they were. The ledgers
 still refuse a change after the previous release has started on them, and an
@@ -56,7 +58,7 @@ from conftest import (
 
 pytestmark = pytest.mark.rollback
 
-PREVIOUS = "1.14.1"
+PREVIOUS = "1.14.2"
 PREVIOUS_HEAD = "0034_synthesis_job_provider"
 PUBLISHED = str(ROOT / "tests" / "blackbox" / "compose" / "published.yml")
 RELEASE = {"MODELBOX_RELEASE": PREVIOUS}
@@ -68,7 +70,9 @@ _KEPT_TABLES = ("decisions", "decision_elements", *_LEDGERS, "mapping_documents"
                 "mapping_entry_sources", "mapping_decisions", "synthesis_jobs")
 #: The audit actions that the test causes.
 _AUDITED = ("DECISION_OPENED", "DECISION_PROPOSED", "DECISION_RECORDED", "DECISION_CHANGED", "DECISION_SIGNED_OFF",
-            "SEPARATION_EXCEPTION_RECORDED", "RECORDS_EXPORTED")
+            "SEPARATION_EXCEPTION_RECORDED", "RECORDS_EXPORTED", "PROMPT_REFUSED")
+#: The two of them that the previous release never writes.
+_NEW_ACTIONS = ("RECORDS_EXPORTED", "PROMPT_REFUSED")
 
 _JOB = """
 INSERT INTO synthesis_jobs (job_id, workspace_id, user_id, status, prompt, paradigm, result_model_id, provider,
@@ -158,8 +162,12 @@ def roll_back(client: httpx.Client, world: World, *, downgrade_options: tuple[st
     decision = _signed_off_decision(client, world, owner, hr)
     exported = client.get(f"{decision}/export", headers=owner)
     assert exported.status_code == 200, f"setup: exporting the decision got HTTP {exported.status_code}"
+    refused = client.post("/api/v1/jobs/synthesize", headers=owner,
+                          json={"workspace_id": world.workspace_a, "content": "INSERT INTO t VALUES (1, 'x');"})
+    assert refused.status_code == 422 and "an INSERT statement (line 1)" in refused.text, \
+        f"setup: text that holds a row got HTTP {refused.status_code}: {refused.text[:300]}"
     mapping = _approved_mapping(client, owner, hr)
-    job = str(uuid.uuid4())
+    job =str(uuid.uuid4())
     sql_ok(_JOB, variables={"job": job, "ws": world.workspace_a, "user": world.owner.user_id, "model": hr})
 
     named = _ok(client.get(f"/api/v1/jobs/{job}", headers=owner), "reading the job", 200)
@@ -214,12 +222,13 @@ def roll_back(client: httpx.Client, world: World, *, downgrade_options: tuple[st
     check(read_decision.status_code == 200, f"v{PREVIOUS} reading the decision: HTTP {read_decision.status_code}")
     settled_by = read_decision.json().get("settled_by")
     check(settled_by == "single_operator_exception", f"v{PREVIOUS} reads the decision as settled by {settled_by}")
-    # The previous release never writes this action. It must still read it.
-    read_audit = client.get("/api/v1/audit/events", headers=owner,
-                            params={"workspace_id": world.workspace_a, "action": "RECORDS_EXPORTED"})
-    check(read_audit.status_code == 200, f"v{PREVIOUS} reading the audit trail: HTTP {read_audit.status_code}")
-    exports = [(e["action"], e["actor_email"]) for e in read_audit.json()["events"]]
-    check(exports == [("RECORDS_EXPORTED", world.owner.email)], f"v{PREVIOUS} reads the export events as {exports}")
+    # The previous release never writes these actions. It must still read them.
+    for action in _NEW_ACTIONS:
+        read_audit = client.get("/api/v1/audit/events", headers=owner,
+                                params={"workspace_id": world.workspace_a, "action": action})
+        check(read_audit.status_code == 200, f"v{PREVIOUS} reading the audit trail: HTTP {read_audit.status_code}")
+        read = [(e["action"], e["actor_email"]) for e in read_audit.json()["events"]]
+        check(read == [(action, world.owner.email)], f"v{PREVIOUS} reads the {action} events as {read}")
 
     # The ledgers hold on the previous release too. It knows them as ledgers,
     # so its start-up withholds the privilege from the application role.

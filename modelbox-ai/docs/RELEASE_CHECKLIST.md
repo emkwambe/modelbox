@@ -23,14 +23,14 @@ row, if a row was not checked for the version in the code, or if a model marked
 "no longer offered" is missing from that version's release notes. It holds the
 table to the code. It cannot tell whether a row is true.
 
-**Checked for:** v1.14.2
+**Checked for:** v1.15.0
 
 | Provider | Default model | Status | Retirement | Checked | Source |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| `anthropic_cloud` | `claude-sonnet-5` | offered | not before 2027-06-30 | 2026-12-26 | [model deprecations](https://platform.claude.com/docs/en/about-claude/model-deprecations) |
-| `openai_cloud` | `gpt-6-luna` | offered | none announced | 2026-12-26 | [deprecations](https://developers.openai.com/api/docs/deprecations) |
-| `gemini_cloud` | `gemini-3.6-flash` | offered | none announced | 2026-12-26 | [deprecations](https://aistudio.google.com/docs/deprecations) |
-| `mistral_cloud` | `mistral-large-latest` | offered | none: an alias, now for Mistral Large 4 | 2026-12-26 | [models](https://docs.mistral.ai/models) |
+| `anthropic_cloud` | `claude-sonnet-5` | offered | not before 2027-06-30 | 2026-12-29 | [model deprecations](https://platform.claude.com/docs/en/about-claude/model-deprecations) |
+| `openai_cloud` | `gpt-6-luna` | offered | none announced | 2026-12-29 | [deprecations](https://developers.openai.com/api/docs/deprecations) |
+| `gemini_cloud` | `gemini-3.6-flash` | offered | none announced | 2026-12-29 | [deprecations](https://aistudio.google.com/docs/deprecations) |
+| `mistral_cloud` | `mistral-large-latest` | offered | none: an alias, which Mistral's chat reference uses; the pages read do not say for which version | 2026-12-29 | [chat reference](https://docs.mistral.ai/api/endpoint/chat) |
 
 DeepSeek and Moonshot have no row: the router stopped shipping them in v1.14.2,
 because the models it named, `deepseek-chat` and `kimi-k2-0711-preview`, are no

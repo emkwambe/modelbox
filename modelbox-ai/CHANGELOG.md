@@ -3,10 +3,12 @@
 One entry per version. Each release's full notes, breaking changes and upgrade
 steps are in `docs/RELEASE_NOTES_v<version>.md`; this file is the index.
 
-## Unreleased
+## v1.15.0 — 2026-12-29
 
-One migration, `0035`, which admits one more audit action; rolling back keeps every event.
-No required configuration change. **Compatibility:** a provider's redirect is no longer
+Full notes: [`docs/RELEASE_NOTES_v1.15.0.md`](docs/RELEASE_NOTES_v1.15.0.md).
+Two migrations, `0035` and `0036`, which each admit one more audit action; rolling back
+keeps every event. No required configuration change. Supersedes v1.14.2. **Compatibility:**
+text for an AI provider that holds SQL rows is refused; a provider's redirect is no longer
 followed, so a `base_url` in your router file must be the provider's own address; no AI task runs if `DISABLE_AIOHTTP_TRANSPORT` is set; and Snowflake DDL spells
 three timestamp types differently (below).
 
@@ -20,8 +22,11 @@ three timestamp types differently (below).
 - **Imports keep no rows:** a schema export that also holds rows is read as before, its
   row statements are listed by kind, line and table, and none of their values is kept in
   the report, the database or the log. Reports saved by earlier releases are not rewritten.
-  Text you type or paste, such as a request to draft a model, is still kept and sent to
-  the AI provider as written, and the page now says so.
+- **Text for an AI provider is checked for rows:** a draft's requirements, a transform's
+  options and a tutor conversation are refused with `422` if they hold SQL that carries
+  rows. The message says what was found and on which line; the audit trail records it
+  (`PROMPT_REFUSED`), without the text. Data that is not SQL is not recognised.
+- **A model with no tables:** comparing or exporting one answers `409` and says so.
 - **Docs:** the Proof Log and the Security FAQ can be read at `/docs`.
 - **Pages for mappings, drift and the audit trail:** every mapping with its approval, a
   model compared with a deployed schema, and an ADMIN's view of the workspace's audit
@@ -55,7 +60,8 @@ three timestamp types differently (below).
   blocking first, then oldest.
 - **Evidence pack:** `evidence/run_evidence.sh` installs a fresh appliance with AI off, runs
   a credit-union merger on two invented schemas, and writes the artifacts that answer six
-  questions a buyer asks, with an index. It stops if a demonstration no longer holds.
+  questions a buyer asks, with an index. It stops if a demonstration no longer holds. It
+  can also run on published images, named by digest, and records which images it ran on.
 - **Exports in the audit trail:** one rule for every export and drift report. Its audit event is written
   before the file is sent: who, when, what and in which format, never the content. If the
   event cannot be written, the export is refused with status `503` and a message that says
