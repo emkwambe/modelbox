@@ -177,9 +177,28 @@ async def _append(session: AsyncSession, decision: Decision, kind: str, recorder
     return event
 
 
-def _live(decision: Decision) -> None:
+# The state checks an act makes before it reads its own arguments. Each act
+# calls its own, and so does the page's list of what may be done
+# (`app.api.v1.offers`), so the two cannot disagree.
+def check_live(decision: Decision) -> None:
+    """For citing evidence and naming the domain owner."""
     if decision.status == "superseded":
         raise Refused("this decision is superseded; act on its replacement")
+
+
+_live = check_live
+
+
+def check_proposable(decision: Decision) -> None:
+    _live(decision)
+    if decision.status == "decided":
+        raise Refused("this decision is decided; supersede it to change the answer")
+
+
+def check_decidable(decision: Decision) -> None:
+    check_proposable(decision)  # Decided already: a new proposal is no way forward.
+    if decision.status != "proposed":
+        raise Refused("only a proposed decision can be decided; propose an answer first")
 
 
 async def _require_member(session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID) -> None:
@@ -262,9 +281,7 @@ async def propose(session: AsyncSession, decision: Decision, recorder: Recorder,
                   confidence: float | None = None, actor: Actor | None = None,
                   channel: str | None = None) -> DecisionEvent:
     """A candidate answer. A decided decision is reopened only by rejecting its attestation."""
-    _live(decision)
-    if decision.status == "decided":
-        raise Refused("this decision is decided; supersede it to change the answer")
+    check_proposable(decision)
     if not hypothesis.strip():
         raise Refused("a proposal states its hypothesis")
     if confidence is not None and not 0 <= confidence <= 1:
@@ -301,10 +318,8 @@ async def decide(session: AsyncSession, decision: Decision, recorder: Recorder, 
     Self-entered (the actor is the recorder) it is ``attested`` at once;
     recorded on someone else's behalf it is ``recorded`` until they attest.
     """
-    _live(decision)
+    check_decidable(decision)
     actor = actor or Actor.of(recorder)
-    if decision.status != "proposed":
-        raise Refused("only a proposed decision can be decided; propose an answer first")
     proposal = await _event(session, decision, accepts)
     if proposal.kind != "proposed":
         raise Refused("a decision accepts a proposal: name a 'proposed' event")
@@ -361,10 +376,10 @@ async def _settle(session: AsyncSession, decision: Decision, recorder: Recorder,
     """
     decision = await separation.lock(session, decision)
     _live(decision)
-    return decision, await _check(session, decision, recorder, single_operator_exception)
+    return decision, await _check(session, decision, recorder.user_id, single_operator_exception)
 
 
-async def _check(session: AsyncSession, decision: Decision, recorder: Recorder,
+async def _check(session: AsyncSession, decision: Decision, settler_id: uuid.UUID,
                  single_operator_exception: bool) -> separation.Settlement:
     """Separation of duties on a decision already locked; events read now, after the lock.
 
@@ -373,7 +388,7 @@ async def _check(session: AsyncSession, decision: Decision, recorder: Recorder,
     shown to be what refuses.
     """
     return await separation.check_settlement(
-        session, decision, await events_of(session, decision.decision_id), recorder.user_id,
+        session, decision, await events_of(session, decision.decision_id), settler_id,
         single_operator_exception=single_operator_exception)
 
 
@@ -384,23 +399,31 @@ async def _record_exception(session: AsyncSession, decision: Decision, recorder:
                                event.event_id, settlement.excluded, {"members": settlement.members})
 
 
-async def sign_off(session: AsyncSession, decision: Decision, recorder: Recorder, *,
-                   single_operator_exception: bool = False) -> DecisionEvent:
-    """An approver outside the excluded set signs the decided event off.
+async def check_sign_off(session: AsyncSession, decision: Decision, settler_id: uuid.UUID, *,
+                         single_operator_exception: bool = False) -> tuple[DecisionEvent, separation.Settlement]:
+    """The decided event ``settler_id`` may sign off, and how, or raise.
 
     A second sign-off of the same decided event is refused, naming the first,
     with one exception: a decision signed off under a single-operator
     exception may still be signed off normally by someone eligible, and only
     that counts as a normal sign-off.
     """
-    decision = await separation.lock(session, decision)
     decided = await _decided_event(session, decision)
     for prior in await events_of(session, decision.decision_id):
         normal = not (prior.payload or {}).get("single_operator_exception")
         if prior.kind == "signed_off" and prior.refers_to_event_id == decided.event_id and (
                 single_operator_exception or normal):
             raise Refused(f"already signed off by {prior.recorder_email} (event {prior.event_id})")
-    settlement = await _check(session, decision, recorder, single_operator_exception)
+    return decided, await _check(session, decision, settler_id, single_operator_exception)
+
+
+async def sign_off(session: AsyncSession, decision: Decision, recorder: Recorder, *,
+                   single_operator_exception: bool = False) -> DecisionEvent:
+    """An approver outside the excluded set signs the decided event off
+    (:func:`check_sign_off`, under the decision's lock)."""
+    decision = await separation.lock(session, decision)
+    decided, settlement = await check_sign_off(session, decision, recorder.user_id,
+                                               single_operator_exception=single_operator_exception)
     event = await _append(session, decision, "signed_off", recorder, Actor.of(recorder), refers_to=decided.event_id,
                           payload={"single_operator_exception": settlement.exception})
     await _record_exception(session, decision, recorder, settlement, event)

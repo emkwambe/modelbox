@@ -40,6 +40,7 @@ from app.api.v1.dependencies import (
     require_person_signed_in,
     require_resource_role,
 )
+from app.api.v1.offers import OffersDep
 from app.models.metadata_store import (
     Decision,
     DecisionElement,
@@ -71,6 +72,7 @@ from app.schemas.decision import (
     SupersedeRequest,
     UnblockRequest,
 )
+from app.schemas.offer import DecisionActions
 from app.services import decision_export, separation
 from app.services import decision_store as store
 
@@ -121,6 +123,7 @@ async def _view(session: SessionDep, decision: Decision) -> DecisionView:
 
 
 def _fields(decision: Decision, events: Sequence[DecisionEvent]) -> dict[str, object]:
+    settled_by = separation.settlement_of(decision, events)
     return {
         "decision_id": decision.decision_id, "workspace_id": decision.workspace_id, "question": decision.question,
         "status": decision.status, "blocking": decision.blocking, "origin": decision.origin,
@@ -128,7 +131,7 @@ def _fields(decision: Decision, events: Sequence[DecisionEvent]) -> dict[str, ob
         "assignee_user_id": decision.assignee_user_id, "domain_owner": decision.domain_owner,
         "decided_event_id": decision.decided_event_id,
         "attestation_status": store.attestation_status(events, decision.decided_event_id),
-        "settled_by": separation.settlement_of(decision, events),
+        "settled_by": settled_by, "is_open": decision_export.is_open(decision, settled_by),
         "superseded_by": decision.superseded_by, "created_by_email": decision.created_by_email,
         "created_at": decision.created_at, "updated_at": decision.updated_at,
     }
@@ -172,7 +175,35 @@ async def get_decision(session: SessionDep, decision: DecisionViewer) -> Decisio
     return await _detail(session, decision)
 
 
-ExportFormat = Annotated[Literal["markdown", "json"], Query()]
+@router.get("/decisions/{decision_id}/actions", response_model=DecisionActions,
+            summary="What you may do to this decision now, and why not")
+async def decision_actions(session: SessionDep, decision: DecisionViewer, user: CurrentUserDep,
+                           offers: OffersDep) -> DecisionActions:
+    """For the decision page. It records nothing and permits nothing: each
+    act's own route applies the same checks when it is called."""
+    async def propose(_: bool) -> None:
+        store.check_proposable(decision)
+
+    async def live(_: bool) -> None:
+        store.check_live(decision)
+
+    async def decide(_: bool) -> None:
+        store.check_decidable(decision)
+
+    async def sign_off(exception: bool) -> None:
+        await store.check_sign_off(session, decision, user.user_id, single_operator_exception=exception)
+
+    where = "/decisions/{decision_id}"
+    ws = decision.workspace_id
+    return DecisionActions(
+        propose=await offers.of("POST", f"{where}/proposals", ws, propose),
+        cite_evidence=await offers.of("POST", f"{where}/evidence", ws, live),
+        name_domain_owner=await offers.of("PUT", f"{where}/domain-owner", ws, live, person=True),
+        decide=await offers.of("POST", f"{where}/decide", ws, decide, person=True),
+        sign_off=await offers.of("POST", f"{where}/sign-off", ws, sign_off, person=True))
+
+
+ExportFormat =Annotated[Literal["markdown", "json"], Query()]
 
 
 async def _file(session: SessionDep, record_export: ExportRecorderDep, workspace: Workspace,

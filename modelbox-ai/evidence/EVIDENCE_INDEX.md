@@ -26,8 +26,7 @@ the ModelBox version it ran on.
 
 ## How it was run
 
-* **Through the API.** Opening, deciding and signing off a decision, and
-  approving a mapping, have no screen yet.
+* **Through the API,** not the screens, so that each step can be rerun exactly.
 * **Two people**, with an account each. The one who writes the mapping and
   proposes the decision is the workspace's owner, so what is refused is refused
   to its highest role. ModelBox has no page that creates accounts, so the second

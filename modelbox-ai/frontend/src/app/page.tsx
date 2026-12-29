@@ -209,6 +209,9 @@ export default function HomePage() {
           <Link href="/models" style={navLink}>
             Models
           </Link>
+          <Link href="/decisions" style={navLink}>
+            Decisions
+          </Link>
           <Link href="/trainer" style={navLink}>
             Trainer
           </Link>

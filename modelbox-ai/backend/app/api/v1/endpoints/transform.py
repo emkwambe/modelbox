@@ -8,12 +8,13 @@ from app.api.v1.dependencies import (
     CurrentUserDep,
     ModelMemberDep,
     ParadigmTranslatorDep,
+    SessionDep,
 )
 from app.schemas.data_model import (
     TransformParadigmRequest,
     TransformParadigmResponse,
 )
-from app.services import audit_log
+from app.services import audit_log, mapping_lapse
 from app.services.paradigm_translator import ModelApprovedError, TransformLintError
 
 router = APIRouter(prefix="/model", tags=["transform"])
@@ -29,6 +30,7 @@ async def transform_paradigm(
     translator: ParadigmTranslatorDep,
     model: ModelMemberDep,
     user: CurrentUserDep,
+    session: SessionDep,
 ) -> TransformParadigmResponse:
     """Transform an existing model graph into a new paradigm (FR-3, TRD §2.4).
 
@@ -70,6 +72,7 @@ async def transform_paradigm(
             "fields": ["graph", "paradigm"],
             "paradigm": str(result.new_paradigm),
             "version": model.version_number,
+            "schema": await mapping_lapse.saved_schema(session, model.model_id),
         },
     )
     return result

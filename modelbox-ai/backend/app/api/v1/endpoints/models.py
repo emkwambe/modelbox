@@ -62,7 +62,7 @@ from app.schemas.dictionary import (
     VerifyResponse,
     VerifyResultSchema,
 )
-from app.services import approval, attestation, audit_log, export_label
+from app.services import approval, attestation, audit_log, export_label, mapping_lapse
 from app.services.diff_engine import DiffEngine
 from app.services.exporter_service import (
     ExporterError,
@@ -346,7 +346,8 @@ async def replace_model_graph(
     )
     model.version_number += 1
     await session.flush()
-    await _audit("MODEL_UPDATED", user, model, fields=["graph"], version=model.version_number)
+    await _audit("MODEL_UPDATED", user, model, fields=["graph"], version=model.version_number,
+                 schema=await mapping_lapse.saved_schema(session, model.model_id))
     return GraphEngine().validate(payload.entities, payload.relationships, dialect=model_dialect(model))
 
 

@@ -3,15 +3,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import MappingPanel from './MappingPanel';
 import { useCanvasStore } from '@/store/canvasStore';
-import type { MappingReport } from '@/types/mapping';
+import { DUTIES_LIMITS } from '@/lib/duties';
+import type { Offer } from '@/types/decision';
+import type { ApprovalLapse, MappingReport } from '@/types/mapping';
 
 const api = vi.hoisted(() => ({
   acceptProposal: vi.fn(),
+  approveMapping: vi.fn(),
   authorEntry: vi.fn(),
   createMapping: vi.fn(),
   exportMapping: vi.fn(),
   getLineage: vi.fn(),
   getMapping: vi.fn(),
+  getMappingActions: vi.fn(),
   getModel: vi.fn(),
   listMappings: vi.fn(),
   listModels: vi.fn(),
@@ -56,11 +60,19 @@ function withRole(role: string) {
   api.listWorkspaces.mockResolvedValue([{ workspace_id: 'w1', name: 'W', role }]);
 }
 
+/** What the server says about approving it. */
+function offered(offer: Partial<Offer>) {
+  api.getMappingActions.mockResolvedValue({
+    approve: { allowed: false, exception_available: false, reason: null, ...offer },
+  });
+}
+
 beforeEach(() => {
   Object.values(api).forEach((fn) => fn.mockReset());
   useCanvasStore.setState({ modelId: 'm1', workspaceId: 'w1' });
   api.listMappings.mockResolvedValue([DOC]);
   api.getMapping.mockResolvedValue(report());
+  offered({ allowed: false, reason: 'the document is not complete' });
   api.listModels.mockResolvedValue([{ model_id: 's1', workspace_id: 'w1', title: 'HR', target_dialect: 'postgres', version_number: 1 }]);
   api.getModel.mockResolvedValue({ entities: [{ entity_name: 'EMPLOYEES', columns: [{ name: 'EMAIL' }, { name: 'BATCH' }] }] });
 });
@@ -128,5 +140,109 @@ describe('MappingPanel', () => {
     expect(screen.queryByLabelText('Kind for dim_employee.load_batch')).toBeNull();
     // Control: the viewer still sees the document and can export it.
     expect(screen.getByRole('button', { name: 'Export' })).toBeInTheDocument();
+  });
+});
+
+const LAPSE: ApprovalLapse = {
+  approved_by_email: 'approver@example.com', approved_at: '2026-12-20T10:00:00Z',
+  changes: [{ side: 'source', element: 'EMPLOYEES.EMAIL', what: 'changed type (VARCHAR(25) to INT)',
+              model_id: 's1', entity: 'EMPLOYEES', column: 'EMAIL' }],
+  unexplained: [], returned_to_draft_at: '2026-12-28T09:30:00Z', returned_to_draft_by: 'member@example.com',
+};
+
+describe('approval', () => {
+  it('offers what the server offers, whatever the caller’s role: only the reason when it refuses', async () => {
+    withRole('OWNER');
+    render(<MappingPanel onClose={() => {}} />);
+    const approval = await screen.findByLabelText('Approval');
+    expect(await within(approval).findByText('Not available: the document is not complete')).toBeInTheDocument();
+    expect(within(approval).queryByRole('button')).toBeNull();
+  });
+
+  it('approves without an exception, and asks again what may be done', async () => {
+    withRole('APPROVER');
+    offered({ allowed: true });
+    api.approveMapping.mockResolvedValue(report({
+      document: { ...DOC, status: 'approved', approved_by_email: 'approver@example.com', approved_at: '2026-12-20T10:00:00Z' },
+    }));
+    render(<MappingPanel onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve this mapping' }));
+    await waitFor(() => expect(api.approveMapping).toHaveBeenCalledWith('d1', false));
+    expect(await screen.findByText('Approved')).toBeInTheDocument();
+    expect(screen.getByLabelText('Approval')).toHaveTextContent('by approver@example.com on 20 December 2026.');
+    expect(screen.queryByRole('button', { name: 'Approve this mapping' })).toBeNull();
+    await waitFor(() => expect(api.getMappingActions).toHaveBeenCalledTimes(2));
+  });
+
+  it('gives the exception only once it is understood for what it is', async () => {
+    withRole('OWNER');
+    offered({ exception_available: true, reason: 'you cannot approve a mapping document you shaped' });
+    api.approveMapping.mockResolvedValue(report({
+      document: { ...DOC, status: 'approved', approved_by_email: 'solo@example.com', single_operator_exception: true },
+    }));
+    render(<MappingPanel onClose={() => {}} />);
+    const button = await screen.findByRole('button', { name: 'Approve this mapping under the exception' });
+    expect(button).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Approve this mapping' })).toBeNull();
+    fireEvent.click(screen.getByLabelText('I understand this is not an independent sign-off.'));
+    fireEvent.click(button);
+    await waitFor(() => expect(api.approveMapping).toHaveBeenCalledWith('d1', true));
+    await waitFor(() => expect(screen.getByLabelText('Approval')).toHaveTextContent(
+      'under a single-operator exception: not an independent sign-off.'));
+  });
+
+  it('shows the server’s refusal when it comes at the act', async () => {
+    withRole('APPROVER');
+    offered({ allowed: true });
+    api.approveMapping.mockRejectedValue(
+      Object.assign(new Error('x'), { response: { status: 409, data: { detail: 'already approved at version 3' } } }));
+    render(<MappingPanel onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve this mapping' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('already approved at version 3');
+  });
+
+  it('says what returned it to draft, when, and links to the change', async () => {
+    withRole('MEMBER');
+    api.getMapping.mockResolvedValue(report({ lapse: LAPSE }));
+    render(<MappingPanel onClose={() => {}} />);
+    expect(await screen.findByText(
+      'Returned to draft on 28 December 2026: EMPLOYEES.EMAIL changed type (VARCHAR(25) to INT).')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'See the change to EMPLOYEES.EMAIL' }))
+      .toHaveAttribute('href', '/canvas/s1?table=EMPLOYEES&column=EMAIL');
+  });
+
+  it('lists several changes, links a change in the mapping to its row, and claims no date it was not given', async () => {
+    withRole('MEMBER');
+    api.getMapping.mockResolvedValue(report({ lapse: {
+      ...LAPSE,
+      returned_to_draft_at: null,
+      changes: [...LAPSE.changes, { side: 'document', element: 'dim_employee.email', what: 'changed mapping',
+                                     model_id: null, entity: 'dim_employee', column: 'email' }],
+    } }));
+    render(<MappingPanel onClose={() => {}} />);
+    expect(await screen.findByText('Returned to draft (date not recorded). Changed since the approval:')).toBeInTheDocument();
+    const href = screen.getByRole('link', { name: 'See the change to dim_employee.email' }).getAttribute('href')!;
+    const target = document.getElementById(decodeURIComponent(href.slice(1)));
+    expect(target).toHaveTextContent('dim_employee.email');
+  });
+
+  it('states the three limits of separation of duties beside it', async () => {
+    withRole('VIEWER');
+    render(<MappingPanel onClose={() => {}} />);
+    const duties = await screen.findByRole('region', { name: 'Separation of duties' });
+    for (const limit of DUTIES_LIMITS) expect(duties).toHaveTextContent(limit);
+  });
+
+  it('on its own page shows the one document, whatever is on the canvas', async () => {
+    withRole('MEMBER');
+    render(<MappingPanel documentId="d9" />);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Mapping: HR to dim' })).toBeInTheDocument();
+    expect(api.getMapping).toHaveBeenCalledWith('d9');
+    expect(api.listMappings).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Close mapping' })).toBeNull();
+    expect(screen.queryByLabelText('New mapping')).toBeNull();
+    // The counts are outside the part that scrolls.
+    const counts = screen.getByText(/0 of 2 target columns mapped/);
+    expect(screen.getByRole('list', { name: 'Target columns' }).parentElement).not.toContainElement(counts);
   });
 });

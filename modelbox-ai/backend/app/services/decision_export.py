@@ -80,7 +80,7 @@ def _utc(value: datetime.datetime) -> str:
     return _moment(value).isoformat().replace("+00:00", "Z")
 
 
-def is_open(state: store.Projection, settled_by: str | None) -> bool:
+def is_open(state: store.Projection | Decision, settled_by: str | None) -> bool:
     """Whether a decision still needs an answer or a settlement.
 
     Undecided is open. A decided one is open only while it is blocking and not

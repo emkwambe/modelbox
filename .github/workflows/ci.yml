@@ -683,6 +683,7 @@ jobs:
     env:
       COMPOSE: docker compose --env-file .env -f docker/docker-compose.appliance.yml
       E2E_EMAIL: owner@journey.test
+      E2E_APPROVER_EMAIL: approver@journey.test
 
     steps:
       - name: Checkout Code
@@ -727,9 +728,30 @@ jobs:
           printf '%s\n' "$password" | $COMPOSE exec -T modelbox-backend python -m app.cli create-owner \
             --email "$E2E_EMAIL" --workspace-name "Journey" --password-stdin
 
+      - name: Make a second account
+        # Signing in through an identity provider makes accounts, and this
+        # appliance has none; the owner then adds this one in the browser.
+        run: |
+          hash=$(printf '%s\n' "$E2E_PASSWORD" | $COMPOSE exec -T modelbox-backend python -c \
+            'import sys; from app.core.security import hash_password; print(hash_password(sys.stdin.readline().strip()))')
+          export PGPASSWORD=$(sed -n 's/^POSTGRES_PASSWORD=//p' .env)
+          printf '%s\n' "INSERT INTO users (user_id, email, hashed_password, is_active, created_at)
+            VALUES (gen_random_uuid(), :'email', :'hash', true, now());" |
+            $COMPOSE exec -T -e PGPASSWORD postgres-db psql -h 127.0.0.1 -U modelbox -d modelbox_metadata \
+              -v ON_ERROR_STOP=1 -v email="$E2E_APPROVER_EMAIL" -v hash="$hash" -f -
+
       - name: Run the journey
         working-directory: modelbox-ai/e2e
         run: npx playwright test
+
+      - name: Keep the screens the journey photographed
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: engagement-journey-screens
+          path: modelbox-ai/e2e/screens/
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Keep screenshots and the trace
         if: ${{ failure() }}

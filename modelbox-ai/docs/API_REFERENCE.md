@@ -698,7 +698,26 @@ workspace answers `404`. **Responses:** `201`, `403`, `404`.
 
 ### `GET /api/v1/mappings/{document_id}`
 
-The document, as above (VIEWER+).
+The document, as above (VIEWER+). When its last approval no longer holds, `lapse`
+says why; otherwise it is `null`:
+
+- `approved_by_email` and `approved_at`: the approval that lapsed.
+- `changes`: each thing that differs from what was approved. `element` and `what`
+  read as a sentence (`orders.total`, `changed type (NUMERIC(10, 2) to INT)`);
+  `side` is `document`, `source` or `target`; `model_id`, `entity` and `column`
+  say where it is.
+- `unexplained`: what moved without a record of its detail, such as a model
+  covered by an approval given on v1.14.2 or earlier.
+- `returned_to_draft_at` and `returned_to_draft_by`: the change that returned it
+  to draft, or `null` when the records do not say.
+
+### `GET /api/v1/mappings/{document_id}/actions`
+
+What the caller may do to the document now (VIEWER+): `approve`, with `allowed`,
+`exception_available` (the approval is refused, and a single-operator exception
+may be asked for) and `reason`, the words the approval itself would be refused
+with. It reports and grants nothing: `POST …/approve` checks again. **Responses:**
+`200`, `403`, `404`.
 
 ### `DELETE /api/v1/mappings/{document_id}`
 
@@ -976,7 +995,17 @@ workspace, or an assignee who is not a member), `422`.
 ### `GET /api/v1/decisions/{decision_id}`
 
 The decision with every event, in order, and its evidence, each marked
-`withdrawn` or not (VIEWER+).
+`withdrawn` or not (VIEWER+). `is_open`, here and in the list, says whether the
+workshop agenda would list it, by the rule above.
+
+### `GET /api/v1/decisions/{decision_id}/actions`
+
+What the caller may do to the decision now (VIEWER+): `propose`,
+`cite_evidence`, `name_domain_owner`, `decide` and `sign_off`, each with
+`allowed`, `exception_available` (the act is refused, and a single-operator
+exception may be asked for) and `reason`, the words the act itself would be
+refused with. It reports and grants nothing: each act's own route checks again.
+**Responses:** `200`, `403`, `404`.
 
 ### `GET /api/v1/decisions/{decision_id}/export`
 

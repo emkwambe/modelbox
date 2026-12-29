@@ -30,10 +30,12 @@ from app.api.v1.dependencies import (
     require_person_signed_in,
     require_resource_role,
 )
+from app.api.v1.offers import OffersDep
 from app.models.metadata_store import DataModel, MappingDocument, User
 from app.schemas.data_model import ExportApprovalView
 from app.schemas.mapping import (
     AcceptProposalRequest,
+    ApprovalLapse,
     ApproveMappingRequest,
     AuthorEntryRequest,
     ChangeEntryRequest,
@@ -44,6 +46,7 @@ from app.schemas.mapping import (
     DecisionView,
     EntryFields,
     EntryView,
+    LapseChange,
     LineageResponse,
     MappingDocumentSchema,
     MappingExportResponse,
@@ -51,10 +54,11 @@ from app.schemas.mapping import (
     ProposalView,
     RowView,
 )
+from app.schemas.offer import MappingActions
 from app.services import approval as approval_service
 from app.services import mapping as rules
+from app.services import mapping_lapse, separation
 from app.services import mapping_store as store
-from app.services import separation
 from app.services.export_label import DecisionLine, ExportApproval, flatten
 
 router = APIRouter(tags=["mappings"])
@@ -138,8 +142,22 @@ def _completeness(rep: rules.Report) -> Completeness:
 async def _report(session: SessionDep, document: MappingDocument) -> MappingReportResponse:
     loaded = await store.load(session, document)
     rep = loaded.report()
-    return MappingReportResponse(document=_document(document, await store.standing(session, document)),
+    standing = await store.standing(session, document)
+    return MappingReportResponse(document=_document(document, standing),
+                                 lapse=_lapse(document, await mapping_lapse.explain(session, loaded, standing)),
                                  completeness=_completeness(rep), rows=[_row(r) for r in rep.rows])
+
+
+def _lapse(document: MappingDocument, lapse: mapping_lapse.Lapse | None) -> ApprovalLapse | None:
+    if lapse is None:
+        return None
+    models = {"source": document.source_model_id, "target": document.target_model_id}
+    return ApprovalLapse(
+        approved_by_email=lapse.approved_by, approved_at=lapse.approved_at,
+        changes=[LapseChange(side=c.side, element=c.element, what=c.what, model_id=models.get(c.side),
+                             entity=c.entity, column=c.column) for c in lapse.changes],
+        unexplained=list(lapse.unexplained),
+        returned_to_draft_at=lapse.returned_at, returned_to_draft_by=lapse.returned_by)
 
 
 # ---------------------------------------------------------------------------
@@ -176,6 +194,21 @@ async def create_mapping(payload: CreateMappingRequest, request: Request, sessio
             summary="A mapping: every target column, completeness, drift and pending proposals")
 async def get_mapping(session: SessionDep, document: DocumentViewerDep) -> MappingReportResponse:
     return await _report(session, document)
+
+
+@router.get("/mappings/{document_id}/actions", response_model=MappingActions,
+            summary="Whether you may approve this mapping now, and why not")
+async def mapping_actions(session: SessionDep, document: DocumentViewerDep, user: CurrentUserDep,
+                          offers: OffersDep) -> MappingActions:
+    """For the mapping page. It records nothing and permits nothing: the
+    approve route applies the same checks when it is called."""
+    loaded = await store.load(session, document)
+
+    async def approve(exception: bool) -> None:
+        await store.check_approval(session, loaded, user.user_id, single_operator_exception=exception)
+
+    return MappingActions(approve=await offers.of(
+        "POST", "/mappings/{document_id}/approve", document.workspace_id, approve, person=True))
 
 
 @router.delete("/mappings/{document_id}", status_code=status.HTTP_204_NO_CONTENT,

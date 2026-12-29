@@ -110,8 +110,8 @@ export default function AuthBadge() {
     fontWeight: 600,
     // Stay inside what pages reserve. Without the bound the badge is sized by
     // its content — a long workspace name or email pushes it left over
-    // whatever sits in the page header.
-    maxWidth: AUTH_BADGE_WIDTH,
+    // whatever sits in the page header. On a narrow screen it stays on screen.
+    maxWidth: `min(${AUTH_BADGE_WIDTH}px, calc(100vw - ${2 * AUTH_BADGE_RIGHT}px))`,
     minWidth: 0,
   };
   const btn: React.CSSProperties = {

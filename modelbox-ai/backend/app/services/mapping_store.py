@@ -175,6 +175,9 @@ def _record(session: AsyncSession, loaded: Loaded, actor: Actor, decision: str, 
             entry_id: uuid.UUID | None, mapping_key: str | None, proposal_id: uuid.UUID | None,
             evidence: dict[str, object], before: rules.Entry | None, after: rules.Entry | None) -> MappingDecision:
     document = loaded.document
+    document.version += 1
+    # The version this decision made places it before or after an approval.
+    evidence = {**evidence, "document_version": document.version}
     # The id is set here, not at flush, so a proposal can name its decision.
     row = MappingDecision(
         decision_id=uuid.uuid4(), workspace_id=document.workspace_id, document_id=document.document_id, entry_id=entry_id,
@@ -183,7 +186,6 @@ def _record(session: AsyncSession, loaded: Loaded, actor: Actor, decision: str, 
         entry_digest_before=rules.digest(before) if before else None,
         entry_digest_after=rules.digest(after) if after else None)
     session.add(row)
-    document.version += 1
     _audit(session, "MAPPING_DECIDED", actor, document,
            {"decision": decision, "mapping_key": mapping_key,
             "proposal_id": str(proposal_id) if proposal_id else None})
@@ -370,9 +372,9 @@ _ENTITY_FIELDS = ("entity_name", "entity_type", "primary_key", "unique_constrain
 _RELATIONSHIP_FIELDS = ("from_ref", "to_ref", "from_columns", "to_columns", "cardinality")
 
 
-def schema_fingerprint(model: SynthesizedModel) -> str:
-    """A digest of ``model``'s schema content, in a fixed order, so the same
-    schema always has the same fingerprint whatever order it was saved in."""
+def schema_content(model: SynthesizedModel) -> dict[str, Any]:
+    """``model``'s schema content, in a fixed order, so the same schema always
+    reads the same whatever order it was saved in."""
     def pick(obj: Any, names: tuple[str, ...]) -> dict[str, Any]:
         return {name: obj.model_dump(mode="json", include={name}).get(name) for name in names}
 
@@ -381,8 +383,12 @@ def schema_fingerprint(model: SynthesizedModel) -> str:
                        for e in model.entities), key=lambda e: e["entity_name"])
     relationships = sorted((pick(r, _RELATIONSHIP_FIELDS) for r in model.relationships),
                            key=lambda r: json.dumps(r, sort_keys=True))
-    canonical = json.dumps({"entities": entities, "relationships": relationships}, sort_keys=True)
-    return hashlib.sha256(canonical.encode()).hexdigest()
+    return {"entities": entities, "relationships": relationships}
+
+
+def schema_fingerprint(model: SynthesizedModel) -> str:
+    """A digest of ``model``'s :func:`schema_content`."""
+    return hashlib.sha256(json.dumps(schema_content(model), sort_keys=True).encode()).hexdigest()
 
 
 def model_state(row: DataModel | None, model: SynthesizedModel | None) -> str | None:
@@ -395,7 +401,7 @@ def model_state(row: DataModel | None, model: SynthesizedModel | None) -> str | 
     return schema_fingerprint(model)
 
 
-def _covered(loaded: Loaded) -> dict[str, object]:
+def covered(loaded: Loaded) -> dict[str, object]:
     """What an approval covers: the document's version and each model's schema."""
     return {"document": loaded.document.version,
             "source": model_state(loaded.source_row, loaded.source),
@@ -425,7 +431,7 @@ class Standing:
 
 
 def standing_of(covered: dict[str, object], rows: list[MappingDecision]) -> Standing:
-    """The standing at ``covered`` (:func:`_covered`), given the document's
+    """The standing at ``covered`` (:func:`covered`), given the document's
     decisions (:func:`decisions`). The latest approval is the one with the
     highest ``sequence``, assigned under the document's row lock: the clock
     cannot order them, because two can share a timestamp."""
@@ -467,6 +473,41 @@ async def lock(session: AsyncSession, document: MappingDocument) -> MappingDocum
         .with_for_update().execution_options(populate_existing=True))).scalar_one()
 
 
+@dataclass(frozen=True)
+class Approvable:
+    """What :func:`check_approval` allowed, and what it read to decide."""
+
+    settlement: separation.Settlement
+    completeness: str
+    covers: dict[str, object]
+    #: How many approvals the document already has.
+    approvals: int
+
+
+async def check_approval(session: AsyncSession, loaded: Loaded, approver_id: uuid.UUID, *,
+                         single_operator_exception: bool = False) -> Approvable:
+    """Allow ``approver_id`` to approve the document as it stands, or raise.
+
+    Everything but the role, which is the route's. :func:`approve` calls it
+    under the document's lock; the mapping page's list of what may be done
+    calls it to read, so the two cannot disagree.
+    """
+    document = loaded.document
+    rep = loaded.report()
+    if not rep.complete:
+        raise Refused(f"the document is not complete ({rep.pending} pending, {rep.silent} silent, "
+                      f"{rep.in_drift + rep.orphaned} in drift): approve it once every target column is decided")
+    rows = await decisions(session, document.document_id)
+    covers = covered(loaded)
+    current = standing_of(covers, rows)
+    if current.approved:
+        assert current.approval is not None
+        raise Refused(f"already approved at version {document.version} by {current.approval.decided_by_email}")
+    settlement = await separation.check_mapping_approval(session, document, rows, approver_id,
+                                                         single_operator_exception=single_operator_exception)
+    return Approvable(settlement, rep.summary(), covers, sum(r.decision == "document_approved" for r in rows))
+
+
 async def approve(session: AsyncSession, loaded: Loaded, actor: Actor, *,
                   single_operator_exception: bool = False) -> MappingDecision:
     """Approve the document as it stands: an approver who did not shape it.
@@ -478,8 +519,9 @@ async def approve(session: AsyncSession, loaded: Loaded, actor: Actor, *,
     that replaces it sees the refusal disappear.
 
     Writes a ``document_approved`` decision recording what it covers (the
-    document's version and each model's schema fingerprint, with the model
-    versions for reference), without moving the document's version, which
+    document's version and each model's schema fingerprint, with the schema
+    content behind it so that a later lapse can name what changed, and the
+    model versions), without moving the document's version, which
     would lapse it at once; then the document's approval columns, the audit
     event, and a
     recorded exception when the approval is single-operator. The columns
@@ -487,27 +529,20 @@ async def approve(session: AsyncSession, loaded: Loaded, actor: Actor, *,
     (:func:`standing`), never read from them.
     """
     document = loaded.document
-    rep = loaded.report()
-    if not rep.complete:
-        raise Refused(f"the document is not complete ({rep.pending} pending, {rep.silent} silent, "
-                      f"{rep.in_drift + rep.orphaned} in drift): approve it once every target column is decided")
-    rows = await decisions(session, document.document_id)
-    covered = _covered(loaded)
-    current = standing_of(covered, rows)
-    if current.approved:
-        assert current.approval is not None
-        raise Refused(f"already approved at version {document.version} by {current.approval.decided_by_email}")
-    settlement = await separation.check_mapping_approval(session, document, rows, actor.user_id,
-                                                         single_operator_exception=single_operator_exception)
+    allowed = await check_approval(session, loaded, actor.user_id,
+                                   single_operator_exception=single_operator_exception)
+    settlement = allowed.settlement
     row = MappingDecision(
         decision_id=uuid.uuid4(), workspace_id=document.workspace_id, document_id=document.document_id,
         entry_id=None, proposal_id=None, mapping_key=None, decision="document_approved",
         decided_by_user_id=actor.user_id, decided_by_email=actor.email,
-        evidence={"sequence": sum(r.decision == "document_approved" for r in rows) + 1, "covers": covered,
+        evidence={"sequence": allowed.approvals + 1, "covers": allowed.covers,
+                  "schemas": {"source": schema_content(loaded.source) if loaded.source is not None else None,
+                              "target": schema_content(loaded.target)},
                   "model_versions": {"source": loaded.source_row.version_number if loaded.source_row else None,
                                      "target": loaded.target_row.version_number},
                   "titles": _live_titles(document, loaded.source_row, loaded.target_row),
-                  "completeness": rep.summary(), "single_operator_exception": settlement.exception})
+                  "completeness": allowed.completeness, "single_operator_exception": settlement.exception})
     session.add(row)
     document.status, document.approved_by_user_id, document.approved_by_email = "approved", actor.user_id, actor.email
     document.approved_at = datetime.datetime.now(datetime.UTC)

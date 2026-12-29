@@ -245,17 +245,31 @@ open, that model's exports read draft. Whoever shaped a blocking decision cannot
 settle it, whatever their role. This is a process control, and people are
 compared by account: one person with two unlinked accounts counts as two, so
 give each person one account. Where nobody else could settle a decision, the one
-approver can ask for a single-operator exception, which is recorded. Decisions
-are available through the API (the API reference, "Decisions"); no screen shows
-them yet.
+approver can ask for a single-operator exception, which is recorded.
+
+Open **Decisions** from the home page. The list shows the *open* ones first,
+and can show the *blocking* ones, the *settled* ones or all of them. A
+decision's own page has its question, what it governs (each a link to the
+canvas), its evidence and every event, oldest first, with who said it and who
+entered it. A MEMBER can propose an answer, cite evidence, name the domain owner
+and record their decision there; an APPROVER can sign it off. The page offers
+only what the server would accept from you now, and says why when it would
+not. The single-operator exception appears only where nobody else could settle
+the decision, and has to be acknowledged first: it is **not an independent
+sign-off**, and is shown as that from then on. Model sign-off is not subject to
+separation of duties. Opening a decision, commenting, recording what someone
+else said, confirming it as that person, and superseding are done through the
+API (the API reference, "Decisions").
 
 **Taking decisions away as a file.** Anyone who is a member of the workspace
 can export one decision, or all of them, as Markdown to read or JSON to
 process. Each file holds the question, the proposals, the evidence, who decided
 and who signed off, any single-operator exception (labelled "not an independent
-sign-off"), and every event in order. For a **workshop agenda**, export with
-`scope=open`: only the decisions still open, blocking ones first, then the
-oldest. With an API key, made by an administrator:
+sign-off"), and every event in order. **Export decisions** on the Decisions page
+takes them all, and **Export this decision** on a decision's page takes that one.
+**Workshop agenda** takes only the decisions still open, blocking ones first,
+then the oldest. A script can do the same with an API key, made by an
+administrator; `scope=open` is the agenda:
 
 ```bash
 curl -H "X-API-Key: $MODELBOX_KEY" -o agenda.md \
@@ -539,9 +553,17 @@ the mapping changes or the schema of either model changes (a table, column,
 type, key or constraint), and the export says which; renaming a model does not
 lapse it. An approved export keeps the model titles it was approved with, and
 notes a model renamed since, for example "(target model since retitled to
-Sales orders)". Approval is available through the API
-(`POST /api/v1/mappings/{document_id}/approve`); the mapping panel does not
-offer it yet.
+Sales orders)".
+
+Approve it in the **Approval** section of the mapping, in the panel or on the
+mapping's own page (**Open on its own page**). The section offers **Approve this
+mapping** only when the server would accept it from you, and otherwise says why.
+Where the single-operator exception applies, you acknowledge first that it is
+not an independent sign-off. When an approval has lapsed, a banner says so:
+"Returned to draft on 28 December 2026: orders.total changed type (NUMERIC(10, 2) to
+INT)", with a link to the change and who made it. If several things changed, it
+lists each. For an approval given on v1.14.2 or earlier it names which model
+changed, not the column, and where the records do not hold the date it says so.
 
 **API:** `/api/v1/model/{id}/mappings` and `/api/v1/mappings/{document_id}/…`
 (the API reference lists every route).

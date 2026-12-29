@@ -14,7 +14,11 @@ import CanvasByIdPage from './page';
 
 const { getModel } = vi.hoisted(() => ({ getModel: vi.fn() }));
 vi.mock('@/lib/api', () => ({ getModel }));
-vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'm42' }) }));
+const at = vi.hoisted(() => ({ search: '' }));
+vi.mock('next/navigation', () => ({
+  useParams: () => ({ id: 'm42' }),
+  useSearchParams: () => new URLSearchParams(at.search),
+}));
 vi.mock('@/app/canvas/page', () => ({ default: () => <p>canvas workspace</p> }));
 
 const MODEL: SynthesizeResponse = {
@@ -29,6 +33,7 @@ const MODEL: SynthesizeResponse = {
 
 beforeEach(() => {
   getModel.mockReset();
+  at.search = '';
   useCanvasStore.getState().reset();
 });
 
@@ -51,6 +56,22 @@ describe('/canvas/<id>', () => {
     expect(await screen.findByText('canvas workspace')).toBeInTheDocument();
     expect(getModel).not.toHaveBeenCalled();
     expect(useCanvasStore.getState().nodes[0]!.data.columns[0]!.description).toBe('edited');
+  });
+
+  it('opens at the column a link names, or its table once the column is gone', async () => {
+    getModel.mockResolvedValue(structuredClone(MODEL));
+    at.search = 'table=customer&column=id';
+    const { unmount } = render(<CanvasByIdPage />);
+    await screen.findByText('canvas workspace');
+    expect(useCanvasStore.getState().selectedColumn).toEqual({ entityName: 'customer', columnName: 'id' });
+    unmount();
+
+    useCanvasStore.getState().reset();
+    at.search = 'table=customer&column=dropped';
+    render(<CanvasByIdPage />);
+    await screen.findByText('canvas workspace');
+    expect(useCanvasStore.getState().selectedColumn).toBeNull();
+    expect(useCanvasStore.getState().selectedNodeId).toBe('customer');
   });
 
   it('says so when the model cannot be opened', async () => {

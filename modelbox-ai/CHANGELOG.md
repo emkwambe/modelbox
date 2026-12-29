@@ -10,7 +10,18 @@ No required configuration change. **Compatibility:** a provider's redirect is no
 followed, so a `base_url` in your router file must be the provider's own address; no AI task runs if `DISABLE_AIOHTTP_TRANSPORT` is set; and Snowflake DDL spells
 three timestamp types differently (below).
 
-- **Decision export (API):** one decision, or every decision in a workspace, as Markdown or
+- **Decisions on screen:** a list filtered by open, blocking and settled, and a page for each
+  decision with its full history, where people propose, cite evidence, name the domain
+  owner, decide and sign off. Each page offers only what the server would accept from the
+  person signed in, and says why when it would not. Opening a decision is still done
+  through the API.
+- **Mapping approval on screen:** approve in the mapping panel or on the mapping's own page,
+  or under the recorded single-operator exception, shown as "not an independent sign-off".
+  When an approval lapses, a banner names the column, what changed, the date and who
+  changed it, with a link. Approvals given on v1.14.2 or earlier name only the model.
+- **API:** `GET /decisions/{id}/actions` and `GET /mappings/{id}/actions` say what the caller
+  may do now; a decision has `is_open`, and a mapping has `lapse`.
+- **Decision export:** one decision, or every decision in a workspace, as Markdown or
   JSON, with its proposals, evidence, sign-off and full event history. Any member of the
   workspace can export. With `scope=open` it is a workshop agenda: the open decisions,
   blocking first, then oldest.

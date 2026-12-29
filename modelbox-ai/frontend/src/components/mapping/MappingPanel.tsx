@@ -11,17 +11,24 @@
  * only when a person accepts it, or writes an entry of their own; the server
  * records who, when and what was shown. A VIEWER sees the document and no
  * controls; the server refuses them too.
+ *
+ * With `documentId` it shows that one mapping, whatever is on the canvas:
+ * the mapping's own page.
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 
+import MappingApproval, { rowAnchor } from '@/components/mapping/MappingApproval';
 import {
   acceptProposal,
+  approveMapping,
   authorEntry,
   createMapping,
   exportMapping,
   getLineage,
   getMapping,
+  getMappingActions,
   getModel,
   listMappings,
   listModels,
@@ -35,6 +42,7 @@ import { ROLE_LADDER } from '@/lib/roles';
 import type { Role } from '@/lib/roles';
 import { useCanvasStore } from '@/store/canvasStore';
 import { color, radius, semantic, space, type } from '@/styles/tokens';
+import type { Offer } from '@/types/decision';
 import type {
   ColumnPick,
   EntryKind,
@@ -92,12 +100,18 @@ interface Draft {
   rule: string;
 }
 
-export default function MappingPanel({ onClose }: { onClose: () => void }) {
-  const modelId = useCanvasStore((s) => s.modelId);
-  const workspaceId = useCanvasStore((s) => s.workspaceId);
+/** On the canvas, closable; or one document, on its own page. */
+type MappingPanelProps = { onClose: () => void; documentId?: undefined } | { documentId: string; onClose?: undefined };
+
+export default function MappingPanel({ onClose, documentId: only }: MappingPanelProps) {
+  const canvasModelId = useCanvasStore((s) => s.modelId);
+  const canvasWorkspaceId = useCanvasStore((s) => s.workspaceId);
 
   const [documents, setDocuments] = useState<MappingDocument[]>([]);
   const [report, setReport] = useState<MappingReport | null>(null);
+  const modelId = only ? null : canvasModelId;
+  const workspaceId = only ? (report?.document.workspace_id ?? null) : canvasWorkspaceId;
+  const [approval, setApproval] = useState<Offer | null>(null);
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [sourceColumns, setSourceColumns] = useState<ColumnPick[]>([]);
   const [role, setRole] = useState<Role | null>(null);
@@ -113,8 +127,12 @@ export default function MappingPanel({ onClose }: { onClose: () => void }) {
   const documentId = report?.document.document_id ?? null;
 
   const loadDocuments = useCallback(async () => {
-    if (!modelId) return;
     try {
+      if (only) {
+        setReport(await getMapping(only));
+        return;
+      }
+      if (!modelId) return;
       const listed = await listMappings(modelId);
       setDocuments(listed);
       const first = listed[0];
@@ -124,11 +142,24 @@ export default function MappingPanel({ onClose }: { onClose: () => void }) {
     }
     // `report` is read once to pick the first document; reloading on it would loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modelId]);
+  }, [modelId, only]);
 
   useEffect(() => {
     void loadDocuments();
   }, [loadDocuments]);
+
+  // Asked again whenever the document is: any change to it can change the answer.
+  useEffect(() => {
+    if (!report) return undefined;
+    let live = true;
+    setApproval(null);
+    getMappingActions(report.document.document_id)
+      .then((actions) => live && setApproval(actions.approve))
+      .catch((e) => live && setError(errMessage(e, 'Whether you may approve it could not be read.')));
+    return () => {
+      live = false;
+    };
+  }, [report]);
 
   useEffect(() => {
     if (!workspaceId) return;
@@ -206,27 +237,61 @@ export default function MappingPanel({ onClose }: { onClose: () => void }) {
 
   const counts = report?.completeness;
   const sourceOptions = useMemo(() => sourceColumns.map(columnLabel), [sourceColumns]);
+  // The page's own heading, or a panel's title beside the canvas.
+  const Title = only ? 'h1' : 'div';
 
   return (
-    <section aria-label="Source-to-target mapping" style={container}>
+    <section className="mb-page" aria-label="Source-to-target mapping" style={container}>
+      {/* Outside the scrolling body, so the counts are always in view. */}
       <div style={header}>
         <div>
-          <div style={title}>Mapping{report ? `: ${report.document.title}` : ''}</div>
+          <Title style={title}>Mapping{report ? `: ${report.document.title}` : ''}</Title>
           <div role="status" style={meta}>
-            {counts ? counts.summary : documents.length ? 'Loading…' : 'No mapping into this model yet.'}
+            {counts ? counts.summary : only || documents.length ? 'Loading…' : 'No mapping into this model yet.'}
           </div>
           {counts && (
             <div aria-label="Completeness" style={{ ...meta, color: counts.complete ? semantic.validated.onLight : semantic.breaking.onLight }}>
               {counts.complete ? 'Complete' : 'Not complete: pending, silent and drifted columns need a person'}
             </div>
           )}
+          {report && (
+            <div style={meta}>
+              {only ? (
+                <Link href={`/canvas/${report.document.target_model_id}`} style={link}>
+                  Open the target model on the canvas
+                </Link>
+              ) : (
+                <Link href={`/mappings/${report.document.document_id}`} style={link}>
+                  Open on its own page
+                </Link>
+              )}
+            </div>
+          )}
         </div>
-        <button type="button" onClick={onClose} aria-label="Close mapping" style={closeBtn}>
-          ✕
-        </button>
+        {onClose && (
+          <button type="button" onClick={onClose} aria-label="Close mapping" style={closeBtn}>
+            ✕
+          </button>
+        )}
       </div>
 
       <div style={body}>
+        {error && (
+          <p role="alert" style={{ ...note, color: semantic.breaking.onLight }}>
+            {error}
+          </p>
+        )}
+
+        {report && (
+          <MappingApproval
+            document={report.document}
+            lapse={report.lapse ?? null}
+            offer={approval}
+            busy={busy}
+            onApprove={(exception) => void run(() => approveMapping(report.document.document_id, exception))}
+          />
+        )}
+
         <div style={toolbar}>
           {documents.length > 0 && (
             <label style={fieldStyle}>
@@ -266,7 +331,7 @@ export default function MappingPanel({ onClose }: { onClose: () => void }) {
           )}
         </div>
 
-        {canDecide && (
+        {canDecide && !only && (
           <div aria-label="New mapping" style={toolbar}>
             <select aria-label="Source model" value={newSource} onChange={(e) => setNewSource(e.target.value)} style={input}>
               <option value="">Map from…</option>
@@ -283,12 +348,6 @@ export default function MappingPanel({ onClose }: { onClose: () => void }) {
           </div>
         )}
         {!canDecide && role !== null && <p style={note}>Only a member or above can propose or decide mappings.</p>}
-
-        {error && (
-          <p role="alert" style={{ ...note, color: semantic.breaking.onLight }}>
-            {error}
-          </p>
-        )}
 
         {lineage && (
           <div aria-label="Lineage" style={box}>
@@ -319,7 +378,7 @@ export default function MappingPanel({ onClose }: { onClose: () => void }) {
             const label = columnLabel(row.target);
             const draft = draftFor(row);
             return (
-              <li key={rowKey(row)} style={rowStyle}>
+              <li key={rowKey(row)} id={rowAnchor(row.target.entity, row.target.column)} style={rowStyle}>
                 <div style={rowHead}>
                   <strong style={{ flex: 1 }}>
                     {label} <span style={meta}>{row.target.type ?? ''}</span>
@@ -435,7 +494,9 @@ const header: React.CSSProperties = {
   borderBottom: `1px solid ${color.neutral[200]}`,
 };
 
-const title: React.CSSProperties = { fontSize: type.h3.size, fontWeight: type.h3.weight };
+const title: React.CSSProperties = { fontSize: type.h3.size, fontWeight: type.h3.weight, margin: 0 };
+
+const link: React.CSSProperties = { color: color.blue };
 
 const meta: React.CSSProperties = { fontSize: type.caption.size, color: color.neutral[600], marginTop: space.xs };
 
@@ -449,7 +510,7 @@ const body: React.CSSProperties = {
 
 const toolbar: React.CSSProperties = { display: 'flex', alignItems: 'flex-end', gap: space.sm, flexWrap: 'wrap' };
 
-const fieldStyle: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: space.xs };
+const fieldStyle: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: space.xs, maxWidth: '100%' };
 
 const labelStyle: React.CSSProperties = {
   fontSize: type.uiXSmall.size,
@@ -460,6 +521,7 @@ const labelStyle: React.CSSProperties = {
 const note: React.CSSProperties = { fontSize: type.uiSmall.size, color: color.neutral[600], margin: 0 };
 
 const input: React.CSSProperties = {
+  maxWidth: '100%',
   padding: `${space.xs}px ${space.sm}px`,
   borderRadius: radius.md,
   border: `1px solid ${color.neutral[300]}`,
