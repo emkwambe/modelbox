@@ -64,10 +64,10 @@ data — is local computation and sends no prompt.
 requirements text, and may send a second request with the drafted model and the
 linter's findings on it. A transform sends the names and kinds of the model's
 tables and the names of their columns. The tutor sends the conversation and the
-names of the tables on the canvas. **The appliance does not read your rows, so
-it cannot put them in a prompt:** a DDL import reads a file of definitions, and
-reverse-engineering reads the database's catalogue, not table contents. Text a
-person types is sent as typed, so keep data values out of it.
+names of the tables on the canvas. **None of these takes anything from a row in
+an imported file or a database:** they read the model, which holds definitions,
+and reverse-engineering reads the database's catalogue, not table contents. Text
+a person types is sent as typed, so keep data values out of it.
 
 > **Nothing reaches a provider without being recorded first (PL-008).** This is
 > structural, not a matter of remembering to log: no module outside the gateway
