@@ -226,6 +226,14 @@ describe('approval', () => {
     expect(target).toHaveTextContent('dim_employee.email');
   });
 
+  it('gives the server’s reason when it cannot name the column', async () => {
+    withRole('MEMBER');
+    const why = 'source model schema changed. Which column is not known: this approval kept a fingerprint';
+    api.getMapping.mockResolvedValue(report({ lapse: { ...LAPSE, changes: [], unexplained: [why] } }));
+    render(<MappingPanel onClose={() => {}} />);
+    expect(await screen.findByText(`${why}.`)).toBeInTheDocument();
+  });
+
   it('states the three limits of separation of duties beside it', async () => {
     withRole('VIEWER');
     render(<MappingPanel onClose={() => {}} />);

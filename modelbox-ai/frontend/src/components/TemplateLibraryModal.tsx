@@ -58,7 +58,7 @@ export default function TemplateLibraryModal({
 
   return (
     <Modal
-      title="📚 Business Requirements Library"
+      title="Business Requirements Library"
       description="Start from a gold-standard reference architecture."
       onClose={onClose}
       width="min(920px, 100%)"

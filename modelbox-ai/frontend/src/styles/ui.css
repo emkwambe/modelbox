@@ -62,6 +62,11 @@
     color 120ms ease;
 }
 
+/* A link drawn as a button (`LinkButton`). */
+a.mb-btn {
+  text-decoration: none;
+}
+
 .mb-btn--sm {
   padding: var(--mb-btn-pad-sm);
   font-size: var(--mb-type-caption-size);

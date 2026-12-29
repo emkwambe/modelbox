@@ -87,17 +87,23 @@ function ERDCanvasInner() {
       <Controls />
       <MiniMap pannable zoomable />
       <ControlPanel />
-      <ValidationPanel />
     </ReactFlow>
   );
 }
 
-/** Public canvas component — provides the React Flow context. */
-export default function ERDCanvas() {
+/**
+ * Public canvas component — provides the React Flow context. `children` are
+ * the editors that float over the drawing; the validation bar is below both.
+ */
+export default function ERDCanvas({ children }: { children?: React.ReactNode }) {
   return (
-    <div style={{ width: '100%', height: '100%' }}>
+    <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column' }}>
       <ReactFlowProvider>
-        <ERDCanvasInner />
+        <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
+          <ERDCanvasInner />
+          {children}
+        </div>
+        <ValidationPanel />
       </ReactFlowProvider>
       <RelationshipColumnsModal />
     </div>

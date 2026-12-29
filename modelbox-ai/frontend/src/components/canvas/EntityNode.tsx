@@ -307,16 +307,18 @@ function EntityNode({ data, selected }: NodeProps<EntityNodeType>) {
                   </span>
                 )}
               </span>
-              {col.is_metric ? (
-                <span
-                  title={`Measure (${col.aggregation ?? 'SUM'})`}
-                  style={{ color: color.blue, fontWeight: 700, fontSize: 11 }}
-                >
-                  Σ {(col.aggregation ?? 'SUM').toUpperCase()}
-                </span>
-              ) : (
+              {/* The type is a fact about the column, and stays when it is a measure. */}
+              <span style={{ display: 'flex', gap: 8, whiteSpace: 'nowrap' }}>
                 <span style={{ color: TYPE_COLOR }}>{col.data_type}</span>
-              )}
+                {col.is_metric && (
+                  <span
+                    title={`Measure (${col.aggregation ?? 'SUM'})`}
+                    style={{ color: color.blue, fontWeight: 700, fontSize: 11 }}
+                  >
+                    Σ {(col.aggregation ?? 'SUM').toUpperCase()}
+                  </span>
+                )}
+              </span>
             </li>
           );
         })}

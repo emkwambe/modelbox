@@ -139,6 +139,10 @@ describe('the decision page', () => {
     render(<DecisionPage />);
     const button = await screen.findByRole('button', { name: 'Sign off under the exception' });
     expect(button).toBeDisabled();
+    // Before it is used: that it is recorded, and what as. The third limit's own words.
+    const notice = screen.getByRole('group', { name: 'Single-operator exception' });
+    expect(notice).toHaveTextContent('The act is recorded and labelled “not an independent sign-off”');
+    expect(DUTIES_LIMITS[2]).toContain('the act is recorded and labelled "not an independent sign-off"');
     expect(screen.queryByRole('button', { name: 'Sign off' })).toBeNull();
     fireEvent.click(screen.getByLabelText('I understand this is not an independent sign-off.'));
     fireEvent.click(button);

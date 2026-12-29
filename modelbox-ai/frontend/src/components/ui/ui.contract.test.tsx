@@ -27,6 +27,7 @@ const FIXTURES: Record<string, ReactElement> = {
   Button: <UI.Button>Save</UI.Button>,
   CloseButton: <UI.CloseButton />,
   ErrorState: <UI.ErrorState>The backend is unreachable.</UI.ErrorState>,
+  LinkButton: <UI.LinkButton href="/import">Import</UI.LinkButton>,
   LoadingState: <UI.LoadingState />,
   Field: (
     <UI.Field label="Workspace">

@@ -8,7 +8,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
-import { AUTH_BADGE_RESERVE } from '@/components/auth/AuthBadge';
+import { AUTH_BADGE_CLEARANCE } from '@/components/auth/AuthBadge';
 import { color, radius, semantic, space, type } from '@/styles/tokens';
 
 /** A header button that opens a side panel (tokens only: this page's type budget is fixed). */
@@ -36,6 +36,7 @@ import DiffPanel from '@/components/migration/DiffPanel';
 import ExportPanel from '@/components/editor/ExportPanel';
 import { deleteModel, saveGraph, updateModel } from '@/lib/api';
 import { errMessage } from '@/lib/errors';
+import { validationHeadline } from '@/lib/findings';
 import { StatusText, toneColor, toneTint } from '@/components/ui';
 import { useUnsavedChangesGuard } from '@/lib/useUnsavedChangesGuard';
 import { useCanvasStore } from '@/store/canvasStore';
@@ -68,18 +69,13 @@ export default function CanvasPage() {
   // page reads as five broken buttons.
   const isReferenceModel = entityCount > 0 && !modelId;
 
-  const issueCount = validation?.issues.length ?? 0;
   // The header is a white bar, so the on-light variants apply. `#16a34a` — the
   // value this used before — measures 3.30:1 on white and failed the contrast
   // floor while looking, to a sighted reviewer on a good monitor, entirely fine.
-  const validStatus = validation
-    ? validation.is_valid
-      ? { label: '✓ Valid', color: semantic.validated.onLight }
-      : {
-          label: `⚠ ${issueCount} issue${issueCount === 1 ? '' : 's'}`,
-          color: semantic.breaking.onLight,
-        }
-    : null;
+  const validStatus = validation && {
+    label: validationHeadline(validation),
+    color: validation.is_valid ? semantic.validated.onLight : semantic.breaking.onLight,
+  };
 
   /*
    * All three of these were `try`/`finally` with no `catch`, so a failed save
@@ -163,15 +159,18 @@ export default function CanvasPage() {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '10px 16px',
-          // Reserve space on the right for the fixed AuthBadge overlay. The
-          // badge declares how much it needs; do not restate the number here.
-          paddingRight: AUTH_BADGE_RESERVE,
+          flexWrap: 'wrap',
+          gap: space.sm,
+          paddingBottom: 10,
+          paddingLeft: space.lg,
+          // Clear of the fixed AuthBadge overlay, which declares how much it
+          // needs; do not restate the number here.
+          ...AUTH_BADGE_CLEARANCE,
           borderBottom: `1px solid ${color.neutral[200]}`,
           background: color.white,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 12 }}>
           <Link
             href="/"
             style={{ fontWeight: 700, textDecoration: 'none', color: color.neutral[900] }}
@@ -200,7 +199,7 @@ export default function CanvasPage() {
             </span>
           )}
         </div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
           {/*
             Announced, not just shown. `StatusText` derives `role="alert"` from
             the tone, so a save that fails while the user is looking elsewhere
@@ -376,7 +375,7 @@ export default function CanvasPage() {
           </span>
           {sourcePrompt && (
             <Link
-              href="/"
+              href="/#synthesize"
               style={{
                 marginLeft: 'auto',
                 padding: '4px 12px',
@@ -396,9 +395,10 @@ export default function CanvasPage() {
 
       <div style={{ display: 'flex', flex: 1, minHeight: 0 }}>
         <div style={{ flex: 1, minWidth: 0, position: 'relative' }}>
-          <ERDCanvas />
-          <ColumnSemanticEditor />
-          <EntitySettingsEditor />
+          <ERDCanvas>
+            <ColumnSemanticEditor />
+            <EntitySettingsEditor />
+          </ERDCanvas>
         </div>
         {showDiff && (
           <div style={{ width: '45%', minWidth: 380, maxWidth: 720 }}>

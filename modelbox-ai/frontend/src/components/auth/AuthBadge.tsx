@@ -44,6 +44,16 @@ const AUTH_BADGE_RIGHT = 12;
  */
 export const AUTH_BADGE_RESERVE = AUTH_BADGE_WIDTH + AUTH_BADGE_RIGHT + 12;
 
+/**
+ * Padding for a full-width header under the badge: beside it on a wide screen,
+ * and below it on one too narrow for both. `clamp` picks one or the other at
+ * 900 px, because an inline style cannot hold a media query.
+ */
+export const AUTH_BADGE_CLEARANCE = {
+  paddingTop: 'clamp(10px, calc((900px - 100vw) * 1000), 48px)',
+  paddingRight: `clamp(16px, calc((100vw - 900px) * 1000), ${AUTH_BADGE_RESERVE}px)`,
+} as const;
+
 export default function AuthBadge() {
   const token = useAuthStore((s) => s.token);
   const email = useAuthStore((s) => s.email);
@@ -122,9 +132,7 @@ export default function AuthBadge() {
     cursor: 'pointer',
   };
 
-  const activeRole = workspaces.find(
-    (w) => w.workspace_id === activeWorkspaceId,
-  )?.role;
+  const active = workspaces.find((w) => w.workspace_id === activeWorkspaceId);
 
   return (
     <>
@@ -143,7 +151,7 @@ export default function AuthBadge() {
                 value={activeWorkspaceId ?? ''}
                 onChange={(e) => setActiveWorkspace(e.target.value)}
                 aria-label="Active workspace"
-                title={activeRole ? `Role: ${activeRole}` : undefined}
+                title={active ? `${active.name}, your role: ${active.role}` : undefined}
                 style={{
                   ...btn,
                   maxWidth: 200,
@@ -176,7 +184,7 @@ export default function AuthBadge() {
               }}
               title={email ?? undefined}
             >
-              🔒 {email}
+              {email}
             </span>
             <button
               type="button"

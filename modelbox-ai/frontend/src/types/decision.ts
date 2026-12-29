@@ -21,6 +21,28 @@ export interface DecisionActions {
   sign_off: Offer;
 }
 
+/** What the caller may start in a workspace. */
+export interface WorkspaceActions {
+  open_decision: Offer;
+  import_schema: Offer;
+  synthesize: Offer;
+  test_provider: Offer;
+}
+
+/** What a question is about: a whole model, one of its tables, or a column. */
+export interface GovernedElement {
+  model_id: string;
+  entity_name: string | null;
+  column_name: string | null;
+}
+
+export interface NewDecision {
+  question: string;
+  blocking: boolean;
+  domain_owner: string | null;
+  elements: GovernedElement[];
+}
+
 export interface DecisionElement {
   model_id: string;
   entity_name: string | null;

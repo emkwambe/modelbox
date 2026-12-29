@@ -53,7 +53,6 @@ import { SRC, relative, sources, stripComments } from '@/test/sourceWalk';
  */
 const BUDGET: Readonly<Record<string, number>> = {
   'app/trainer/page.tsx': 36,
-  'app/page.tsx': 26,
   'components/canvas/ColumnSemanticEditor.tsx': 25,
   'app/settings/api-keys/page.tsx': 19,
   'components/migration/DiffPanel.tsx': 18,
@@ -66,7 +65,6 @@ const BUDGET: Readonly<Record<string, number>> = {
   'components/canvas/EntitySettingsEditor.tsx': 10,
   'components/editor/ExportPanel.tsx': 8,
   'app/docs/page.tsx': 7,
-  'components/canvas/ValidationPanel.tsx': 6,
   'app/global-error.tsx': 5,
   'components/auth/AuthModal.tsx': 3,
   'components/auth/AuthBadge.tsx': 3,

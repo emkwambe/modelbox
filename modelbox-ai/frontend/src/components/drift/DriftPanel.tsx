@@ -31,8 +31,16 @@ function sourceLine(s: DriftSource): string {
   return `${parts.join(', ')} — ${s.statement}`;
 }
 
-export default function DriftPanel({ onClose }: { onClose: () => void }) {
-  const modelId = useCanvasStore((s) => s.modelId);
+interface DriftPanelProps {
+  /** The model compared. Left out, the one open on the canvas. */
+  model?: string;
+  /** Left out on a page of its own, where there is nothing to close. */
+  onClose?: () => void;
+}
+
+export default function DriftPanel({ model, onClose }: DriftPanelProps) {
+  const onCanvas = useCanvasStore((s) => s.modelId);
+  const modelId = model ?? onCanvas;
   const [dialects, setDialects] = useState<ImportDialectInfo[]>([]);
   const [dialect, setDialect] = useState('');
   const [file, setFile] = useState<File | null>(null);
@@ -70,9 +78,11 @@ export default function DriftPanel({ onClose }: { onClose: () => void }) {
     <section aria-label="Drift report" style={container}>
       <div style={header}>
         <div style={title}>Drift report</div>
-        <button type="button" onClick={onClose} aria-label="Close drift report" style={closeBtn}>
-          ✕
-        </button>
+        {onClose && (
+          <button type="button" onClick={onClose} aria-label="Close drift report" style={closeBtn}>
+            ✕
+          </button>
+        )}
       </div>
 
       <div style={body}>

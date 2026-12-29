@@ -12,10 +12,11 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 
+import ModelsTable from '@/components/ModelsTable';
+import { heading, link, page } from '@/components/decisions/styles';
 import { ErrorState, LoadingState } from '@/components/ui';
 import { listModels } from '@/lib/api';
 import { errMessage } from '@/lib/errors';
-import { color, space } from '@/styles/tokens';
 import type { ModelInfo } from '@/types/schema';
 
 export default function ModelsPage() {
@@ -39,39 +40,28 @@ export default function ModelsPage() {
   }, []);
 
   return (
-    <main style={{ maxWidth: 880, margin: '0 auto', padding: space.xl }}>
-      <h1>Models</h1>
+    <main className="mb-page" style={page}>
+      <Link href="/" style={link}>
+        ← ModelBox AI
+      </Link>
+      <h1 style={heading}>Models</h1>
       {error && <ErrorState title="Models unavailable">{error}</ErrorState>}
       {!error && models === null && <LoadingState label="Loading models…" />}
       {models !== null && models.length === 0 && (
         <p>
-          No saved models yet. <Link href="/">Synthesize one</Link> or{' '}
-          <Link href="/import">import a DDL file</Link>.
+          No saved models yet.{' '}
+          <Link href="/import" style={link}>
+            Import a schema export
+          </Link>{' '}
+          or{' '}
+          <Link href="/" style={link}>
+            synthesize one
+          </Link>
+          .
         </p>
       )}
       {models !== null && models.length > 0 && (
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead>
-            <tr>
-              <th style={{ textAlign: 'left' }}>Title</th>
-              <th style={{ textAlign: 'left' }}>Paradigm</th>
-              <th style={{ textAlign: 'left' }}>Dialect</th>
-              <th style={{ textAlign: 'right' }}>Version</th>
-            </tr>
-          </thead>
-          <tbody>
-            {models.map((m) => (
-              <tr key={m.model_id} style={{ borderTop: `1px solid ${color.neutral[200]}` }}>
-                <td style={{ padding: `${space.sm}px 0` }}>
-                  <Link href={`/canvas/${m.model_id}`}>{m.title}</Link>
-                </td>
-                <td>{m.current_paradigm ?? '—'}</td>
-                <td>{m.target_dialect}</td>
-                <td style={{ textAlign: 'right' }}>{m.version_number}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <ModelsTable models={models} />
       )}
     </main>
   );

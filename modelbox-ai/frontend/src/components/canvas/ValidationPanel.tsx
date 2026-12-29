@@ -1,42 +1,26 @@
 'use client';
 
 /**
- * ValidationPanel — bottom-left overlay listing graph lint issues (FR-2.3).
+ * ValidationPanel: what the validator found, in a bar under the canvas (FR-2.3).
  *
- * Shows the current ValidationReport, a "Re-validate" trigger, and lets the
- * user click an issue to select + centre the offending entity node.
+ * The bar has a place of its own rather than floating over the canvas, where
+ * it covered tables and the zoom controls and was covered by the column
+ * editor. It opens to the list, which scrolls inside it; a structure that is
+ * not valid opens it unasked. A finding selects and centres its table.
  */
 
-import { Panel, useReactFlow } from '@xyflow/react';
+import { useState } from 'react';
+import { useReactFlow } from '@xyflow/react';
 
+import { Badge, Button } from '@/components/ui';
+import { validationHeadline } from '@/lib/findings';
 import { useCanvasStore } from '@/store/canvasStore';
-import { color, semantic, surface } from '@/styles/tokens';
+import { color, semantic, space, type } from '@/styles/tokens';
 
-// The panel sits on a white card, so both take the on-light variants. The
-// brand's Amber measures 2.15:1 on white — as a warning colour it would be
-// decoration rather than a signal.
-const SEVERITY_COLOR: Record<string, string> = {
-  error: semantic.breaking.onLight,
-  warning: semantic.preview.onLight,
-};
+/** Solid pills, white on the on-light tone. A severity with no tone is grey. */
+const SEVERITY_TONE = { error: 'breaking', warning: 'preview' } as const;
 
-/**
- * A severity this panel has no colour for.
- *
- * `neutral-500` rather than `neutral-400`: the fallback is the ground of a
- * solid white-on-colour pill, and white on `neutral-400` measures 2.56:1. An
- * unknown severity is the case nobody looks at, which is exactly where an
- * unreadable default survives.
- */
-const UNKNOWN_SEVERITY = color.neutral[500];
-
-/**
- * The panel's elevation. `#0000001a` was pure black at 10%; this is
- * `neutral-900` at the same alpha, matching the node shadows on the canvas
- * behind it. Three files now spell an elevation locally — if a fourth appears
- * it has earned a token rather than another copy.
- */
-const SHADOW = `0 4px 12px ${color.neutral[900]}1A`;
+const toneOf = (severity: string) => SEVERITY_TONE[severity as keyof typeof SEVERITY_TONE] ?? 'neutral';
 
 export default function ValidationPanel() {
   const validation = useCanvasStore((s) => s.validation);
@@ -46,10 +30,13 @@ export default function ValidationPanel() {
   const nodes = useCanvasStore((s) => s.nodes);
   const selectNode = useCanvasStore((s) => s.selectNode);
   const reactFlow = useReactFlow();
+  /** What the reader chose; until then the report decides. */
+  const [chosen, setChosen] = useState<boolean | null>(null);
 
   if (!validation) return null;
 
   const { is_valid: isValid, issues } = validation;
+  const open = issues.length > 0 && (chosen ?? !isValid);
 
   function focusEntity(entityName: string) {
     selectNode(entityName);
@@ -63,108 +50,84 @@ export default function ValidationPanel() {
   }
 
   return (
-    <Panel
-      position="bottom-left"
-      style={{
-        width: 340,
-        maxHeight: 260,
-        display: 'flex',
-        flexDirection: 'column',
-        background: color.white,
-        border: `1px solid ${color.neutral[200]}`,
-        borderRadius: 8,
-        boxShadow: SHADOW,
-        overflow: 'hidden',
-      }}
-    >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '8px 10px',
-          borderBottom: `1px solid ${color.neutral[100]}`,
-        }}
-      >
-        <strong
-          style={{
-            fontSize: 13,
-            // `#16a34a` and `#dc2626` — the two retired values named in
-            // `status-colour.test.tsx`, and the reason this panel was worth
-            // taking before the larger files. The green measured 3.30:1 on
-            // white, so the headline that says the graph is valid was the one
-            // line here that failed the contrast floor.
-            color: isValid ? semantic.validated.onLight : semantic.breaking.onLight,
-          }}
-        >
-          {isValid ? '✓ Graph valid' : `⚠ ${issues.length} issue(s)`}
+    <section aria-label="Validation" className="mb-page" style={panel}>
+      <div style={bar}>
+        <strong style={{ color: isValid ? semantic.validated.onLight : semantic.breaking.onLight }}>
+          {validationHeadline(validation)}
         </strong>
-        <button
-          type="button"
-          onClick={() => void validateModel()}
-          disabled={validating || !modelId}
-          style={{
-            padding: '3px 10px',
-            fontSize: 12,
-            border: `1px solid ${color.neutral[300]}`,
-            borderRadius: 6,
-            background: color.white,
-            cursor: validating || !modelId ? 'default' : 'pointer',
-          }}
-        >
-          {validating ? 'Checking…' : 'Re-validate'}
-        </button>
+        <div style={{ display: 'flex', gap: space.sm }}>
+          {issues.length > 0 && (
+            <Button size="sm" aria-expanded={open} onClick={() => setChosen(!open)}>
+              {open ? 'Hide findings' : 'Show findings'}
+            </Button>
+          )}
+          <Button size="sm" loading={validating} disabled={!modelId} onClick={() => void validateModel()}>
+            {validating ? 'Checking…' : 'Re-validate'}
+          </Button>
+        </div>
       </div>
-
-      <ul
-        style={{
-          listStyle: 'none',
-          margin: 0,
-          padding: 0,
-          overflowY: 'auto',
-        }}
-      >
-        {issues.length === 0 && (
-          <li style={{ padding: '10px', color: color.neutral[500], fontSize: 12 }}>
-            No issues detected.
-          </li>
-        )}
-        {issues.map((issue, idx) => {
-          // Renamed off `color`, which now shadows the token module inside this
-          // callback — the kind of collision that reads as a missing token
-          // rather than as a scope bug.
-          const severityColor = SEVERITY_COLOR[issue.severity] ?? UNKNOWN_SEVERITY;
-          const target = issue.entities[0];
-          return (
-            <li
-              key={`${issue.code}-${idx}`}
-              onClick={() => target && focusEntity(target)}
-              style={{
-                padding: '6px 10px',
-                borderBottom: `1px solid ${surface.page}`,
-                cursor: target ? 'pointer' : 'default',
-                fontSize: 12,
-              }}
-            >
-              <span
-                style={{
-                  display: 'inline-block',
-                  background: severityColor,
-                  color: color.white,
-                  borderRadius: 4,
-                  padding: '0 6px',
-                  fontSize: 10,
-                  fontWeight: 700,
-                  marginRight: 6,
-                }}
-              >
+      {open && (
+        <ul aria-label="Findings" style={list}>
+          {issues.map((issue, idx) => {
+            const target = issue.entities[0];
+            const pill = (
+              <Badge variant="solid" tone={toneOf(issue.severity)}>
                 {issue.code}
-              </span>
-              <span style={{ color: color.neutral[700] }}>{issue.message}</span>
-            </li>
-          );
-        })}
-      </ul>
-    </Panel>
+              </Badge>
+            );
+            return (
+              <li key={`${issue.code}-${idx}`} style={{ borderTop: `1px solid ${color.neutral[100]}` }}>
+                {target ? (
+                  <button type="button" onClick={() => focusEntity(target)} style={{ ...finding, cursor: 'pointer' }}>
+                    {pill}
+                    <span>{issue.message}</span>
+                  </button>
+                ) : (
+                  <div style={finding}>
+                    {pill}
+                    <span>{issue.message}</span>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }
+
+const panel: React.CSSProperties = {
+  flexShrink: 0,
+  maxHeight: '40%',
+  display: 'flex',
+  flexDirection: 'column',
+  background: color.white,
+  borderTop: `1px solid ${color.neutral[200]}`,
+  fontSize: type.uiSmall.size,
+};
+
+const bar: React.CSSProperties = {
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: space.sm,
+  padding: `${space.sm}px ${space.md}px`,
+};
+
+const list: React.CSSProperties = { listStyle: 'none', margin: 0, padding: 0, overflowY: 'auto', minHeight: 0 };
+
+const finding: React.CSSProperties = {
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'baseline',
+  gap: space.sm,
+  width: '100%',
+  padding: `${space.xs}px ${space.md}px`,
+  border: 'none',
+  background: 'transparent',
+  color: color.neutral[700],
+  font: 'inherit',
+  textAlign: 'left',
+};

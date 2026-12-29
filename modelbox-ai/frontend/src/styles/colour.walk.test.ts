@@ -75,9 +75,8 @@ const BUDGET: Readonly<Record<string, number>> = {
   // `#9333EA`, but that is an *entity type* accent — spending it on a library
   // button would conflate two vocabularies that happen to be the same hue.
   // Recorded per file so the shape of the decision is visible: it is one
-  // colour, one tint and one border, in five places.
+  // colour, one tint and one border, in four places.
   'app/canvas/page.tsx': 3,
-  'app/page.tsx': 3,
   'app/trainer/page.tsx': 3,
   'components/migration/DiffPanel.tsx': 3,
   'components/TemplateLibraryModal.tsx': 3,

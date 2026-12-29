@@ -1,15 +1,17 @@
 /**
- * "Ready to synthesize" only when a provider is configured; otherwise what is
- * missing and where to set it.
+ * "Configured, not tested" only when a provider is configured; otherwise what
+ * is missing and where to set it. A test says what came back, and only an
+ * answer is shown as one.
  *
  * Negative control: the old rule, ready whenever signed in, fails the check on
  * an appliance with no provider.
  */
 
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 
-import type { HealthResponse } from '@/types/schema';
+import type { Offer } from '@/types/decision';
+import type { HealthResponse, ProviderTestResult } from '@/types/schema';
 
 import SynthesisReadiness, { SYNTHESIS_TASK } from './SynthesisReadiness';
 
@@ -23,6 +25,7 @@ function health(ready: boolean): HealthResponse {
           label: 'synthesis',
           ready,
           providers: ready ? ['anthropic_cloud'] : [],
+          model: ready ? 'a-model' : null,
           supports: [
             { provider: 'anthropic_cloud', label: 'Anthropic', key: 'ANTHROPIC_API_KEY' },
             { provider: 'gemini_cloud', label: 'Google Gemini', key: 'GEMINI_API_KEY' },
@@ -37,8 +40,8 @@ function health(ready: boolean): HealthResponse {
 /** The check, shared by the test and its negative control. */
 function expectWhatIsMissing() {
   const status = screen.getByRole('status');
-  expect(status).not.toHaveTextContent(/ready to synthesize/i);
-  expect(status).toHaveTextContent('no AI provider configured');
+  expect(status).not.toHaveTextContent('Configured, not tested');
+  expect(status).toHaveTextContent('No AI provider configured');
   expect(status).toHaveTextContent('Set one of ANTHROPIC_API_KEY, GEMINI_API_KEY');
   expect(status).toHaveTextContent('.env');
 }
@@ -55,7 +58,7 @@ function stopped(): HealthResponse {
 /** The check, shared by the test and its negative control. */
 function expectWhatStopsIt() {
   const status = screen.getByRole('status');
-  expect(status).toHaveTextContent('synthesis cannot run');
+  expect(status).toHaveTextContent('Synthesis cannot run');
   expect(status).toHaveTextContent('DISABLE_AIOHTTP_TRANSPORT is set');
   expect(status).not.toHaveTextContent('Set one of');
 }
@@ -77,9 +80,11 @@ describe('SynthesisReadiness', () => {
     expect(expectWhatStopsIt).toThrow();
   });
 
-  it('says ready when a provider is configured', () => {
+  it('says a configured provider has not been tested, and never that it is ready', () => {
     render(<SynthesisReadiness signedIn health={health(true)} />);
-    expect(screen.getByRole('status')).toHaveTextContent('✓ Signed in — ready to synthesize.');
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('Configured, not tested. Synthesis asks Anthropic (a-model) first.');
+    expect(status).not.toHaveTextContent(/ready/i);
   });
 
   it('says what is missing and where to set it when none is', () => {
@@ -106,5 +111,48 @@ describe('SynthesisReadiness', () => {
       />,
     );
     expect(expectWhatIsMissing).toThrow();
+  });
+});
+
+const YES: Offer = { allowed: true, exception_available: false, reason: null };
+const NO: Offer = { allowed: false, exception_available: false, reason: 'Action requires minimum role of MEMBER.' };
+
+async function tested(result: ProviderTestResult) {
+  const onTest = vi.fn().mockResolvedValue(result);
+  render(<SynthesisReadiness signedIn health={health(true)} offer={YES} onTest={onTest} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Test provider' }));
+  await waitFor(() => expect(screen.getByRole('status')).not.toHaveTextContent('Configured, not tested'));
+  expect(onTest).toHaveBeenCalledTimes(1);
+  return screen.getByRole('status');
+}
+
+describe('the provider test', () => {
+  it('says who answered', async () => {
+    const status = await tested({ sent: true, answered: true, provider: 'Anthropic', model: 'a-model', problem: null });
+    expect(status).toHaveTextContent('Anthropic (a-model) answered the test.');
+  });
+
+  it('says who did not, and why', async () => {
+    const status = await tested({
+      sent: true, answered: false, provider: 'Anthropic', model: 'a-model', problem: 'The key was refused.',
+    });
+    expect(status).toHaveTextContent('Anthropic (a-model) did not answer the test. The key was refused.');
+  });
+
+  it('says nothing was sent when nothing was', async () => {
+    const status = await tested({
+      sent: false, answered: false, provider: null, model: null, problem: 'Calls are turned off.',
+    });
+    expect(status).toHaveTextContent('The test was not sent. Calls are turned off.');
+  });
+
+  it('is offered only as the server offers it', () => {
+    const { rerender } = render(<SynthesisReadiness signedIn health={health(true)} offer={NO} onTest={vi.fn()} />);
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getByText('Not available: Action requires minimum role of MEMBER.')).toBeInTheDocument();
+    // Before the server has answered, neither the control nor a refusal.
+    rerender(<SynthesisReadiness signedIn health={health(true)} offer={null} onTest={vi.fn()} />);
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByText(/Not available/)).toBeNull();
   });
 });

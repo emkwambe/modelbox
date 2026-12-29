@@ -13,12 +13,14 @@ import Link from 'next/link';
 
 import DecisionBadges from '@/components/decisions/DecisionBadges';
 import DutiesLimits from '@/components/decisions/DutiesLimits';
-import { card, heading, lede, link, meta, page, plainList, row } from '@/components/decisions/styles';
-import { Button, ErrorState, Field, LoadingState, Select, StatusText } from '@/components/ui';
-import { downloadDecisions, listDecisions } from '@/lib/api';
+import { NotAvailable } from '@/components/decisions/SettleControl';
+import { actHeading, card, heading, lede, link, meta, page, plainList, row } from '@/components/decisions/styles';
+import { Button, ErrorState, Field, LinkButton, LoadingState, Select, StatusText } from '@/components/ui';
+import { downloadDecisions, getWorkspaceActions, listDecisions } from '@/lib/api';
 import { utcDate } from '@/lib/dates';
 import { errMessage, errorKind } from '@/lib/errors';
 import type { ErrorKind } from '@/lib/errors';
+import { useLoaded } from '@/lib/useLoaded';
 import { useAuthStatus, useAuthStore } from '@/store/authStore';
 import type { Decision, DecisionExportFormat, DecisionExportScope } from '@/types/decision';
 
@@ -55,6 +57,9 @@ export default function DecisionsPage() {
   }, [signedIn, workspaceId]);
 
   useEffect(load, [load]);
+
+  const actionsOf = useCallback(() => getWorkspaceActions(workspaceId ?? ''), [workspaceId]);
+  const [actions] = useLoaded(signedIn && workspaceId ? actionsOf : null);
 
   async function save(scope: DecisionExportScope) {
     if (!workspaceId) return;
@@ -104,6 +109,23 @@ export default function DecisionsPage() {
 
       {signedIn && decisions && (
         <>
+          <section aria-label="Open a decision">
+            {actions.state === 'failed' && (
+              <StatusText tone="breaking">
+                Whether you may open a decision could not be read. {actions.message}
+              </StatusText>
+            )}
+            {actions.state === 'ready' &&
+              (actions.value.open_decision.allowed ? (
+                <LinkButton href="/decisions/new">Open a decision</LinkButton>
+              ) : (
+                <>
+                  <h2 style={actHeading}>Open a decision</h2>
+                  <NotAvailable offer={actions.value.open_decision} />
+                </>
+              ))}
+          </section>
+
           <div role="group" aria-label="Show" style={row}>
             {FILTERS.map((f) => (
               <Button key={f.name} pressed={filter === f.name} onClick={() => setFilter(f.name)}>
@@ -115,7 +137,7 @@ export default function DecisionsPage() {
           {shown.length === 0 ? (
             <StatusText>
               {decisions.length === 0
-                ? 'No decisions recorded yet. A decision is opened through the API.'
+                ? 'No decisions recorded yet.'
                 : `No ${filter.toLowerCase()} decisions.`}
             </StatusText>
           ) : (

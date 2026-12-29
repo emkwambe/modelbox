@@ -596,10 +596,44 @@ export interface TaskReadiness {
 
 export interface HealthResponse {
   status: string;
+  version?: string;
+  /** Air-gapped mode: no AI provider outside the appliance's network is called. */
+  airgapped?: boolean;
+  /** This backend process's failures to write an audit event, since it started. */
+  audit?: { write_failures: number; last_write_failure: string | null };
   providers?: {
     problems: string[];
     tasks: Record<string, TaskReadiness>;
   };
+}
+
+/** What one minimal request to the AI provider came back with. */
+export interface ProviderTestResult {
+  /** A request left the appliance; it is in the egress ledger. */
+  sent: boolean;
+  answered: boolean;
+  provider: string | null;
+  model: string | null;
+  /** What failed and what to do, when it did not answer. */
+  problem: string | null;
+}
+
+/** One audit event: who did what, never the contents of what it was done to. */
+export interface AuditEvent {
+  audit_id: string;
+  action: string;
+  outcome: string;
+  scope: string;
+  actor_email: string | null;
+  resource_type: string | null;
+  resource_id: string | null;
+  detail: Record<string, unknown> | null;
+  occurred_at: string;
+}
+
+export interface AuditEventPage {
+  events: AuditEvent[];
+  total: number;
 }
 
 export type IssueSeverity = 'error' | 'warning';
