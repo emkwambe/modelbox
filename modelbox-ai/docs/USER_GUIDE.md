@@ -625,8 +625,9 @@ changed and not the column, and says why: that release kept a fingerprint of eac
 model, not its content. Where the records do not hold the date it says so.
 
 **Mappings**, on the home page, lists every mapping in the workspace with its two
-models and whether its approval holds, and says why one has lapsed. To start a
-mapping, open its target model and choose **Mapping** on the canvas.
+models and whether its approval holds. For one that has lapsed it says whether the
+mapping or one of its models changed; the mapping's own page has the detail. To
+start a mapping, open its target model and choose **Mapping** on the canvas.
 
 **API:** `/api/v1/model/{id}/mappings` and `/api/v1/mappings/{document_id}/…`
 (the API reference lists every route).

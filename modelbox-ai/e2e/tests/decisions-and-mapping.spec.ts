@@ -274,7 +274,8 @@ test('a decision signed off by a second person, and a mapping approved, lapsed a
     await expect(listed).toHaveCount(1);
     await expect(listed).toContainText('Shop to warehouse');
     await expect(listed).toContainText('approval lapsed');
-    await expect(listed).toContainText('src_orders.amount changed type');
+    // Which model; the mapping's own page names the column.
+    await expect(listed).toContainText('Since the approval: source model schema changed.');
     await expectAccessible(owner, 'mappings');
 
     await owner.goto('/drift');

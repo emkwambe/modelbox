@@ -725,7 +725,8 @@ person. No request body can name a decider (`422`).
 ### `GET /api/v1/workspaces/{workspace_id}/mappings`
 
 Every mapping document in the workspace, newest first (VIEWER+), each with its
-status now, both models' titles and, when an approval has lapsed, why.
+status now, both models' titles and, when an approval has lapsed, which of the
+mapping and its two models changed.
 **Responses:** `200`, `403`, `404`.
 
 ### `GET /api/v1/model/{model_id}/mappings`

@@ -128,7 +128,7 @@ function QuestionForm({ workspaceId }: { workspaceId: string }) {
       </section>
 
       <div style={stack}>
-        <label htmlFor={blockingId} style={{ display: 'flex', gap: space.sm, alignItems: 'flex-start' }}>
+        <label htmlFor={blockingId} style={{ display: 'flex', gap: space.sm, alignItems: 'center' }}>
           <input id={blockingId} type="checkbox" checked={blocking} onChange={(e) => setBlocking(e.target.checked)} />
           <span>Blocking</span>
         </label>
