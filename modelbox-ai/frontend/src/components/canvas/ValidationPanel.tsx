@@ -6,7 +6,7 @@
  * The bar has a place of its own rather than floating over the canvas, where
  * it covered tables and the zoom controls and was covered by the column
  * editor. It opens to the list, which scrolls inside it; a structure that is
- * not valid opens it unasked. A finding selects and centres its table.
+ * not valid opens it unasked, except on a phone. A finding selects and centres its table.
  */
 
 import { useState } from 'react';
@@ -36,7 +36,9 @@ export default function ValidationPanel() {
   if (!validation) return null;
 
   const { is_valid: isValid, issues } = validation;
-  const open = issues.length > 0 && (chosen ?? !isValid);
+  // On a phone the list would take the drawing's room, so there it waits to be asked for.
+  const narrow = window.matchMedia('(max-width: 900px)').matches;
+  const open = issues.length > 0 && (chosen ?? (!isValid && !narrow));
 
   function focusEntity(entityName: string) {
     selectNode(entityName);

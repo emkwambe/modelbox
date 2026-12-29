@@ -17,7 +17,6 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 
 import { Banner, StatusText } from '@/components/ui';
 import { listEgressEvents } from '@/lib/api';
@@ -123,12 +122,7 @@ export default function EgressLedgerPageView() {
 
   return (
     <main style={{ maxWidth: 1200, margin: '40px auto 80px', padding: '0 24px' }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
-        <h1 style={{ fontSize: 26, fontWeight: 800, margin: 0 }}>Egress ledger</h1>
-        <Link href="/" style={{ fontSize: 13, color: color.blue }}>
-          ← Studio
-        </Link>
-      </div>
+      <h1 style={{ fontSize: 26, fontWeight: 800, margin: 0 }}>Egress ledger</h1>
       <p style={{ color: color.neutral[600], maxWidth: '68ch', marginTop: 8 }}>
         Every prompt this appliance sent to a model provider, recorded before it
         was sent. A request sent again after a temporary failure is an attempt of

@@ -79,9 +79,6 @@ export default function DecisionsPage() {
 
   return (
     <main className="mb-page" style={page}>
-      <Link href="/" style={link}>
-        ← ModelBox AI
-      </Link>
       <h1 style={heading}>Decisions</h1>
       <p style={lede}>
         The questions behind this workspace&apos;s models, who answered them, and on what evidence. An open blocking

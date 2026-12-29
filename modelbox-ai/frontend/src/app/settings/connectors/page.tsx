@@ -8,7 +8,6 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
 import {
@@ -155,14 +154,6 @@ export default function ConnectorsPage() {
 
   return (
     <main style={{ maxWidth: 820, margin: '0 auto', padding: '48px 24px' }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
-        <Link
-          href="/"
-          style={{ color: color.blue, fontWeight: 600, textDecoration: 'none' }}
-        >
-          ← ModelBox AI
-        </Link>
-      </div>
       <h1 style={pageHeading}>
         Database Connectors
       </h1>

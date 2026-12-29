@@ -3,28 +3,40 @@
 /**
  * In-app documentation viewer (/docs).
  *
- * Renders the versioned Markdown guides (served from /content) with tab
- * navigation (User Guide / API Reference), a searchable section table of
- * contents, and copy buttons on code blocks.
+ * Renders the versioned Markdown documents (served from /content), one at a
+ * time by `?doc=`, with a searchable section table of contents and copy
+ * buttons on code blocks.
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
-import { AUTH_BADGE_RESERVE } from '@/components/auth/AuthBadge';
 import { ErrorState, LoadingState } from '@/components/ui';
 import { errMessage } from '@/lib/errors';
 import { color } from '@/styles/tokens';
 
-type Tab = 'guide' | 'api';
+type Tab = 'guide' | 'api' | 'proof' | 'security';
 
 const DOCS: Record<Tab, { label: string; src: string }> = {
   guide: { label: 'User Guide', src: '/content/USER_GUIDE.md' },
   api: { label: 'API Reference', src: '/content/API_REFERENCE.md' },
+  proof: { label: 'Proof Log', src: '/content/PROOF_LOG.md' },
+  security: { label: 'Security FAQ', src: '/content/SECURITY_FAQ.md' },
 };
+
+/**
+ * A document's link to another document is a path in the repository. Here it
+ * opens that document's tab.
+ */
+function inApp(href = ''): string {
+  const file = href.split('/').pop();
+  const tab = (Object.keys(DOCS) as Tab[]).find((t) => DOCS[t].src === `/content/${file}`);
+  return tab ? `/docs?doc=${tab}` : href;
+}
 
 function slug(text: string): string {
   return text
@@ -95,10 +107,21 @@ type DocState =
 const LOADING: Record<Tab, DocState> = {
   guide: { status: 'loading' },
   api: { status: 'loading' },
+  proof: { status: 'loading' },
+  security: { status: 'loading' },
 };
 
 export default function DocsPage() {
-  const [tab, setTab] = useState<Tab>('guide');
+  return (
+    <Suspense fallback={<LoadingState label="Loading documentation…" />}>
+      <Documents />
+    </Suspense>
+  );
+}
+
+function Documents() {
+  const asked = useSearchParams().get('doc');
+  const tab = (Object.keys(DOCS) as Tab[]).find((t) => t === asked) ?? 'guide';
   const [docs, setDocs] = useState<Record<Tab, DocState>>(LOADING);
   const [query, setQuery] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -167,66 +190,34 @@ export default function DocsPage() {
     h3: ({ children }: { children?: ReactNode }) => (
       <h3 id={slug(nodeText(children))}>{children}</h3>
     ),
+    a: ({ href, children }: { href?: string; children?: ReactNode }) => <Link href={inApp(href)}>{children}</Link>,
     pre: CopyPre,
   };
 
   return (
-    <main style={{ maxWidth: 1100, margin: '0 auto', padding: '32px 24px 64px' }}>
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 16,
-          flexWrap: 'wrap',
-          // Reserve space on the right for the fixed AuthBadge overlay. The
-          // badge declares how much it needs; do not restate the number here.
-          paddingRight: AUTH_BADGE_RESERVE,
-        }}
-      >
-        <Link
-          href="/"
-          style={{ color: color.blue, fontWeight: 600, textDecoration: 'none' }}
-        >
-          ← ModelBox AI
+    <main className="mb-page" style={{ maxWidth: 1100, margin: '0 auto', padding: '32px 24px 64px' }}>
+      <nav aria-label="Documents" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        {(Object.keys(DOCS) as Tab[]).map((key) => (
+          <Link
+            key={key}
+            href={`/docs?doc=${key}`}
+            aria-current={tab === key ? 'page' : undefined}
+            className={`mb-btn mb-btn--${tab === key ? 'primary' : 'secondary'}`}
+          >
+            {DOCS[key].label}
+          </Link>
+        ))}
+        {/* Not in the navigation: practice, beside the documents that teach. */}
+        <Link href="/trainer" style={{ color: color.blue }}>
+          Trainer
         </Link>
-        <div style={{ display: 'flex', gap: 8 }}>
-          {(Object.keys(DOCS) as Tab[]).map((key) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setTab(key)}
-              style={{
-                padding: '6px 14px',
-                borderRadius: 8,
-                border: `1px solid ${color.neutral[300]}`,
-                background: tab === key ? color.blue : color.white,
-                color: tab === key ? color.white : color.neutral[700],
-                fontSize: 13,
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              {DOCS[key].label}
-            </button>
-          ))}
-        </div>
-      </div>
+      </nav>
 
       <div style={{ display: 'flex', gap: 32, marginTop: 24, alignItems: 'flex-start' }}>
         {/* Table of contents */}
-        <aside
-          style={{
-            width: 240,
-            flexShrink: 0,
-            position: 'sticky',
-            top: 24,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 8,
-          }}
-        >
+        <aside className="mb-contents">
           <input
+            aria-label="Search sections"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search sections…"
@@ -237,7 +228,7 @@ export default function DocsPage() {
               fontSize: 13,
             }}
           />
-          <nav style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <nav aria-label="Sections" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
             {filtered.map((h) => (
               <a
                 key={h.id}

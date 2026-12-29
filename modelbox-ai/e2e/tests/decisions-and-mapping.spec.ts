@@ -5,9 +5,9 @@
  *
  * Two people, each with their own browser session: the owner, who shapes the
  * decision and the mapping, and an approver who did not. Every page they pass
- * through, the home page included (Step 4b), is checked and photographed at
- * full width and at 375 px (`accessibility.ts`), and the checks are shown to
- * find what they look for.
+ * through is checked and photographed at full width and at 375 px
+ * (`accessibility.ts`; the home page in `workspace-overview.spec.ts`), and the
+ * checks are shown to find what they look for.
  *
  * The API is used for what has no screen, changing a column's type, and to
  * import the two models (`journey.spec.ts` imports through the page).
@@ -18,12 +18,13 @@ import path from 'node:path';
 
 import type { Page } from '@playwright/test';
 
-import { brokenHeadings, focusProblems, lowContrast, tooWide, unnamedOrUnreal } from './accessibility';
+import {
+  SHOTS, brokenHeadings, expectAccessible, focusProblems, lowContrast, tooWide, unnamedOrUnreal,
+} from './accessibility';
 import { api, importModel } from './appliance';
 import { Requests, expect, test } from './network';
 import { required, signIn } from './signIn';
 
-const SHOTS = path.resolve(__dirname, '..', 'screens');
 const APPROVER = required('E2E_APPROVER_EMAIL');
 const OWNER = required('E2E_EMAIL');
 
@@ -79,25 +80,6 @@ async function saved(page: Page, button: string): Promise<{ name: string; text: 
     page.getByRole('button', { name: button, exact: true }).click(),
   ]);
   return { name: file.suggestedFilename(), text: readFileSync(await file.path(), 'utf8') };
-}
-
-/** The basics on this page at full width, then at 375 px, with a screenshot of each. */
-async function expectAccessible(page: Page, shot: string) {
-  for (const [width, height, suffix] of [[1600, 1000, ''], [375, 812, '-375']] as const) {
-    await page.setViewportSize({ width, height });
-    expect(await tooWide(page), `wider than the screen at ${width} px`).toEqual([]);
-    expect(await brokenHeadings(page), `table headings at ${width} px`).toEqual([]);
-    expect(await lowContrast(page), `below 4.5:1 at ${width} px`).toEqual([]);
-    expect(await unnamedOrUnreal(page), `controls at ${width} px`).toEqual([]);
-    expect(await focusProblems(page), `keyboard focus at ${width} px`).toEqual([]);
-    await page.evaluate(() => {
-      (document.activeElement as HTMLElement | null)?.blur();
-      window.scrollTo(0, 0);
-      document.querySelectorAll('main *').forEach((el) => el.scrollTo(0, 0));
-    });
-    await page.screenshot({ path: path.join(SHOTS, `${shot}${suffix}.png`), fullPage: true });
-  }
-  await page.setViewportSize({ width: 1600, height: 1000 });
 }
 
 /** Propose, cite, name the owner and decide, each through its own control. */
@@ -288,7 +270,7 @@ test('a decision signed off by a second person, and a mapping approved, lapsed a
     await photographCanvas(owner, 'canvas-findings', true);
 
     // A reference model, for a table with measures.
-    await owner.goto('/');
+    await owner.goto('/synthesize');
     await owner.getByRole('button', { name: 'Explore the requirements library' }).click();
     await owner.getByLabel('Search templates').fill('Subscription Analytics');
     await owner.getByRole('button', { name: 'Load canvas →' }).click();
@@ -305,15 +287,13 @@ test('a decision signed off by a second person, and a mapping approved, lapsed a
     const currency = 'Which currency is a total in?';
     const second = await openDecision(owner, currency);
 
-    // Both wait for somebody, and the home page says so.
+    // Both wait for somebody, beside the drift found above, and the home page says so.
     await owner.goto('/');
-    const waiting = owner.getByRole('list', { name: 'Waiting' });
-    await expect(waiting.getByRole('listitem')).toHaveCount(2);
-    await expect(waiting).toContainText(`${currency}Blocking decision, no answer yet.`);
-    await expect(waiting).toContainText('Shop to warehouseMapping approval lapsed: ');
-    await expect(owner.getByRole('group', { name: 'AI provider' })).toContainText('No AI provider configured for synthesis.');
-    await expect(owner.getByRole('region', { name: 'Models' })).toContainText('Warehouse');
-    await expectAccessible(owner, 'home');
+    const waiting = owner.getByRole('list', { name: 'Needs attention' }).getByRole('listitem');
+    await expect(waiting).toHaveCount(3);
+    for (const subject of [currency, 'Shop to warehouse', 'Warehouse']) {
+      await expect(waiting.filter({ has: owner.getByText(subject, { exact: true }) })).toHaveCount(1);
+    }
 
     await owner.goto(second);
     await shape(owner, 'The shop currency');
@@ -356,13 +336,13 @@ test('a decision signed off by a second person, and a mapping approved, lapsed a
       health.providers.tasks.unstructured_doc_parsing.ready = true;
       await route.fulfill({ response, json: health });
     });
-    await owner.goto('/');
-    const provider = owner.getByRole('group', { name: 'AI provider' });
+    await owner.goto('/synthesize');
+    const provider = owner.getByRole('region', { name: 'AI provider' });
     await expect(provider).toContainText('Configured, not tested.');
     await provider.getByRole('button', { name: 'Test provider' }).click();
     await expect(provider).toContainText('The test was not sent.');
     await expect(provider).not.toContainText('answered the test');
-    await expectAccessible(owner, 'home-provider-tested');
+    await expectAccessible(owner, 'synthesize');
   });
 
   expect(requests.outside(baseURL!), 'the approver’s requests to a host other than the appliance').toEqual([]);
@@ -396,4 +376,14 @@ test('negative controls: each accessibility check finds what it looks for', asyn
   expect(wide).toContain('width:3000px');
   expect(wide).toContain('right:3000px');
   expect((await focusProblems(page)).join()).toContain('ringless');
+
+  // A wide table is exempt inside its box, because the box scrolls. A box too wide is found.
+  const boxed = (style: string) => page.evaluate((s) => {
+    document.querySelector('main')!.innerHTML =
+      `<div class="mb-table-box" style="${s}"><p style="width:3000px">a wide table</p></div>`;
+  }, style);
+  await boxed('');
+  expect(await tooWide(page)).toEqual([]);
+  await boxed('width:2500px');
+  expect((await tooWide(page)).join()).toContain('mb-table-box');
 });

@@ -1,59 +1,49 @@
 'use client';
 
 /**
- * Home: where the work stands in this workspace, and where to go next.
+ * Home: every model, decision and mapping of the workspace, with what still
+ * stands between it and a final export.
  *
- * Every figure is read from the record its own page shows. What the caller may
- * start here (an import, a synthesis, a provider test) is the server's answer,
- * from the checks those routes make.
+ * Every count, label, state and reason is a field of the server's overview,
+ * which reads them from the records. What the caller may start here is the
+ * server's answer too, from the checks those routes make.
  */
 
 import { useCallback } from 'react';
 import Link from 'next/link';
 
-import ModelsTable from '@/components/ModelsTable';
 import { NotAvailable } from '@/components/decisions/SettleControl';
-import { heading, lede, link, page, row, stack, subheading } from '@/components/decisions/styles';
-import ControlsStrip from '@/components/home/ControlsStrip';
-import HomeHeader from '@/components/home/HomeHeader';
+import { heading, lede, meta, page, row, stack } from '@/components/decisions/styles';
+import Facts from '@/components/home/Facts';
 import NeedsAttention from '@/components/home/NeedsAttention';
-import SynthesisForm from '@/components/home/SynthesisForm';
+import OverviewModels from '@/components/home/OverviewModels';
 import Workflow from '@/components/home/Workflow';
-import { Button, LinkButton, StatusText } from '@/components/ui';
-import {
-  getHealth,
-  getWorkspaceActions,
-  listDecisions,
-  listEgressEvents,
-  listModels,
-  listWorkspaceMappings,
-  testProvider,
-} from '@/lib/api';
+import { Button, ErrorState, LinkButton, LoadingState, StatusText } from '@/components/ui';
+import { getHealth, getWorkspaceActions, getWorkspaceOverview } from '@/lib/api';
 import { ready, useLoaded } from '@/lib/useLoaded';
-import type { Loaded } from '@/lib/useLoaded';
 import { useAuthStatus, useAuthStore } from '@/store/authStore';
-import type { ModelInfo } from '@/types/schema';
-
-/** The models listed here; the rest are on /models. */
-const MODELS_SHOWN = 10;
-
-/** One row is enough: the page shows the ledger's total. */
-const countRequests = () => listEgressEvents({ event: 'ATTEMPT', limit: 1 });
+import { color, space } from '@/styles/tokens';
+import type { WorkspaceActions } from '@/types/decision';
 
 export default function HomePage() {
   const authStatus = useAuthStatus();
   const openModal = useAuthStore((s) => s.openModal);
   const workspaceId = useAuthStore((s) => s.activeWorkspaceId);
-  const workspace = useAuthStore((s) => s.workspaces.find((w) => w.workspace_id === s.activeWorkspaceId) ?? null);
-  const signedIn = authStatus === 'signed-in';
   const [health] = useLoaded(getHealth);
+  const signedIn = authStatus === 'signed-in';
+  const failures = ready(health)?.audit?.write_failures ?? 0;
 
   return (
-    <main className="mb-page" style={{ ...page, maxWidth: 1120 }}>
-      <HomeHeader version={ready(health)?.version ?? null} workspace={signedIn ? workspace : null} />
+    <main className="mb-page" style={{ ...page, maxWidth: 1120, gap: space.xl }}>
+      {failures > 0 && (
+        <StatusText tone="breaking">
+          {failures} audit {failures === 1 ? 'event' : 'events'} could not be written since the backend started. Its log
+          says why.
+        </StatusText>
+      )}
       {signedIn && workspaceId ? (
         // Keyed: nothing of the last workspace's stays on screen.
-        <Overview key={workspaceId} workspaceId={workspaceId} health={health} />
+        <Overview key={workspaceId} workspaceId={workspaceId} />
       ) : (
         <>
           <div style={stack}>
@@ -64,87 +54,95 @@ export default function HomePage() {
             </p>
           </div>
           {authStatus === 'signed-out' && (
-            <div style={row}>
-              <LinkButton href="/import">Import a schema export</LinkButton>
-              <Button onClick={openModal}>Sign in</Button>
+            <div>
+              <Button variant="primary" onClick={openModal}>
+                Sign in to your workspace
+              </Button>
             </div>
           )}
           {signedIn && <StatusText>No workspace is selected yet.</StatusText>}
           <Workflow />
-          <SynthesisForm signedIn={signedIn} offer={null} />
         </>
       )}
+      <Footer version={ready(health)?.version ?? null} />
     </main>
   );
 }
 
-function Overview({
-  workspaceId,
-  health,
-}: {
-  workspaceId: string;
-  health: React.ComponentProps<typeof ControlsStrip>['health'];
-}) {
+function Overview({ workspaceId }: { workspaceId: string }) {
+  const [overview, reload] = useLoaded(useCallback(() => getWorkspaceOverview(workspaceId), [workspaceId]));
   const [actions] = useLoaded(useCallback(() => getWorkspaceActions(workspaceId), [workspaceId]));
-  const [decisions] = useLoaded(useCallback(() => listDecisions(workspaceId), [workspaceId]));
-  const [mappings] = useLoaded(useCallback(() => listWorkspaceMappings(workspaceId), [workspaceId]));
-  const [models] = useLoaded(
-    useCallback(async () => (await listModels()).filter((m) => m.workspace_id === workspaceId), [workspaceId]),
-  );
-  const [egress, readEgress] = useLoaded(countRequests);
-  const offers = ready(actions);
-
-  /** The test is a request like any other, so the count is read again after it. */
-  const test = async () => {
-    const result = await testProvider(workspaceId);
-    readEgress();
-    return result;
-  };
-
+  if (overview.state === 'loading') return <LoadingState label="Reading the workspace…" />;
+  if (overview.state === 'failed') {
+    return (
+      <ErrorState kind={overview.kind} title="The workspace could not be read" onRetry={reload}>
+        {overview.message}
+      </ErrorState>
+    );
+  }
+  const o = overview.value;
   return (
     <>
-      <div style={{ ...row, justifyContent: 'space-between' }}>
-        <h1 style={heading}>Overview</h1>
-        {offers?.import_schema.allowed && <LinkButton href="/import">Import a schema export</LinkButton>}
-        {offers && !offers.import_schema.allowed && (
-          <div>
-            Import a schema export. <NotAvailable offer={offers.import_schema} />
-          </div>
+      <div style={stack}>
+        <span style={meta}>Workspace overview{o.example_data && ' · example data'}</span>
+        <h1 style={heading}>{o.title}</h1>
+        <p style={lede}>
+          Every model, decision and mapping in this workspace, with what still stands between it and a final, signed-off
+          export.
+        </p>
+        {actions.state === 'failed' && (
+          <StatusText tone="breaking">What you may do here could not be read. {actions.message}</StatusText>
         )}
+        {actions.state === 'ready' && <Actions actions={actions.value} />}
       </div>
-      {actions.state === 'failed' && (
-        <StatusText tone="breaking">What you may do here could not be read. {actions.message}</StatusText>
-      )}
-      <ControlsStrip health={health} egress={egress} testOffer={offers?.test_provider ?? null} onTest={test} />
-      <NeedsAttention decisions={decisions} mappings={mappings} />
-      <Workflow models={ready(models)} decisions={ready(decisions)} mappings={ready(mappings)} />
-      <Models models={models} />
-      <SynthesisForm signedIn offer={offers?.synthesize ?? null} />
+      <Facts ai={o.ai} egress={o.egress} />
+      <NeedsAttention items={o.attention} />
+      <Workflow overview={o} />
+      <OverviewModels models={o.models} />
     </>
   );
 }
 
-function Models({ models }: { models: Loaded<ModelInfo[]> }) {
+/** What may be started from here. One the caller may not start is named with the reason. */
+function Actions({ actions }: { actions: WorkspaceActions }) {
+  const all = [
+    { name: 'Import a schema export', href: '/import', variant: 'primary', offer: actions.import_schema },
+    { name: 'Draft a model with AI', href: '/synthesize', variant: 'secondary', offer: actions.synthesize },
+    { name: 'Compare with deployed', href: '/drift', variant: 'secondary', offer: actions.compare_deployed },
+  ] as const;
+  const refused = all.filter((a) => !a.offer.allowed);
   return (
-    <section aria-label="Models" style={stack}>
-      <h2 style={subheading}>Models</h2>
-      {models.state === 'loading' && <StatusText>Loading the models…</StatusText>}
-      {models.state === 'failed' && (
-        <StatusText tone="breaking">The models could not be loaded. {models.message}</StatusText>
-      )}
-      {models.state === 'ready' && models.value.length === 0 && (
-        <StatusText>No models yet. Import a schema export to make the first.</StatusText>
-      )}
-      {models.state === 'ready' && models.value.length > 0 && (
-        <>
-          <ModelsTable models={models.value.slice(0, MODELS_SHOWN)} />
-          {models.value.length > MODELS_SHOWN && (
-            <Link href="/models" style={link}>
-              All {models.value.length} models
-            </Link>
-          )}
-        </>
-      )}
-    </section>
+    <>
+      <div style={row}>
+        {all
+          .filter((a) => a.offer.allowed)
+          .map((a) => (
+            <LinkButton key={a.name} href={a.href} variant={a.variant}>
+              {a.name}
+            </LinkButton>
+          ))}
+      </div>
+      {refused.map((a) => (
+        <div key={a.name}>
+          {a.name}. <NotAvailable offer={a.offer} />
+        </div>
+      ))}
+    </>
+  );
+}
+
+function Footer({ version }: { version: string | null }) {
+  return (
+    <footer style={{ ...row, ...meta, gap: space.lg, paddingTop: space.lg, borderTop: `1px solid ${color.neutral[200]}` }}>
+      <span>ModelBox AI{version && ` version ${version}`}</span>
+      <span>Single-node appliance</span>
+      <span>Mpingo Systems LLC</span>
+      <Link href="/docs?doc=proof" style={{ color: color.navy }}>
+        Proof Log
+      </Link>
+      <Link href="/docs?doc=security" style={{ color: color.navy }}>
+        Security FAQ
+      </Link>
+    </footer>
   );
 }

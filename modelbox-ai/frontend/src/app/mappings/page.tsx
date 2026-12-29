@@ -21,9 +21,6 @@ import type { MappingListItem } from '@/types/mapping';
 export default function MappingsPage() {
   return (
     <main className="mb-page" style={page}>
-      <Link href="/" style={link}>
-        ← ModelBox AI
-      </Link>
       <h1 style={heading}>Mappings</h1>
       <p style={lede}>
         Which source column fills each column of a target model. An approval covers one version of a mapping and the two

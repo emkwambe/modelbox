@@ -8,7 +8,6 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
-import { AUTH_BADGE_CLEARANCE } from '@/components/auth/AuthBadge';
 import { color, radius, semantic, space, type } from '@/styles/tokens';
 
 /** A header button that opens a side panel (tokens only: this page's type budget is fixed). */
@@ -153,7 +152,7 @@ export default function CanvasPage() {
   });
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
+    <div className="mb-fill" style={{ display: 'flex', flexDirection: 'column' }}>
       <header
         style={{
           display: 'flex',
@@ -161,29 +160,16 @@ export default function CanvasPage() {
           justifyContent: 'space-between',
           flexWrap: 'wrap',
           gap: space.sm,
-          paddingBottom: 10,
-          paddingLeft: space.lg,
-          // Clear of the fixed AuthBadge overlay, which declares how much it
-          // needs; do not restate the number here.
-          ...AUTH_BADGE_CLEARANCE,
+          padding: `${space.sm}px ${space.lg}px`,
           borderBottom: `1px solid ${color.neutral[200]}`,
           background: color.white,
         }}
       >
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 12 }}>
-          <Link
-            href="/"
-            style={{ fontWeight: 700, textDecoration: 'none', color: color.neutral[900] }}
-          >
-            ModelBox AI
-          </Link>
           <span style={{ color: color.neutral[500], fontSize: 13 }}>
             {paradigm ?? 'No model'} · {entityCount} {entityCount === 1 ? 'entity' : 'entities'}
             {dirty && ' · unsaved changes'}
           </span>
-          <Link href="/models" style={{ color: color.neutral[700] }}>
-            Models
-          </Link>
           {validStatus && (
             <span
               style={{
@@ -198,8 +184,6 @@ export default function CanvasPage() {
               {validStatus.label}
             </span>
           )}
-        </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
           {/*
             Announced, not just shown. `StatusText` derives `role="alert"` from
             the tone, so a save that fails while the user is looking elsewhere
@@ -217,6 +201,8 @@ export default function CanvasPage() {
               ✓ Saved
             </span>
           )}
+        </div>
+        <div className="mb-actions">
           <button
             type="button"
             onClick={handleSave}
@@ -375,7 +361,7 @@ export default function CanvasPage() {
           </span>
           {sourcePrompt && (
             <Link
-              href="/#synthesize"
+              href="/synthesize"
               style={{
                 marginLeft: 'auto',
                 padding: '4px 12px',
@@ -401,22 +387,22 @@ export default function CanvasPage() {
           </ERDCanvas>
         </div>
         {showDiff && (
-          <div style={{ width: '45%', minWidth: 380, maxWidth: 720 }}>
+          <div style={{ width: '45%', minWidth: 'min(380px, 100%)', maxWidth: 720 }}>
             <DiffPanel onClose={() => setShowDiff(false)} />
           </div>
         )}
         {showExport && (
-          <div style={{ width: '45%', minWidth: 380, maxWidth: 720 }}>
+          <div style={{ width: '45%', minWidth: 'min(380px, 100%)', maxWidth: 720 }}>
             <ExportPanel onClose={() => setShowExport(false)} />
           </div>
         )}
         {showDictionary && (
-          <div style={{ width: '45%', minWidth: 380, maxWidth: 720 }}>
+          <div style={{ width: '45%', minWidth: 'min(380px, 100%)', maxWidth: 720 }}>
             <DictionaryPanel onClose={() => setShowDictionary(false)} />
           </div>
         )}
         {showDrift && (
-          <div style={{ width: '45%', minWidth: 380, maxWidth: 720 }}>
+          <div style={{ width: '45%', minWidth: 'min(380px, 100%)', maxWidth: 720 }}>
             <DriftPanel onClose={() => setShowDrift(false)} />
           </div>
         )}
@@ -426,7 +412,7 @@ export default function CanvasPage() {
           </div>
         )}
         {showSuggestions && (
-          <div style={{ width: '45%', minWidth: 380, maxWidth: 720 }}>
+          <div style={{ width: '45%', minWidth: 'min(380px, 100%)', maxWidth: 720 }}>
             <SuggestionsPanel onClose={() => setShowSuggestions(false)} />
           </div>
         )}

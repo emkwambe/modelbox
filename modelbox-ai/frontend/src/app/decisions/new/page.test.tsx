@@ -28,7 +28,9 @@ const NO: Offer = { allowed: false, exception_available: false, reason: 'Action 
 function offered(open_decision: Offer) {
   // The other acts get the opposite answer: the page must read its own.
   const other = open_decision.allowed ? NO : YES;
-  api.getWorkspaceActions.mockResolvedValue({ open_decision, import_schema: other, synthesize: other, test_provider: other });
+  api.getWorkspaceActions.mockResolvedValue({
+    open_decision, import_schema: other, synthesize: other, test_provider: other, compare_deployed: other,
+  });
 }
 
 const model = (model_id: string, title: string, workspace_id = 'w1') => ({

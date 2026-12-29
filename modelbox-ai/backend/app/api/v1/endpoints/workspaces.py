@@ -30,7 +30,7 @@ router = APIRouter(prefix="/workspaces", tags=["workspaces"])
 WorkspaceViewer = Annotated[Workspace, Depends(require_resource_role("VIEWER", Workspace, "workspace_id", "path"))]
 WorkspaceMemberDep = Annotated[Workspace, Depends(require_resource_role("MEMBER", Workspace, "workspace_id", "path"))]
 
-#: The task whose provider is tested: the one a person asks for from the home page.
+#: The task whose provider is tested: the one a person asks for on /synthesize.
 TESTED_TASK = "unstructured_doc_parsing"
 
 

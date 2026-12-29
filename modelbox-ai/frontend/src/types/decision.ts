@@ -27,6 +27,7 @@ export interface WorkspaceActions {
   import_schema: Offer;
   synthesize: Offer;
   test_provider: Offer;
+  compare_deployed: Offer;
 }
 
 /** What a question is about: a whole model, one of its tables, or a column. */

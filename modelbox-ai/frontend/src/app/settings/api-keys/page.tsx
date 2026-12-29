@@ -8,7 +8,6 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 
 import { createApiKey, listApiKeys, listWorkspaces, revokeApiKey } from '@/lib/api';
 import { capsUpTo } from '@/lib/roles';
@@ -148,12 +147,6 @@ export default function ApiKeysPage() {
 
   return (
     <main style={{ maxWidth: 820, margin: '0 auto', padding: '48px 24px' }}>
-      <Link
-        href="/"
-        style={{ color: color.blue, fontWeight: 600, textDecoration: 'none' }}
-      >
-        ← ModelBox AI
-      </Link>
       <h1 style={pageHeading}>API Keys</h1>
       <p style={{ color: color.neutral[600], marginTop: 4 }}>
         Programmatic access for CI/CD pipelines and agents. Send the key as an{' '}

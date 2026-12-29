@@ -1,106 +1,77 @@
 /**
- * What is waiting for somebody in this workspace: open blocking decisions,
- * decisions recorded for a person who has not confirmed them, and mappings
- * whose approval has lapsed. Read from the same records as their own pages.
- *
- * "Nothing" is said only when both lists were read. One that could not be read
- * is named, because an empty list and an unread one look alike.
+ * What a person has to look at, one card each, with its reason and the one
+ * place to go. Which items there are, and why, is the server's answer.
  */
 
 import Link from 'next/link';
 
-import { card, link, meta, plainList, stack, subheading } from '@/components/decisions/styles';
-import { standing } from '@/components/decisions/wording';
-import { StatusText } from '@/components/ui';
-import { ready } from '@/lib/useLoaded';
-import type { Loaded } from '@/lib/useLoaded';
-import type { Decision } from '@/types/decision';
-import type { MappingListItem } from '@/types/mapping';
+import { card, meta, stack, subheading } from '@/components/decisions/styles';
+import { Badge, StatusText } from '@/components/ui';
+import { utcDate } from '@/lib/dates';
+import { color, space } from '@/styles/tokens';
+import type { AttentionItem } from '@/types/overview';
 
-/** Shown here; the rest are on their own page. */
-const SHOWN = 5;
+const ACTIONS: Record<AttentionItem['kind'], { name: string; href: (id: string) => string }> = {
+  mapping_lapsed: { name: 'Review the change', href: (id) => `/mappings/${id}` },
+  blocking_decision: { name: 'Open the decision', href: (id) => `/decisions/${id}` },
+  drift: { name: 'Read the drift report', href: (id) => `/drift?model=${id}` },
+};
 
-interface Item {
-  key: string;
-  href: string;
-  title: string;
-  why: string;
-}
-
-/** Decided on somebody's behalf, and they have not said so themselves. */
-const unconfirmed = (d: Decision) => d.status === 'decided' && d.attestation_status === 'recorded';
-
-function decisionItems(decisions: readonly Decision[]): Item[] {
-  return decisions
-    .filter((d) => (d.is_open && d.blocking) || unconfirmed(d))
-    .map((d) => {
-      const waits = [
-        d.is_open && d.blocking && `Blocking decision, ${standing(d)?.text ?? (d.status === 'proposed' ? 'proposed, not decided' : 'no answer yet')}`,
-        unconfirmed(d) && 'Not yet confirmed by the person who decided',
-      ].filter(Boolean);
-      return { key: d.decision_id, href: `/decisions/${d.decision_id}`, title: d.question, why: `${waits.join('. ')}.` };
-    });
-}
-
-function mappingItems(mappings: readonly MappingListItem[]): Item[] {
-  return mappings
-    .filter((m) => m.approval_lapsed?.length)
-    .map((m) => ({
-      key: m.document_id,
-      href: `/mappings/${m.document_id}`,
-      title: m.title,
-      why: `Mapping approval lapsed: ${m.approval_lapsed!.join('; ')}.`,
-    }));
-}
-
-interface NeedsAttentionProps {
-  decisions: Loaded<Decision[]>;
-  mappings: Loaded<MappingListItem[]>;
-}
-
-export default function NeedsAttention({ decisions, mappings }: NeedsAttentionProps) {
-  const waiting = [
-    { items: decisionItems(ready(decisions) ?? []), all: '/decisions', name: 'decisions' },
-    { items: mappingItems(ready(mappings) ?? []), all: '/mappings', name: 'mappings' },
-  ];
-  const nothing = waiting.every((w) => w.items.length === 0);
-  const read = decisions.state === 'ready' && mappings.state === 'ready';
+export default function NeedsAttention({ items }: { items: readonly AttentionItem[] }) {
   return (
     <section aria-label="Needs attention" style={stack}>
       <h2 style={subheading}>Needs attention</h2>
-      {(decisions.state === 'loading' || mappings.state === 'loading') && <StatusText>Reading…</StatusText>}
-      {decisions.state === 'failed' && (
-        <StatusText tone="breaking">The decisions could not be read. {decisions.message}</StatusText>
-      )}
-      {mappings.state === 'failed' && (
-        <StatusText tone="breaking">The mappings could not be read. {mappings.message}</StatusText>
-      )}
-      {read && nothing && (
+      {items.length === 0 ? (
         <StatusText>
-          Nothing: no open blocking decision, none waiting to be confirmed, and no lapsed mapping approval.
+          Nothing needs attention: no mapping approval has lapsed, no blocking decision is open, and the latest drift
+          comparisons found no difference.
         </StatusText>
-      )}
-      {!nothing && (
-        <ul aria-label="Waiting" style={plainList}>
-          {waiting.flatMap(({ items }) =>
-            items.slice(0, SHOWN).map((item) => (
-              <li key={item.key} style={card}>
-                <Link href={item.href} style={link}>
-                  {item.title}
-                </Link>
-                <p style={meta}>{item.why}</p>
-              </li>
-            )),
-          )}
+      ) : (
+        <ul aria-label="Needs attention" style={cards}>
+          {items.map((item) => (
+            <Item key={`${item.kind}-${item.subject_id}`} item={item} />
+          ))}
         </ul>
       )}
-      {waiting
-        .filter(({ items }) => items.length > SHOWN)
-        .map(({ items, all, name }) => (
-          <Link key={name} href={all} style={link}>
-            {items.length - SHOWN} more {name}
-          </Link>
-        ))}
     </section>
   );
 }
+
+function Item({ item }: { item: AttentionItem }) {
+  const action = ACTIONS[item.kind];
+  return (
+    <li style={{ ...card, justifyContent: 'space-between' }}>
+      <div style={stack}>
+        <span>
+          <Badge tone="preview">{item.state}</Badge>
+        </span>
+        <strong>{item.title}</strong>
+        {item.drift && (
+          <span>
+            {item.drift.breaking} breaking, {item.drift.non_breaking} non-breaking, {item.drift.informational}{' '}
+            informational
+          </span>
+        )}
+        {item.proposed_answer && <span>Proposed: {item.proposed_answer}</span>}
+        {item.evidence_count !== null && <span style={meta}>Evidence cited: {item.evidence_count}</span>}
+        <p style={meta}>{item.reason}</p>
+        {item.since && <span style={meta}>Since {utcDate(item.since)}</span>}
+      </div>
+      {/* Named with its subject, so that two cards' links are told apart when heard. */}
+      <Link href={action.href(item.subject_id)} aria-label={`${action.name}: ${item.title}`} style={goTo}>
+        {action.name}
+      </Link>
+    </li>
+  );
+}
+
+const cards: React.CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))',
+  gap: space.md,
+  listStyle: 'none',
+  margin: 0,
+  padding: 0,
+};
+
+const goTo: React.CSSProperties = { color: color.navy };

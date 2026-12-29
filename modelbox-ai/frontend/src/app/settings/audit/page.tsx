@@ -8,10 +8,9 @@
  */
 
 import { useCallback, useState } from 'react';
-import Link from 'next/link';
 
 import SignedInWorkspace from '@/components/SignedInWorkspace';
-import { card, heading, lede, link, meta, page, plainList, row } from '@/components/decisions/styles';
+import { card, heading, lede, meta, page, plainList, row } from '@/components/decisions/styles';
 import { Badge, Button, ErrorState, LoadingState, StatusText } from '@/components/ui';
 import { downloadAuditTrail, listAuditEvents } from '@/lib/api';
 import { utcTime } from '@/lib/dates';
@@ -24,9 +23,6 @@ const PAGE_SIZE = 50;
 export default function AuditPage() {
   return (
     <main className="mb-page" style={page}>
-      <Link href="/" style={link}>
-        ← ModelBox AI
-      </Link>
       <h1 style={heading}>Audit</h1>
       <p style={lede}>
         Who did what in this workspace, newest first. An event says what kind of act it was and what it was done to,

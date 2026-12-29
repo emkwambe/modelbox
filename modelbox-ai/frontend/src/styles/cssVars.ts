@@ -123,6 +123,11 @@ export function tokensToCssVariables(): Record<string, string> {
   vars['--mb-modal-head-pad'] = '16px 20px';
   vars['--mb-modal-pad'] = '20px';
 
+  // The side navigation's width, and its height where it is a bar at the top.
+  // A page as tall as the window needs the second (`.mb-fill`).
+  vars['--mb-nav-width'] = '236px';
+  vars['--mb-nav-bar-height'] = '52px';
+
   /*
    * The dialog scrim. The three modals spelled it two ways — `rgba(15, 23,
    * 42, 0.55)` and `#0f172a99` (0.6) — both Tailwind's slate-900 rather than

@@ -108,6 +108,19 @@ describe('ValidationPanel findings', () => {
     expect(useCanvasStore.getState().selectedNodeId).toBe('fact_transaction');
   });
 
+  it('waits to be asked on a phone, where the list would take the drawing’s room', () => {
+    const wide = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ ...wide(query), matches: true })) as typeof window.matchMedia;
+    try {
+      renderPanel({ is_valid: false, issues: [issue('DANGLING_REF', 'error')] });
+      expect(screen.queryByRole('list', { name: 'Findings' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Show findings' }));
+      expect(screen.getByRole('list', { name: 'Findings' })).toBeInTheDocument();
+    } finally {
+      window.matchMedia = wide;
+    }
+  });
+
   it('is not laid over the drawing', () => {
     // React Flow's own overlay class, which is what put it over the tables.
     const { container } = renderPanel({ is_valid: true, issues: [] });

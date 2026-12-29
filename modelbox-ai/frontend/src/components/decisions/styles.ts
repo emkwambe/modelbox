@@ -2,11 +2,10 @@
 
 import { color, radius, space, type } from '@/styles/tokens';
 
-/** The top padding clears the fixed account badge, which spans a narrow page. */
 export const page: React.CSSProperties = {
   maxWidth: 820,
   margin: '0 auto',
-  padding: `56px ${space.lg}px ${space.xxl}px`,
+  padding: `${space.xl}px ${space.lg}px ${space.xxl}px`,
   display: 'flex',
   flexDirection: 'column',
   gap: space.lg,

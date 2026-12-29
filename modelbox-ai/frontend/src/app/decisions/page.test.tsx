@@ -38,7 +38,7 @@ const ROWS = [
 function mayOpen(allowed: boolean) {
   const offer = { allowed, exception_available: false, reason: allowed ? null : 'Action requires minimum role of MEMBER.' };
   api.getWorkspaceActions.mockResolvedValue({
-    open_decision: offer, import_schema: offer, synthesize: offer, test_provider: offer,
+    open_decision: offer, import_schema: offer, synthesize: offer, test_provider: offer, compare_deployed: offer,
   });
 }
 

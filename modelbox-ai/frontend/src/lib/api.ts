@@ -28,6 +28,7 @@ import type {
   MappingListItem,
   MappingReport,
 } from '@/types/mapping';
+import type { WorkspaceOverview } from '@/types/overview';
 import type { RunSuggestionsResponse, SuggestionsResponse } from '@/types/suggestion';
 import type {
   Assignment,
@@ -216,6 +217,12 @@ export async function listWorkspaces(): Promise<WorkspaceInfo[]> {
 /** What the caller may start in a workspace, and why not: each act's own route answers the same. */
 export async function getWorkspaceActions(workspaceId: string): Promise<WorkspaceActions> {
   const { data } = await apiClient.get<WorkspaceActions>(`/workspaces/${workspaceId}/actions`);
+  return data;
+}
+
+/** What a workspace holds, and what still stands between it and a final export. */
+export async function getWorkspaceOverview(workspaceId: string): Promise<WorkspaceOverview> {
+  const { data } = await apiClient.get<WorkspaceOverview>(`/workspaces/${workspaceId}/overview`);
   return data;
 }
 

@@ -166,6 +166,8 @@ export const PAIRS: readonly ContrastPair[] = [
   { name: 'secondary on page', fg: color.neutral[500], bg: surface.page, role: 'body' },
   { name: 'link on page', fg: color.blue, bg: surface.page, role: 'body' },
   { name: 'link on card', fg: color.blue, bg: surface.card, role: 'body' },
+  { name: 'navigation link on page', fg: color.navy, bg: surface.page, role: 'body' },
+  { name: 'navigation link, current', fg: color.navy, bg: color.neutral[200], role: 'body' },
   { name: 'white on dark', fg: color.white, bg: surface.dark, role: 'body' },
   { name: 'cyan on dark', fg: color.cyan, bg: surface.dark, role: 'body' },
 

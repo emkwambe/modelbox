@@ -21,8 +21,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DocsPage from './page';
 
 const fetchMock = vi.fn();
+const at = vi.hoisted(() => ({ search: '' }));
+vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(at.search) }));
 
 beforeEach(() => {
+  at.search = '';
   vi.stubGlobal('fetch', fetchMock);
   fetchMock.mockReset();
 });
@@ -46,6 +49,20 @@ describe('DocsPage', () => {
         screen.getByRole('heading', { name: 'Getting started' }),
       ).toBeInTheDocument(),
     );
+  });
+
+  it('opens the document the address asks for, and its links open the others here', async () => {
+    fetchMock.mockImplementation((src: string) => response(`# ${src}\n\n[the log](marketing/PROOF_LOG.md)`));
+    at.search = 'doc=security';
+    const { unmount } = render(<DocsPage />);
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('/content/SECURITY_FAQ.md');
+    expect(screen.getByRole('link', { name: 'the log' })).toHaveAttribute('href', '/docs?doc=proof');
+    expect(screen.getByRole('link', { name: 'Security FAQ' })).toHaveAttribute('aria-current', 'page');
+    unmount();
+    // Control: a document there is not opens the first one.
+    at.search = 'doc=toString';
+    render(<DocsPage />);
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('/content/USER_GUIDE.md');
   });
 
   it('says it is loading before anything arrives', () => {

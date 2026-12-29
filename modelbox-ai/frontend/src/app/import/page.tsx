@@ -11,7 +11,6 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
 import {
@@ -150,9 +149,6 @@ export default function ImportPage() {
 
   return (
     <main style={pageStyle}>
-      <Link href="/" style={backLink}>
-        ← ModelBox AI
-      </Link>
       <h1 style={headingStyle}>Import a DDL file</h1>
       <p style={leadStyle}>
         Upload a schema exported from a client&apos;s database. It is read on this
@@ -333,8 +329,6 @@ const minorHeadingStyle: React.CSSProperties = {
 };
 
 const leadStyle: React.CSSProperties = { color: color.neutral[600], marginTop: space.xs };
-
-const backLink: React.CSSProperties = { color: color.blue, textDecoration: 'none' };
 
 const panelStyle: React.CSSProperties = {
   display: 'flex',

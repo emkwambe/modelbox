@@ -41,9 +41,6 @@ export default function ModelsPage() {
 
   return (
     <main className="mb-page" style={page}>
-      <Link href="/" style={link}>
-        ← ModelBox AI
-      </Link>
       <h1 style={heading}>Models</h1>
       {error && <ErrorState title="Models unavailable">{error}</ErrorState>}
       {!error && models === null && <LoadingState label="Loading models…" />}
@@ -54,8 +51,8 @@ export default function ModelsPage() {
             Import a schema export
           </Link>{' '}
           or{' '}
-          <Link href="/" style={link}>
-            synthesize one
+          <Link href="/synthesize" style={link}>
+            draft one with AI
           </Link>
           .
         </p>
