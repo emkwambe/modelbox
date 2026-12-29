@@ -147,6 +147,22 @@ describe('EntityNode grounds', () => {
     ).toBeGreaterThanOrEqual(4.5);
   });
 
+  it('shows a measure’s type beside its aggregation, and no aggregation on the rest', () => {
+    const node = props();
+    node.data.columns.push(
+      column('amount', { data_type: 'NUMERIC(10,2)', is_metric: true, aggregation: 'sum' }) as (typeof node.data.columns)[number],
+    );
+    render(
+      <ReactFlowProvider>
+        <EntityNode {...node} />
+      </ReactFlowProvider>,
+    );
+    const row = (name: string) => screen.getByText(name).closest('li');
+    expect(row('amount')).toHaveTextContent('NUMERIC(10,2)');
+    expect(row('amount')).toHaveTextContent('Σ SUM');
+    expect(row('email_address')).not.toHaveTextContent('Σ');
+  });
+
   it('would have failed on the colour it replaced', () => {
     // The precondition for the test above: `neutral-400` is a real failure and
     // not a value chosen to make a threshold look meaningful. Without this, a

@@ -124,14 +124,14 @@ export default function MembersPage() {
 
   return (
     <main style={page}>
-      <Link href="/" style={backLink}>
-        ← ModelBox AI
-      </Link>
       <h1 style={heading}>Workspace members</h1>
       <p style={lede}>
         Add people who already have an account on this appliance, change their role, or remove them. Accounts
         are created by sign-in (OIDC), SCIM or the appliance owner&apos;s setup, not here.
       </p>
+      <Link href="/settings/classification" style={pageLink}>
+        Classification scale
+      </Link>
 
       {!signedIn && (
         <div style={panel}>
@@ -254,7 +254,7 @@ const heading: React.CSSProperties = { fontSize: type.h2.size, fontWeight: type.
 
 const lede: React.CSSProperties = { color: color.neutral[600], marginTop: space.xs };
 
-const backLink: React.CSSProperties = { color: color.blue, fontWeight: type.uiXSmall.weight, textDecoration: 'none' };
+const pageLink: React.CSSProperties = { color: color.blue };
 
 const panel: React.CSSProperties = {
   display: 'flex',

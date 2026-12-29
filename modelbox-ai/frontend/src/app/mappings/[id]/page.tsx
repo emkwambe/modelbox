@@ -18,8 +18,7 @@ export default function MappingPage() {
   const openModal = useAuthStore((s) => s.openModal);
 
   return (
-    // The top padding clears the fixed account badge.
-    <main className="mb-page" style={{ height: '100dvh', paddingTop: 48, maxWidth: 960, margin: '0 auto' }}>
+    <main className="mb-page mb-fill" style={{ maxWidth: 960, margin: '0 auto' }}>
       {authStatus === 'unknown' && <LoadingState label="Checking your session…" />}
       {authStatus === 'signed-out' && (
         <div className="mb-state">

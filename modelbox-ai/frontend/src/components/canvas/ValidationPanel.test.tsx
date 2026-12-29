@@ -13,9 +13,10 @@
  */
 
 import { ReactFlowProvider } from '@xyflow/react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { validationHeadline } from '@/lib/findings';
 import { useCanvasStore } from '@/store/canvasStore';
 import { color, contrastRatio, semantic, surface } from '@/styles/tokens';
 import type { ValidationIssue, ValidationReport } from '@/types/schema';
@@ -49,16 +50,27 @@ describe('ValidationPanel headline', () => {
   it('says valid in the validated token, not the retired green', () => {
     // Mutation: restoring `#16a34a` fails here and nowhere else in the suite.
     renderPanel({ is_valid: true, issues: [] });
-    expect(screen.getByText('✓ Graph valid')).toHaveStyle({
+    expect(screen.getByText('Structure valid · 0 findings')).toHaveStyle({
       color: semantic.validated.onLight,
     });
   });
 
   it('says invalid in the breaking token, not the retired red', () => {
     renderPanel({ is_valid: false, issues: [issue('MISSING_PK', 'error')] });
-    expect(screen.getByText('⚠ 1 issue(s)')).toHaveStyle({
+    expect(screen.getByText('Structure not valid · 1 error, 0 findings')).toHaveStyle({
       color: semantic.breaking.onLight,
     });
+  });
+
+  it('says both that the structure is valid and how much was found', () => {
+    // The two halves are separate facts. "Valid" alone hid the findings, and a
+    // count alone read as a model that does not work.
+    const issues = [issue('MISSING_DESCRIPTION', 'warning'), issue('MISSING_GRAIN', 'warning')];
+    expect(validationHeadline({ is_valid: true, issues })).toBe('Structure valid · 2 findings');
+    expect(validationHeadline({ is_valid: true, issues: issues.slice(1) })).toBe('Structure valid · 1 finding');
+    expect(validationHeadline({ is_valid: false, issues: [...issues, issue('DANGLING_REF', 'error')] })).toBe(
+      'Structure not valid · 1 error, 2 findings',
+    );
   });
 
   it('draws the valid headline above the contrast floor', () => {
@@ -80,16 +92,52 @@ describe('ValidationPanel headline', () => {
   });
 });
 
+describe('ValidationPanel findings', () => {
+  it('keeps the list closed on a valid structure until it is asked for', () => {
+    renderPanel({ is_valid: true, issues: [issue('MISSING_GRAIN', 'warning')] });
+    expect(screen.queryByRole('list', { name: 'Findings' })).toBeNull();
+    const toggle = screen.getByRole('button', { name: 'Show findings' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(screen.getByRole('list', { name: 'Findings' })).toHaveTextContent('MISSING_GRAIN needs attention');
+  });
+
+  it('opens it unasked when the structure is not valid, and selects a finding’s table', () => {
+    renderPanel({ is_valid: false, issues: [issue('DANGLING_REF', 'error')] });
+    fireEvent.click(screen.getByRole('button', { name: /DANGLING_REF needs attention/ }));
+    expect(useCanvasStore.getState().selectedNodeId).toBe('fact_transaction');
+  });
+
+  it('waits to be asked on a phone, where the list would take the drawing’s room', () => {
+    const wide = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ ...wide(query), matches: true })) as typeof window.matchMedia;
+    try {
+      renderPanel({ is_valid: false, issues: [issue('DANGLING_REF', 'error')] });
+      expect(screen.queryByRole('list', { name: 'Findings' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Show findings' }));
+      expect(screen.getByRole('list', { name: 'Findings' })).toBeInTheDocument();
+    } finally {
+      window.matchMedia = wide;
+    }
+  });
+
+  it('is not laid over the drawing', () => {
+    // React Flow's own overlay class, which is what put it over the tables.
+    const { container } = renderPanel({ is_valid: true, issues: [] });
+    expect(container.querySelector('.react-flow__panel')).toBeNull();
+  });
+});
+
 describe('ValidationPanel severity pills', () => {
   it('carries white on a ground dark enough to read it', () => {
     // The pills are solid: the severity colour is the *ground*, and the label
-    // is white at 10px bold, which is not large text. Every ground the panel
+    // is white at 11px bold, which is not large text. Every ground the panel
     // can produce is checked, the unknown-severity fallback included — that is
     // the one nobody looks at, and where `neutral-400` would have survived.
     const grounds = {
       error: semantic.breaking.onLight,
       warning: semantic.preview.onLight,
-      unknown: color.neutral[500],
+      unknown: color.neutral[600],
     };
     for (const [name, ground] of Object.entries(grounds)) {
       expect(
@@ -100,12 +148,12 @@ describe('ValidationPanel severity pills', () => {
   });
 
   it('falls back to a legible grey for a severity it has no colour for', () => {
-    // `severity: 'info'` is in the schema and has no entry in `SEVERITY_COLOR`.
+    // `severity: 'info'` is in the schema and has no entry in `SEVERITY_TONE`.
     // Rendered rather than asserted against the constant, because the fallback
     // is reached through a `??` that a refactor can quietly drop.
     renderPanel({ is_valid: false, issues: [issue('NAMING_HINT', 'info')] });
     expect(screen.getByText('NAMING_HINT')).toHaveStyle({
-      background: color.neutral[500],
+      background: color.neutral[600],
       color: color.white,
     });
   });

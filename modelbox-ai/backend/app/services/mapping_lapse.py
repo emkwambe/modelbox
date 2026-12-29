@@ -48,6 +48,12 @@ _DECISION_WORDS = {
     "removed": "lost its mapping", "rejected": "had a proposal rejected",
 }
 
+#: Why such a lapse names the model and not the column.
+ONLY_A_FINGERPRINT = (
+    ". Which column is not known: this approval was given on v1.14.2 or earlier, which kept a fingerprint "
+    "of each model and not its content"
+)
+
 
 @dataclass(frozen=True)
 class Change:
@@ -67,7 +73,8 @@ class Lapse:
     approved_by: str
     approved_at: datetime.datetime
     changes: tuple[Change, ...]
-    #: What moved without a record of its detail, in ``Standing.lapsed``'s words.
+    #: What moved without a record of its detail, in ``Standing.lapsed``'s words,
+    #: and why there is no such record when that is known.
     unexplained: tuple[str, ...]
     #: When the mapping returned to draft, and who made that change, if known.
     returned_at: datetime.datetime | None
@@ -246,7 +253,9 @@ async def explain(session: AsyncSession, loaded: store.Loaded, standing: store.S
             continue
         found = schema_changes(side, schemas[side], store.schema_content(model)) if schemas.get(side) else []
         changes += found
-        if not found:
+        if not schemas.get(side):
+            unexplained.append(f"{side} model schema changed{ONLY_A_FINGERPRINT}")
+        elif not found:
             unexplained.append(f"{side} model schema changed")
         since = versions.get(side)
         times.append(await _left_approved_schema(session, row, str(then[side]), since) if since else None)

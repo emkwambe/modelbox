@@ -132,8 +132,8 @@ export default function ClassificationPage() {
 
   return (
     <main style={page}>
-      <Link href="/" style={backLink}>
-        ← ModelBox AI
+      <Link href="/settings/members" style={backLink}>
+        ← Members
       </Link>
       <h1 style={heading}>Classification scale</h1>
       <p style={lede}>

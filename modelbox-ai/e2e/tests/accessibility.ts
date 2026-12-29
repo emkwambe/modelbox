@@ -9,7 +9,32 @@
  * or an order means is for a person to judge.
  */
 
+import path from 'node:path';
+
 import type { Page } from '@playwright/test';
+
+import { expect } from './network';
+
+export const SHOTS = path.resolve(__dirname, '..', 'screens');
+
+/** The basics on this page at full width, then at 375 px, with a screenshot of each. */
+export async function expectAccessible(page: Page, shot: string) {
+  for (const [width, height, suffix] of [[1600, 1000, ''], [375, 812, '-375']] as const) {
+    await page.setViewportSize({ width, height });
+    expect(await tooWide(page), `wider than the screen at ${width} px`).toEqual([]);
+    expect(await brokenHeadings(page), `table headings at ${width} px`).toEqual([]);
+    expect(await lowContrast(page), `below 4.5:1 at ${width} px`).toEqual([]);
+    expect(await unnamedOrUnreal(page), `controls at ${width} px`).toEqual([]);
+    expect(await focusProblems(page), `keyboard focus at ${width} px`).toEqual([]);
+    await page.evaluate(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      window.scrollTo(0, 0);
+      document.querySelectorAll('main *').forEach((el) => el.scrollTo(0, 0));
+    });
+    await page.screenshot({ path: path.join(SHOTS, `${shot}${suffix}.png`), fullPage: true });
+  }
+  await page.setViewportSize({ width: 1600, height: 1000 });
+}
 
 /** Text below 4.5:1 against what is behind it, large text included. Disabled controls are exempt. */
 export function lowContrast(page: Page): Promise<string[]> {
@@ -33,7 +58,7 @@ export function lowContrast(page: Page): Promise<string[]> {
       return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     };
     const found: string[] = [];
-    for (const el of document.querySelectorAll('main *')) {
+    for (const el of document.querySelectorAll('main *, .mb-nav *')) {
       const own = Array.from(el.childNodes, (n) => (n.nodeType === Node.TEXT_NODE ? n.textContent : '')).join('').trim();
       const typed = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : '';
       if ((!own && !typed) || el.closest('option, :disabled') || !el.checkVisibility()) continue;
@@ -51,7 +76,7 @@ export function lowContrast(page: Page): Promise<string[]> {
 export function unnamedOrUnreal(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const found: string[] = [];
-    for (const el of document.querySelectorAll<HTMLElement>('main button, main a, main input, main select, main textarea')) {
+    for (const el of document.querySelectorAll<HTMLElement>(':is(main, .mb-nav) :is(button, a, input, select, textarea)')) {
       if (!el.checkVisibility()) continue;
       const labels = 'labels' in el ? Array.from((el as HTMLInputElement).labels ?? [], (l) => l.textContent) : [];
       const text = el.matches('button, a') ? el.textContent : '';
@@ -66,16 +91,33 @@ export function unnamedOrUnreal(page: Page): Promise<string[]> {
   });
 }
 
-/** Whatever reaches past either side of the screen, the account badge included. */
+/**
+ * Whatever reaches past either side of the screen, the navigation included.
+ * What is inside a table box or a document's code block is exempt, because
+ * those scroll; the box itself is not.
+ */
 export function tooWide(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const width = document.documentElement.clientWidth;
     return Array.from(document.querySelectorAll('body *'))
-      .filter((el) => el.checkVisibility() && !el.closest('option'))
+      .filter((el) => el.checkVisibility() && !el.closest('option') && !el.parentElement?.closest('.mb-table-box, .markdown-body pre'))
       .map((el) => ({ el, box: el.getBoundingClientRect() }))
       .filter(({ box }) => box.left < -0.5 || box.right > width + 0.5)
       .map(({ el, box }) => `${Math.round(box.left)} to ${Math.round(box.right)} of ${width}: ${el.outerHTML.slice(0, 80)}`);
   });
+}
+
+/** Table headings of one word that are broken over two lines. */
+export function brokenHeadings(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLElement>('main th'))
+      .filter((th) => th.checkVisibility() && !/\s/.test(th.textContent!.trim()))
+      .filter((th) => {
+        const text = document.createRange();
+        text.selectNodeContents(th);
+        return new Set(Array.from(text.getClientRects(), (r) => Math.round(r.top))).size > 1;
+      })
+      .map((th) => `broken: ${th.textContent}`));
 }
 
 /** Tab through the page: every control is reached, and shows a ring when it is. */
@@ -83,14 +125,14 @@ export async function focusProblems(page: Page): Promise<string[]> {
   const expected = await page.evaluate(() => {
     (document.activeElement as HTMLElement | null)?.blur();
     const controls = Array.from(
-      document.querySelectorAll<HTMLElement>('main a[href], main button, main input, main select, main textarea'),
+      document.querySelectorAll<HTMLElement>(':is(main, .mb-nav) :is(a[href], button, input, select, textarea)'),
     ).filter((el) => el.checkVisibility() && !el.matches(':disabled'));
     controls.forEach((el, i) => el.setAttribute('data-tab-stop', String(i)));
     return controls.length;
   });
   const reached = new Set<string>();
   const found: string[] = [];
-  // Controls outside `main` (the account badge) and the browser's own stops come first.
+  // The link that skips the navigation and the browser's own stops come first.
   for (let press = 0; press < expected + 15 && reached.size < expected; press += 1) {
     await page.keyboard.press('Tab');
     const at = await page.evaluate(() => {

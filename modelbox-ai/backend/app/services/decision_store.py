@@ -6,11 +6,17 @@ its audit event, in the caller's session, and only then updates the
 ``decisions`` row, which is a projection of those events: :func:`project`
 re-derives it from the events alone, and a test holds the two equal.
 
+Every act on a decision that exists starts by locking its row
+(:func:`app.services.separation.lock`), and judges what it reads after that:
+two acts at once are taken one after the other, so neither is allowed by a
+state the other has already changed, and each event has a place of its own in
+the history.
+
 The minimum role for each act is the route's (``route_policy.py``). Separation
 of duties is enforced here, in the store, so no caller can skip it: every act
 that settles a decision (signing it off, turning ``blocking`` off, superseding
-a blocking decision, removing elements from one) locks the decision and asks
-:func:`app.services.separation.check_settlement` first, which owns the
+a blocking decision, removing elements from one) asks
+:func:`app.services.separation.check_settlement` under that lock, which owns the
 excluded set, eligibility and the single-operator path. The store also refuses
 what would make the record false or meaningless: deciding without a proposal,
 an AI deciding, an attestation by anyone but the decided event's own actor,
@@ -281,6 +287,7 @@ async def propose(session: AsyncSession, decision: Decision, recorder: Recorder,
                   confidence: float | None = None, actor: Actor | None = None,
                   channel: str | None = None) -> DecisionEvent:
     """A candidate answer. A decided decision is reopened only by rejecting its attestation."""
+    decision = await separation.lock(session, decision)
     check_proposable(decision)
     if not hypothesis.strip():
         raise Refused("a proposal states its hypothesis")
@@ -295,6 +302,7 @@ async def propose(session: AsyncSession, decision: Decision, recorder: Recorder,
 
 async def comment(session: AsyncSession, decision: Decision, recorder: Recorder, text: str, *,
                   actor: Actor | None = None, channel: str | None = None) -> DecisionEvent:
+    decision = await separation.lock(session, decision)
     if not text.strip():
         raise Refused("a comment says something")
     event = await _append(session, decision, "commented", recorder, actor or Actor.of(recorder), channel=channel,
@@ -318,6 +326,7 @@ async def decide(session: AsyncSession, decision: Decision, recorder: Recorder, 
     Self-entered (the actor is the recorder) it is ``attested`` at once;
     recorded on someone else's behalf it is ``recorded`` until they attest.
     """
+    decision = await separation.lock(session, decision)
     check_decidable(decision)
     actor = actor or Actor.of(recorder)
     proposal = await _event(session, decision, accepts)
@@ -345,6 +354,7 @@ async def _decided_event(session: AsyncSession, decision: Decision) -> DecisionE
 
 async def attest(session: AsyncSession, decision: Decision, recorder: Recorder) -> DecisionEvent:
     """The decided event's own actor confirms it. Nobody attests for anyone else."""
+    decision = await separation.lock(session, decision)
     decided = await _decided_event(session, decision)
     if decided.actor_kind != "person" or decided.actor_user_id != recorder.user_id:
         raise Refused("only the person recorded as deciding can attest it")
@@ -357,6 +367,7 @@ async def attest(session: AsyncSession, decision: Decision, recorder: Recorder) 
 async def reject_attestation(session: AsyncSession, decision: Decision, recorder: Recorder,
                              reason: str | None = None) -> DecisionEvent:
     """The actor says it is not what they decided: the decision is open again (proposed)."""
+    decision = await separation.lock(session, decision)
     decided = await _decided_event(session, decision)
     if decided.actor_kind != "person" or decided.actor_user_id != recorder.user_id:
         raise Refused("only the person recorded as deciding can reject it")
@@ -367,21 +378,12 @@ async def reject_attestation(session: AsyncSession, decision: Decision, recorder
     return event
 
 
-async def _settle(session: AsyncSession, decision: Decision, recorder: Recorder,
-                  single_operator_exception: bool) -> tuple[Decision, separation.Settlement]:
-    """Lock the decision, then apply separation of duties to ``recorder``.
-
-    Every settlement-class act starts here, in the store, so no route can
-    settle a decision without the check.
-    """
-    decision = await separation.lock(session, decision)
-    _live(decision)
-    return decision, await _check(session, decision, recorder.user_id, single_operator_exception)
-
-
 async def _check(session: AsyncSession, decision: Decision, settler_id: uuid.UUID,
                  single_operator_exception: bool) -> separation.Settlement:
     """Separation of duties on a decision already locked; events read now, after the lock.
+
+    Every settlement-class act calls it here, in the store, so no route can
+    settle a decision without the check.
 
     ``separation.check_settlement`` is looked up on its module at each call,
     so a test that replaces it sees the refusal disappear: the check is
@@ -434,6 +436,7 @@ async def sign_off(session: AsyncSession, decision: Decision, recorder: Recorder
 async def change_blocking(session: AsyncSession, decision: Decision, recorder: Recorder,
                           blocking: bool) -> DecisionEvent:
     """Make a decision blocking. Turning blocking off settles it: :func:`unblock`."""
+    decision = await separation.lock(session, decision)
     _live(decision)
     if not blocking:
         raise Refused("turning blocking off settles the decision: an approver outside its excluded set unblocks it")
@@ -449,7 +452,9 @@ async def change_blocking(session: AsyncSession, decision: Decision, recorder: R
 async def unblock(session: AsyncSession, decision: Decision, recorder: Recorder, *,
                   single_operator_exception: bool = False) -> DecisionEvent:
     """Turn ``blocking`` off: settlement-class, so separation of duties applies."""
-    decision, settlement = await _settle(session, decision, recorder, single_operator_exception)
+    decision = await separation.lock(session, decision)
+    _live(decision)
+    settlement = await _check(session, decision, recorder.user_id, single_operator_exception)
     if not decision.blocking:
         raise Refused("this decision is not blocking")
     event = await _append(session, decision, "blocking_changed", recorder, Actor.of(recorder),
@@ -462,6 +467,7 @@ async def unblock(session: AsyncSession, decision: Decision, recorder: Recorder,
 
 async def change_assignee(session: AsyncSession, decision: Decision, recorder: Recorder,
                           assignee_user_id: uuid.UUID | None) -> DecisionEvent:
+    decision = await separation.lock(session, decision)
     _live(decision)
     if assignee_user_id is not None:
         await _require_member(session, decision.workspace_id, assignee_user_id)
@@ -476,6 +482,7 @@ async def change_domain_owner(session: AsyncSession, decision: Decision, recorde
                               domain_owner: str | None) -> DecisionEvent:
     """Name the domain that owns the question, or nobody. It settles nothing:
     it moves the decision between groups on the workshop agenda."""
+    decision = await separation.lock(session, decision)
     _live(decision)
     if domain_owner is not None and not domain_owner.strip():
         raise Refused("name the domain owner, or clear it with null")
@@ -505,6 +512,7 @@ async def change_elements(session: AsyncSession, decision: Decision, recorder: R
     Removing an element from a blocking decision narrows what it blocks, so
     it settles part of it: that goes through :func:`remove_elements`.
     """
+    decision = await separation.lock(session, decision)
     _live(decision)
     if decision.blocking:
         kept = {_key(e) for e in elements}
@@ -517,12 +525,12 @@ async def change_elements(session: AsyncSession, decision: Decision, recorder: R
 async def remove_elements(session: AsyncSession, decision: Decision, recorder: Recorder,
                           remove: Sequence[ElementRef], *, single_operator_exception: bool = False) -> DecisionEvent:
     """Stop governing ``remove``. On a blocking decision this is settlement-class."""
+    decision = await separation.lock(session, decision)
+    _live(decision)
     settlement = separation.Settlement(exception=False)
     if decision.blocking:
-        decision, settlement = await _settle(session, decision, recorder, single_operator_exception)
-    else:
-        _live(decision)
-    current = await _current_elements(session, decision)
+        settlement = await _check(session, decision, recorder.user_id, single_operator_exception)
+    current =await _current_elements(session, decision)
     gone = {_key(e) for e in remove}
     missing = gone - {_key(e) for e in current}
     if missing or not gone:
@@ -566,6 +574,7 @@ async def add_evidence(session: AsyncSession, decision: Decision, recorder: Reco
                        ref_id: uuid.UUID | None = None, ref_text: str | None = None,
                        snapshot: dict[str, object] | None = None) -> DecisionEvidence:
     """Cite a row by id (with a snapshot if the row is mutable), or a document or note by its text."""
+    decision = await separation.lock(session, decision)
     _live(decision)
     if kind in ("document", "note"):
         if not ref_text or not ref_text.strip():
@@ -592,6 +601,7 @@ async def add_evidence(session: AsyncSession, decision: Decision, recorder: Reco
 
 async def withdraw_evidence(session: AsyncSession, decision: Decision, recorder: Recorder,
                             evidence_id: uuid.UUID) -> DecisionEvent:
+    decision = await separation.lock(session, decision)
     _live(decision)
     row = await session.get(DecisionEvidence, evidence_id)
     if row is None or row.decision_id != decision.decision_id:
@@ -607,6 +617,7 @@ async def withdraw_evidence(session: AsyncSession, decision: Decision, recorder:
 async def link_change(session: AsyncSession, decision: Decision, recorder: Recorder, model_id: uuid.UUID,
                       version: int) -> DecisionEvent:
     """The model version a decided change landed in."""
+    decision = await separation.lock(session, decision)
     model = await session.get(DataModel, model_id)
     if model is None or model.workspace_id != decision.workspace_id:
         raise Refused(f"model {model_id} is not in this workspace")
@@ -626,11 +637,11 @@ async def supersede(session: AsyncSession, decision: Decision, recorder: Recorde
     Superseding a blocking decision settles it, so separation of duties
     applies to it here, whichever route calls this.
     """
+    decision = await separation.lock(session, decision)
+    _live(decision)
     settlement = separation.Settlement(exception=False)
     if decision.blocking:
-        decision, settlement = await _settle(session, decision, recorder, single_operator_exception)
-    else:
-        _live(decision)
+        settlement = await _check(session, decision, recorder.user_id, single_operator_exception)
     if elements is None:
         elements = await _current_elements(session, decision)
     replacement = await open_decision(session, decision.workspace_id, question, recorder,

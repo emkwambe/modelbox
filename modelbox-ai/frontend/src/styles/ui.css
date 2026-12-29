@@ -43,6 +43,229 @@
   overflow-wrap: anywhere;
 }
 
+/* Underlined, because navy beside near-black text does not say "link". */
+.mb-link {
+  color: var(--mb-color-navy);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* --- Side navigation ---------------------------------------------------- */
+
+.mb-nav {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 500;
+  width: var(--mb-nav-width);
+  overflow-y: auto;
+  padding: var(--mb-space-lg);
+  border-right: 1px solid var(--mb-color-neutral-200);
+  background: var(--mb-surface-page);
+  font-size: var(--mb-type-body-small-size);
+  line-height: var(--mb-type-body-small-line-height);
+}
+
+.mb-content {
+  margin-left: var(--mb-nav-width);
+}
+
+.mb-content:focus {
+  outline: none;
+}
+
+/* A page that is exactly as tall as the window: the canvas and the trainer. */
+.mb-fill {
+  height: 100vh;
+}
+
+.mb-nav__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mb-space-sm);
+}
+
+.mb-nav__menu {
+  display: none;
+}
+
+.mb-nav__body,
+.mb-nav__groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mb-space-lg);
+}
+
+.mb-nav__body {
+  margin-top: var(--mb-space-lg);
+}
+
+.mb-nav__account {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--mb-space-sm);
+  padding-bottom: var(--mb-space-lg);
+  border-bottom: 1px solid var(--mb-color-neutral-200);
+}
+
+.mb-nav__small {
+  font-size: var(--mb-type-ui-small-size);
+  color: var(--mb-color-neutral-600);
+}
+
+.mb-nav__heading,
+.mb-table th {
+  font-size: var(--mb-type-ui-x-small-size);
+  font-weight: var(--mb-type-ui-x-small-weight);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--mb-color-neutral-600);
+}
+
+.mb-nav__link {
+  display: block;
+  margin: 0 calc(-1 * var(--mb-space-sm));
+  padding: var(--mb-space-xs) var(--mb-space-sm);
+  border-radius: var(--mb-radius-sm);
+  color: var(--mb-color-navy);
+  text-decoration: none;
+}
+
+.mb-nav__link:hover:not(:disabled) {
+  background: var(--mb-color-neutral-100);
+  text-decoration: underline;
+}
+
+.mb-nav__link[aria-current='page'] {
+  background: var(--mb-color-neutral-200);
+  font-weight: 600;
+}
+
+/* Off the screen until the keyboard reaches it, and first when it does. */
+.mb-skip {
+  position: fixed;
+  top: -100px;
+  left: var(--mb-space-sm);
+  z-index: 600;
+  padding: var(--mb-space-sm) var(--mb-space-md);
+  background: var(--mb-color-white);
+  color: var(--mb-color-navy);
+}
+
+.mb-skip:focus-visible {
+  top: var(--mb-space-sm);
+  outline: var(--mb-focus-outline);
+  outline-offset: var(--mb-focus-offset);
+}
+
+@media (max-width: 900px) {
+  .mb-nav {
+    position: static;
+    width: auto;
+    overflow: visible;
+    padding: 0 var(--mb-space-lg);
+    border-right: none;
+    border-bottom: 1px solid var(--mb-color-neutral-200);
+  }
+
+  .mb-content {
+    margin-left: 0;
+  }
+
+  .mb-fill {
+    height: calc(100vh - var(--mb-nav-bar-height));
+  }
+
+  /* One less than its height: the border below is the rest. */
+  .mb-nav__bar {
+    height: calc(var(--mb-nav-bar-height) - 1px);
+  }
+
+  .mb-nav__menu {
+    display: block;
+  }
+
+  .mb-nav__body {
+    display: none;
+    margin-top: 0;
+    padding: var(--mb-space-sm) 0 var(--mb-space-lg);
+  }
+
+  .mb-nav__body[data-open='true'] {
+    display: flex;
+  }
+}
+
+/* --- The canvas's actions ----------------------------------------------- */
+
+/* On a phone they are one row that scrolls, so that they leave room to draw. */
+.mb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mb-space-sm);
+}
+
+@media (max-width: 900px) {
+  .mb-actions {
+    flex-wrap: nowrap;
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  .mb-actions > * {
+    flex-shrink: 0;
+  }
+}
+
+/* --- A document's contents ---------------------------------------------- */
+
+/* Beside the document where there is room for both. A phone shows the document. */
+.mb-contents {
+  position: sticky;
+  top: var(--mb-space-xl);
+  display: flex;
+  flex: 0 0 240px;
+  flex-direction: column;
+  gap: var(--mb-space-sm);
+}
+
+@media (max-width: 900px) {
+  .mb-contents {
+    display: none;
+  }
+}
+
+/* --- Table -------------------------------------------------------------- */
+
+/* A table wider than the screen scrolls inside its own box. */
+.mb-table-box {
+  overflow-x: auto;
+  border: 1px solid var(--mb-color-neutral-200);
+  border-radius: var(--mb-radius-md);
+  background: var(--mb-color-white);
+}
+
+.mb-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--mb-type-body-small-size);
+  line-height: var(--mb-type-body-small-line-height);
+}
+
+.mb-table th,
+.mb-table td {
+  padding: var(--mb-space-sm) var(--mb-space-md);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: normal;
+}
+
+.mb-table tbody tr {
+  border-top: 1px solid var(--mb-color-neutral-200);
+}
+
 /* --- Button ------------------------------------------------------------- */
 
 .mb-btn {
@@ -60,6 +283,11 @@
   cursor: pointer;
   transition: background-color 120ms ease, border-color 120ms ease,
     color 120ms ease;
+}
+
+/* A link drawn as a button (`LinkButton`). */
+a.mb-btn {
+  text-decoration: none;
 }
 
 .mb-btn--sm {

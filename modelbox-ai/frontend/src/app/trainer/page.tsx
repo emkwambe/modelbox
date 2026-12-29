@@ -7,9 +7,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
 
-import { AUTH_BADGE_RESERVE } from '@/components/auth/AuthBadge';
 import ERDCanvas from '@/components/canvas/ERDCanvas';
 import ColumnSemanticEditor from '@/components/canvas/ColumnSemanticEditor';
 import EntitySettingsEditor from '@/components/canvas/EntitySettingsEditor';
@@ -210,26 +208,19 @@ export default function TrainerPage() {
         : semantic.breaking.onLight;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
+    <div className="mb-fill" style={{ display: 'flex', flexDirection: 'column' }}>
       <header
         style={{
           display: 'flex',
           alignItems: 'center',
           gap: 12,
           padding: '10px 16px',
-          // The badge declares how much space it needs; do not restate it.
-          paddingRight: AUTH_BADGE_RESERVE,
           borderBottom: `1px solid ${color.neutral[200]}`,
           background: color.white,
           flexWrap: 'wrap',
         }}
       >
-        <Link
-          href="/"
-          style={{ fontWeight: 700, textDecoration: 'none', color: color.neutral[900] }}
-        >
-          ModelBox Trainer
-        </Link>
+        <strong>ModelBox Trainer</strong>
         <select
           value={active?.assignment_id ?? ''}
           onChange={(e) => void selectAssignment(e.target.value)}

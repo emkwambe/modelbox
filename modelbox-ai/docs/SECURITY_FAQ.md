@@ -24,7 +24,11 @@ past its evidence.
 language-model provider.** It opens two other connections, each only if you set
 it up: to a database you register, to read its schema, and to your identity
 provider, to fetch the keys that verify its tokens. ModelBox is a data
-*modelling* tool — it works on schemas, not on your rows.
+*modelling* tool: it works on schemas, not on your rows. In releases after
+v1.14.2, an import of a file that holds rows keeps none of their values
+(PL-041). Literals inside a definition, such as a default, are part of the
+schema and are kept. **The one way a row can reach a provider is text that a
+person types or pastes**, which is sent as written (below).
 
 **The web interface loads everything it runs from the appliance (PL-010).** Our
 CI records every request the browser makes while it works through the product, and
@@ -60,11 +64,14 @@ data — is local computation and sends no prompt.
 **What a prompt contains** depends on the feature. Synthesis sends your
 requirements text, and may send a second request with the drafted model and the
 linter's findings on it. A transform sends the names and kinds of the model's
-tables and the names of their columns. The tutor sends the conversation and the
-names of the tables on the canvas. **The appliance does not read your rows, so
-it cannot put them in a prompt:** a DDL import reads a file of definitions, and
-reverse-engineering reads the database's catalogue, not table contents. Text a
-person types is sent as typed, so keep data values out of it.
+tables, the names of their columns, and the options given with the request. The
+tutor sends the conversation and the names of the tables on the canvas. An answer
+that does not fit the schema is sent back to the provider that gave it, with what
+was wrong. **None of these takes anything from a row in an imported file or a
+database (PL-041):** they read the model, which holds definitions, and
+reverse-engineering reads the database's catalogue, not table contents. **Text a
+person types or pastes is sent as written.** Requirements text may be a pasted
+schema file; rows in it would leave with it, so import a schema file instead.
 
 > **Nothing reaches a provider without being recorded first (PL-008).** This is
 > structural, not a matter of remembering to log: no module outside the gateway

@@ -12,10 +12,13 @@ Every statement is kept and classified, never dropped:
   Oracle's end at a line holding only ``/``, PostgreSQL's and Snowflake's at
   the ``;`` after their ``$$`` body. They are not imported, and the report
   lists them;
+* ``sql``: everything else, for the importer to classify and parse.
 
 T-SQL is split into batches at ``GO`` lines instead: each batch is one
 statement, which is how SSMS and SMO write them and how SQL Server runs them.
-* ``sql``: everything else, for the importer to classify and parse.
+
+The rows under PostgreSQL's ``COPY … FROM stdin`` are data and not statements:
+they are passed over, and only the ``COPY`` is kept.
 """
 
 from __future__ import annotations
@@ -52,6 +55,22 @@ TSQL_PROCEDURAL = re.compile(
 _GO = re.compile(r"^[ \t]*GO(?:[ \t]+\d+)?[ \t]*$", re.IGNORECASE | re.MULTILINE)
 _DOLLAR_TAG = re.compile(r"\$(?:[A-Za-z_][A-Za-z_0-9]*)?\$")
 
+# What a statement's head may quote (Statement.head).
+_REMARK = re.compile(r"^(?:REM(?:ARK)?|PRO(?:MPT)?)\b", re.IGNORECASE)
+_NAME_PART = r"(?:\"[^\"]+\"|\[[^\]]+\]|[\w$#]+)"
+_WRITES_ROWS = re.compile(
+    r"^(?:INSERT|UPDATE|DELETE|MERGE|REPLACE|COPY)\b"
+    rf"(?:\s+(?:INTO|FROM|ONLY)\b)?(?:\s+{_NAME_PART}(?:\s*\.\s*{_NAME_PART})*)?",
+    re.IGNORECASE,
+)
+_VALUE_BEGINS = re.compile(r"(?P<keyword>\b(?:VALUES|SELECT)\b)|\bN'|'|" + _DOLLAR_TAG.pattern, re.IGNORECASE)
+_DEFINES = re.compile(r"^(?:CREATE|ALTER|COMMENT)\b", re.IGNORECASE)
+_NUMBER = re.compile(r"(?<![\w$#@.\"\]])\d")
+
+# psql reads the lines after this statement as rows, to a line holding only \.
+_COPY_FROM_STDIN = re.compile(r"^COPY\b.*\bFROM\s+STDIN\b", re.IGNORECASE | re.DOTALL)
+_COPY_END = re.compile(r"^\\\.[ \t\r]*$", re.MULTILINE)
+
 DIALECTS = ("oracle", "postgres", "snowflake", "tsql")
 _PROCEDURAL = {"postgres": POSTGRES_PROCEDURAL, "snowflake": SNOWFLAKE_PROCEDURAL}
 
@@ -65,8 +84,22 @@ class Statement:
 
     @property
     def head(self) -> str:
-        """The statement's first words, for naming it in a report."""
-        return " ".join(self.text.split()[:6])[:120]
+        """The statement's first words, for naming it in a report that is kept.
+
+        A statement that writes rows is named by its verb and its table, and
+        the words of any other stop where a row or a literal value could begin,
+        so a report never quotes one.
+        """
+        if self.kind == "client" and (remark := _REMARK.match(self.text)):
+            return remark.group(0)
+        if (rows := _WRITES_ROWS.match(self.text)) is not None:
+            return " ".join(rows.group(0).split())[:120]
+        text = self.text
+        if (value := _VALUE_BEGINS.search(text)) is not None:
+            text = text[: value.end("keyword") if value.group("keyword") else value.start()]
+        if self.kind != "client" and _DEFINES.match(text) is None and (number := _NUMBER.search(text)):
+            text = text[: number.start()]
+        return " ".join(text.split()[:6])[:120].rstrip(" =(,+-")
 
 
 def _skip_ws_and_comments(text: str, i: int) -> int:
@@ -178,6 +211,11 @@ def split(text: str, dialect: str) -> list[Statement]:
             body = text[i:end]
             procedural = _PROCEDURAL.get(dialect)
             kind = "procedural" if procedural is not None and procedural.match(rest) else "sql"
+            if dialect == "postgres" and _COPY_FROM_STDIN.match(body):
+                # The rows are not statements. With no end line they run to the
+                # end of the file, and any table the counter sees there is a gap.
+                last = _COPY_END.search(text, end)
+                end = n if last is None else last.end()
         statements.append(Statement(len(statements) + 1, line, body.strip(), kind))
         i = end
     return statements

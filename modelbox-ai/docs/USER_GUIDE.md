@@ -5,21 +5,52 @@ model from plain language for a modeller to review and edit, reverse-engineer
 live warehouses, lint for governance, diff & migrate schemas, and export
 artifacts — dbt, data contracts, semantic layers, dictionaries, and seed data.
 
-This guide walks data teams through the seven core workflows. All actions are
-available in the web UI; every one is also scriptable via the API (see
-[API_REFERENCE.md](API_REFERENCE.md)).
+This guide walks data teams through the seven core workflows in the web UI. They
+are also scriptable via the API (see [API_REFERENCE.md](API_REFERENCE.md)), and
+where something is done only through the API, this guide says so.
 
 **Getting in:** open the appliance (e.g. `http://localhost:13000`), sign in, and
-you land on the home studio. The top nav links to Canvas, Trainer, Connectors,
-and API keys.
+you land on the home page.
+
+**The navigation** is at the side of every page; on a phone it opens from
+**Menu**. It has the running version, the workspace's name and your role in
+full, a list to switch workspace if you have more than one, your account and
+**Sign out**, and a link to each page: **Work** (Overview, Models, Import,
+Decisions, Mappings, Drift, Canvas), **Evidence** (Egress ledger, Audit),
+**Admin** (Members, Connectors, API keys) and **Docs**. The classification scale
+is linked from Members, and the Trainer from Docs.
+
+**The home page**, Overview, shows every model, decision and mapping in the
+workspace, with what still stands between it and a final export. Its counts and
+reasons come from the records themselves:
+
+- **Three actions:** import a schema export, draft a model with AI, and compare a
+  model with a deployed schema. If your role does not allow one, the page says
+  which role is needed.
+- **Three facts:** whether AI assistance is on, and the regions a request may go
+  to; what data is handled; and the requests to AI providers in the last 7 days.
+  The *unattributed* ones name no workspace, and are counted on the whole
+  appliance.
+- **Needs attention:** a mapping whose approval has lapsed, an open blocking
+  decision, and a model whose latest drift comparison found differences, each
+  with its reason and a link. A later comparison that finds none removes the drift
+  item. Decisions recorded for someone who has not confirmed them are on the
+  Decisions page.
+- **The governance workflow**, Import, Decide, Map, Approve and Export, with a
+  live count for each step.
+- **Models:** the first ten, each with its import status and whether an export of
+  it is final or draft, and why.
 
 ---
 
 ## Workflow 1 — Greenfield AI synthesis & interactive canvas
 
-1. On the home page, describe your domain in plain language (or paste a PRD /
-   raw DDL). Example: *"Track customers, subscriptions, and monthly recurring
-   revenue with tier changes over time."*
+1. On the home page, choose **Draft a model with AI**, and describe your
+   domain in plain language (or paste a PRD). Example: *"Track customers, subscriptions, and monthly recurring
+   revenue with tier changes over time."* What you type or paste is kept with the
+   job and sent to the AI provider as written, so leave rows of data out of it.
+   To bring in a DDL file, use **Import a schema export**: it asks no provider,
+   and keeps none of the file's rows.
 2. Choose a **paradigm** (3NF, Kimball, Data Vault, OBT) and a **dialect**.
 3. Click **Synthesize model**. Synthesis runs as an async job and streams to
    completion, then opens the **Canvas**.
@@ -37,17 +68,32 @@ and API keys.
 5. Every saved model has its own address, `/canvas/<id>`, and **Models**
    (`/models`) lists them all. A model reopens exactly as it was saved.
 
-> New to the tool? Click **📚 Explore Requirements Library** for 6 gold-standard
+> New to the tool? Click **Explore the requirements library** for 6 gold-standard
 > starter scenarios — load one onto the canvas instantly (no LLM call) or use it
 > as a prompt.
+
+**Is a provider ready?** The same page says "Configured, not tested" when a
+key is set, because a key can be wrong and a provider can be down. A MEMBER or
+above can choose **Test provider**: it sends one request, with a fixed sentence
+and nothing from your models, to the provider synthesis asks first, and says
+whether it answered or what to check. The request is in the egress ledger. With
+no provider configured, it names the variables that would set one. The
+answer is for that moment, and is not kept.
 
 **API:** `POST /api/v1/jobs/synthesize` → poll `GET /api/v1/jobs/{id}` →
 `GET /api/v1/model/{id}`.
 
-**When a synthesis fails,** the job's `error`, shown on the home page, says in
+**When a synthesis fails,** the job's `error`, shown under the form, says in
 plain words what failed and what to do next, such as a provider refusing the
 appliance's key, and ends with a job reference. The technical detail is not
-shown; it is in the worker log, under that job's id.
+shown; it is in the worker log, under that job's id. A paradigm transform and a
+Trainer tutor turn say what failed in the same words, with a request reference
+that is in the backend log.
+
+**The findings.** A bar under the canvas says "Structure valid · 3 findings", or
+how many errors make the structure not valid. **Show findings** opens the list,
+and choosing a finding goes to its table. A measure's row shows both its type and
+its aggregation, such as `Σ SUM`.
 
 ## Workflow 2 — Brownfield database introspection
 
@@ -89,6 +135,9 @@ from: the file is read on the appliance.
 
 Not imported, and listed in the report: indexes, views, procedures,
 functions, triggers, ownership, privileges, session settings and `USE`.
+If the file holds rows as well as definitions, they are listed by statement and
+line, and none of their values is kept. Export the schema without data if you
+can.
 `CREATE SEQUENCE` is imported: the model keeps each sequence's start,
 increment, bounds, cache and cycle. It also keeps an identity column's seed
 and increment. A trigger is still only listed, but when an Oracle trigger
@@ -148,7 +197,8 @@ migration drops data**. If a dropped column was really renamed, replace its
 `DROP` and the matching `ADD` with a `RENAME` before you run the migration.
 
 **API:** `POST /api/v1/model/diff` with `{source_model_id, target_model_id, dialect}`;
-the response's `data_loss` lists the statements that drop data.
+the response's `data_loss` lists the statements that drop data. Each comparison is
+recorded in the audit trail before it is shown, and refused if it cannot be.
 
 ### Drift report: the design against the deployed schema
 
@@ -209,7 +259,9 @@ the same kind (fixed to varying and ASCII to Unicode also widen), a larger
 float, more fractional seconds. Any other type change, including one ModelBox
 cannot read, is D7.
 
-On the canvas, open **Drift report**, choose the deployed schema's DDL file
+Open **Drift** in the navigation and choose the model there, or open **Drift
+report** on that model's canvas. The deployed schema's file is not saved, so only
+the counts of a model's latest comparison are kept, and shown again there. Then choose the deployed schema's DDL file
 and its dialect, and **Compare**. The panel shows any unreconciled-import
 warning first, then both sources, the counts by class, each drift with its
 class, rule and flag, and the possible renames.
@@ -237,7 +289,14 @@ format carries it.
 **Every export is recorded, and every drift report.** Before a file is sent, the audit trail records who
 took it, when, what it was and in which format, never its content. If the
 appliance cannot write that record, it refuses the export and says so. Try
-again; if it is refused again, tell whoever runs the appliance.
+again; if it is refused again, tell whoever runs the appliance. Comparing two
+saved models is recorded in the same way.
+
+**The audit trail.** **Audit**, in the navigation, shows an ADMIN of the workspace
+who did what in it, newest first, 50 events at a time. **Export the trail** takes
+all of it as JSON Lines, one event on each line, and that export is an event too.
+An event says what kind of act it was and what it was done to, not what the
+record contains. Sign-ins belong to no workspace, so they are not listed here.
 
 **Decisions.** A decision is a question about the model, its proposed answers
 and who decided, kept as a history. While a *blocking* decision about a model is
@@ -247,7 +306,16 @@ compared by account: one person with two unlinked accounts counts as two, so
 give each person one account. Where nobody else could settle a decision, the one
 approver can ask for a single-operator exception, which is recorded.
 
-Open **Decisions** from the home page. The list shows the *open* ones first,
+**Opening a decision.** A MEMBER or above chooses **Open a decision** on the
+Decisions page and enters the question, what it governs (a model, one of its
+tables or one of its columns, and more than one if needed), whether it is
+blocking, and the domain that owns it. Only the question is required, and one
+with no model chosen holds back no export. It is recorded as opened by you, and
+opening a question answers nothing. Someone without the role is told which role
+is needed. Choose carefully: once a question is open, it cannot be made blocking,
+and nothing can be added to what it governs. Open another question instead.
+
+Open **Decisions** in the navigation. The list shows the *open* ones first,
 and can show the *blocking* ones, the *settled* ones or all of them. A
 decision's own page has its question, what it governs (each a link to the
 canvas), its evidence and every event, oldest first, with who said it and who
@@ -257,9 +325,15 @@ only what the server would accept from you now, and says why when it would
 not. The single-operator exception appears only where nobody else could settle
 the decision, and has to be acknowledged first: it is **not an independent
 sign-off**, and is shown as that from then on. Model sign-off is not subject to
-separation of duties. Opening a decision, commenting, recording what someone
-else said, confirming it as that person, and superseding are done through the
-API (the API reference, "Decisions").
+separation of duties.
+
+These are done only through the API (the API reference, "Decisions"): commenting;
+recording what someone else said, and confirming or rejecting it as that person;
+dating a decision, and giving a proposal a confidence; citing a mapping decision,
+an audit event, a suggestion or a model element as evidence, and withdrawing
+evidence; linking a change to a decision; assigning it to someone; turning
+`blocking` off; governing a relationship; removing something it governs; and
+superseding.
 
 **Taking decisions away as a file.** Anyone who is a member of the workspace
 can export one decision, or all of them, as Markdown to read or JSON to
@@ -563,7 +637,13 @@ not an independent sign-off. When an approval has lapsed, a banner says so:
 "Returned to draft on 28 December 2026: orders.total changed type (NUMERIC(10, 2) to
 INT)", with a link to the change and who made it. If several things changed, it
 lists each. For an approval given on v1.14.2 or earlier it names which model
-changed, not the column, and where the records do not hold the date it says so.
+changed and not the column, and says why: that release kept a fingerprint of each
+model, not its content. Where the records do not hold the date it says so.
+
+**Mappings**, in the navigation, lists every mapping in the workspace with its two
+models and whether its approval holds. For one that has lapsed it says whether the
+mapping or one of its models changed; the mapping's own page has the detail. To
+start a mapping, open its target model and choose **Mapping** on the canvas.
 
 **API:** `/api/v1/model/{id}/mappings` and `/api/v1/mappings/{document_id}/…`
 (the API reference lists every route).

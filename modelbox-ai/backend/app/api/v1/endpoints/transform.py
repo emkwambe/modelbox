@@ -14,7 +14,7 @@ from app.schemas.data_model import (
     TransformParadigmRequest,
     TransformParadigmResponse,
 )
-from app.services import audit_log, mapping_lapse
+from app.services import ai_failures, audit_log, mapping_lapse
 from app.services.paradigm_translator import ModelApprovedError, TransformLintError
 
 router = APIRouter(prefix="/model", tags=["transform"])
@@ -37,15 +37,17 @@ async def transform_paradigm(
     MEMBER+: it replaces the model's graph and calls a model provider.
 
     409 if the model's current version is approved; 422 if the transformed
-    graph has linter errors. Either way the stored graph is unchanged.
+    graph has linter errors; 502 or 503 if no provider could do it, saying why.
+    Each way the stored graph is unchanged.
     """
     try:
-        result = await translator.transform(
-            model.model_id,
-            payload,
-            user_id=user.user_id,
-            workspace_id=model.workspace_id,
-        )
+        with ai_failures.answered_plainly(ai_failures.TRANSFORM, but=(ModelApprovedError, TransformLintError)):
+            result = await translator.transform(
+                model.model_id,
+                payload,
+                user_id=user.user_id,
+                workspace_id=model.workspace_id,
+            )
     except ModelApprovedError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except TransformLintError as exc:

@@ -68,7 +68,7 @@ export function LapseBanner({ lapse }: { lapse: ApprovalLapse }) {
               </li>
             ))}
             {lapse.unexplained.map((u) => (
-              <li key={u}>{u}</li>
+              <li key={u}>{u}.</li>
             ))}
           </ul>
         </>

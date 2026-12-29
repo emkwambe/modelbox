@@ -4,13 +4,13 @@
  * by a change to a model, and traced to that change (Sprint 11 Step 4a).
  *
  * Two people, each with their own browser session: the owner, who shapes the
- * decision and the mapping, and an approver who did not. The same two pages
- * are checked at full width and at 375 px (`accessibility.ts`), and the checks
- * are shown to find what they look for.
+ * decision and the mapping, and an approver who did not. Every page they pass
+ * through is checked and photographed at full width and at 375 px
+ * (`accessibility.ts`; the home page in `workspace-overview.spec.ts`), and the
+ * checks are shown to find what they look for.
  *
- * The API is used for what has no screen, opening a decision and changing a
- * column's type, and to import the two models (`journey.spec.ts` imports
- * through the page).
+ * The API is used for what has no screen, changing a column's type, and to
+ * import the two models (`journey.spec.ts` imports through the page).
  */
 
 import { readFileSync } from 'node:fs';
@@ -18,43 +18,60 @@ import path from 'node:path';
 
 import type { Page } from '@playwright/test';
 
-import { focusProblems, lowContrast, tooWide, unnamedOrUnreal } from './accessibility';
+import {
+  SHOTS, brokenHeadings, expectAccessible, focusProblems, lowContrast, tooWide, unnamedOrUnreal,
+} from './accessibility';
+import { api, importModel } from './appliance';
 import { Requests, expect, test } from './network';
 import { required, signIn } from './signIn';
 
-const SHOTS = path.resolve(__dirname, '..', 'screens');
 const APPROVER = required('E2E_APPROVER_EMAIL');
 const OWNER = required('E2E_EMAIL');
 
 const SOURCE = 'CREATE TABLE src_orders (order_id INT PRIMARY KEY, amount NUMERIC(10,2));';
 const TARGET = 'CREATE TABLE orders (order_id INT PRIMARY KEY, total NUMERIC(10,2));';
+const DEPLOYED = 'CREATE TABLE orders (order_id INT PRIMARY KEY, total NUMERIC(12,2));';
 const QUESTION = 'Does an order total include tax?';
 const EXCEPTION = 'not an independent sign-off';
 
-/** Call the API as whoever is signed in on ``page``. */
-async function api<T>(page: Page, method: string, url: string, body: object = {}): Promise<T> {
-  const session = await page.evaluate(() => JSON.parse(localStorage.getItem('modelbox-auth')!).state);
-  const response = await page.request.fetch(`/api/v1${url.replace('{ws}', session.activeWorkspaceId)}`, {
-    method,
-    headers: { Authorization: `Bearer ${session.token}` },
-    ...body,
-  });
-  expect(response.ok(), `${method} ${url}: ${response.status()} ${await response.text()}`).toBe(true);
-  return (await response.json()) as T;
+/** Open a blocking question about `orders.total` of the warehouse, from the list, and return its page. */
+async function openDecision(page: Page, question: string, shot?: string): Promise<string> {
+  await page.goto('/decisions');
+  await page.getByRole('link', { name: 'Open a decision' }).click();
+  await page.getByRole('textbox', { name: /^Question/ }).fill(question);
+  const governs = page.getByRole('group', { name: 'Governs 1' });
+  await governs.getByLabel('Model').selectOption({ label: 'Warehouse' });
+  await governs.getByLabel('Table').selectOption('orders');
+  await governs.getByLabel('Column').selectOption('total');
+  await page.getByLabel('Blocking').check();
+  if (shot) await expectAccessible(page, shot);
+  await page.getByRole('button', { name: 'Open the decision' }).click();
+  await page.waitForURL(/\/decisions\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(question);
+  return new URL(page.url()).pathname;
 }
 
-async function importModel(page: Page, title: string, ddl: string): Promise<string> {
-  const made = await api<{ model_id: string }>(page, 'POST', '/import/ddl?workspace_id={ws}', {
-    multipart: { title, dialect: 'postgres', file: { name: 'model.sql', mimeType: 'application/sql', buffer: Buffer.from(ddl) } },
-  });
-  return made.model_id;
-}
-
-async function openDecision(page: Page, question: string, modelId: string): Promise<string> {
-  const made = await api<{ decision_id: string }>(page, 'POST', '/workspaces/{ws}/decisions', {
-    data: { question, blocking: true, elements: [{ model_id: modelId, entity_name: 'orders', column_name: 'total' }] },
-  });
-  return made.decision_id;
+/**
+ * The canvas at both widths. Its drawing is wider than the screen by design,
+ * so what is held to the screen is the validation bar and the open findings.
+ */
+async function photographCanvas(page: Page, shot: string, findings: boolean) {
+  for (const [width, height, suffix] of [[1600, 1000, ''], [375, 812, '-375']] as const) {
+    await page.setViewportSize({ width, height });
+    if (findings) {
+      const cut = await page.getByRole('region', { name: 'Validation' }).evaluate((bar) =>
+        [bar, ...bar.querySelectorAll('strong, button, li')]
+          .filter((el) => {
+            const box = el.getBoundingClientRect();
+            return box.left < -0.5 || box.right > window.innerWidth + 0.5 || el.scrollWidth > el.clientWidth + 1;
+          })
+          .map((el) => el.textContent));
+      expect(cut, `cut off at ${width} px`).toEqual([]);
+      await expect(page.getByRole('region', { name: 'Validation' })).toBeInViewport({ ratio: 1 });
+    }
+    await page.screenshot({ path: path.join(SHOTS, `${shot}${suffix}.png`) });
+  }
+  await page.setViewportSize({ width: 1600, height: 1000 });
 }
 
 async function saved(page: Page, button: string): Promise<{ name: string; text: string }> {
@@ -63,24 +80,6 @@ async function saved(page: Page, button: string): Promise<{ name: string; text: 
     page.getByRole('button', { name: button, exact: true }).click(),
   ]);
   return { name: file.suggestedFilename(), text: readFileSync(await file.path(), 'utf8') };
-}
-
-/** The basics on this page at full width, then at 375 px, with a screenshot of each. */
-async function expectAccessible(page: Page, shot: string) {
-  for (const [width, height, suffix] of [[1600, 1000, ''], [375, 812, '-375']] as const) {
-    await page.setViewportSize({ width, height });
-    expect(await tooWide(page), `wider than the screen at ${width} px`).toEqual([]);
-    expect(await lowContrast(page), `below 4.5:1 at ${width} px`).toEqual([]);
-    expect(await unnamedOrUnreal(page), `controls at ${width} px`).toEqual([]);
-    expect(await focusProblems(page), `keyboard focus at ${width} px`).toEqual([]);
-    await page.evaluate(() => {
-      (document.activeElement as HTMLElement | null)?.blur();
-      window.scrollTo(0, 0);
-      document.querySelectorAll('main *').forEach((el) => el.scrollTo(0, 0));
-    });
-    await page.screenshot({ path: path.join(SHOTS, `${shot}${suffix}.png`), fullPage: true });
-  }
-  await page.setViewportSize({ width: 1600, height: 1000 });
 }
 
 /** Propose, cite, name the owner and decide, each through its own control. */
@@ -125,7 +124,7 @@ test('a decision signed off by a second person, and a mapping approved, lapsed a
   });
 
   await test.step('the owner answers the question and is not offered its sign-off', async () => {
-    await openDecision(owner, QUESTION, target);
+    await openDecision(owner, QUESTION, 'decisions-new');
     await owner.goto('/decisions');
     await expect(owner.getByRole('button', { name: 'Blocking (1)' })).toBeVisible();
     await owner.getByRole('link', { name: QUESTION }).click();
@@ -233,14 +232,72 @@ test('a decision signed off by a second person, and a mapping approved, lapsed a
     await expect(approver.locator('.react-flow__node[data-id="src_orders"]')).toContainText('INT');
   });
 
+  await test.step('the lapsed mapping in its list, a deployed schema compared, and the audit trail', async () => {
+    await owner.goto('/');
+    await owner.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Mappings' }).click();
+    const listed = owner.getByRole('list', { name: 'Mappings' }).getByRole('listitem');
+    await expect(listed).toHaveCount(1);
+    await expect(listed).toContainText('Shop to warehouse');
+    await expect(listed).toContainText('approval lapsed');
+    // Which model; the mapping's own page names the column.
+    await expect(listed).toContainText('Since the approval: source model schema changed.');
+    await expectAccessible(owner, 'mappings');
+
+    await owner.goto('/drift');
+    await owner.getByLabel('Model', { exact: true }).selectOption({ label: 'Warehouse' });
+    await owner.getByLabel('Deployed schema DDL file').setInputFiles({
+      name: 'deployed.sql', mimeType: 'application/sql', buffer: Buffer.from(DEPLOYED) });
+    await owner.getByLabel('Dialect of the file').selectOption('postgres');
+    await owner.getByRole('button', { name: 'Compare' }).click();
+    await expect(owner.getByLabel('Drift report result')).toContainText('orders.total');
+    await expectAccessible(owner, 'drift');
+
+    await owner.goto('/settings/audit');
+    const events = owner.getByRole('list', { name: 'Audit events' });
+    await expect(events).toContainText('member added');
+    const trail = await saved(owner, 'Export the trail (JSON Lines)');
+    expect(trail.text).toContain(source);
+    await expect(events.getByRole('listitem').first()).toContainText('records exported');
+    await expectAccessible(owner, 'audit');
+  });
+
+  await test.step('the canvas: the findings in their own bar, and a measure beside its type', async () => {
+    await owner.goto(`/canvas/${target}`);
+    const bar = owner.getByRole('region', { name: 'Validation' });
+    await expect(bar).toContainText(/^Structure valid · \d+ findings?/);
+    await bar.getByRole('button', { name: 'Show findings' }).click();
+    await expect(bar.getByRole('list', { name: 'Findings' })).toContainText('orders');
+    await photographCanvas(owner, 'canvas-findings', true);
+
+    // A reference model, for a table with measures.
+    await owner.goto('/synthesize');
+    await owner.getByRole('button', { name: 'Explore the requirements library' }).click();
+    await owner.getByLabel('Search templates').fill('Subscription Analytics');
+    await owner.getByRole('button', { name: 'Load canvas →' }).click();
+    await owner.waitForURL(/\/canvas$/);
+    const measure = owner.locator('.react-flow__node li', { hasText: 'Σ SUM' }).first();
+    await expect(measure).toContainText(/DECIMAL|NUMERIC|NUMBER|INT/);
+    await photographCanvas(owner, 'canvas-measures', false);
+  });
+
   await test.step('with nobody else eligible, the owner settles both under a recorded exception', async () => {
     await owner.goto('/settings/members');
     await owner.getByLabel(`Role of ${APPROVER}`).selectOption('MEMBER');
     await expect(owner.getByLabel(`Role of ${APPROVER}`)).toBeEnabled();
-    const second = await openDecision(owner, 'Which currency is a total in?', target);
-    await owner.goto(`/decisions/${second}`);
+    const currency = 'Which currency is a total in?';
+    const second = await openDecision(owner, currency);
+
+    // Both wait for somebody, beside the drift found above, and the home page says so.
+    await owner.goto('/');
+    const waiting = owner.getByRole('list', { name: 'Needs attention' }).getByRole('listitem');
+    await expect(waiting).toHaveCount(3);
+    for (const subject of [currency, 'Shop to warehouse', 'Warehouse']) {
+      await expect(waiting.filter({ has: owner.getByText(subject, { exact: true }) })).toHaveCount(1);
+    }
+
+    await owner.goto(second);
     await shape(owner, 'The shop currency');
-    for (const [url, button] of [[`/decisions/${second}`, 'Sign off'], [mapping, 'Approve this mapping']] as const) {
+    for (const [url, button] of [[second, 'Sign off'], [mapping, 'Approve this mapping']] as const) {
       await owner.goto(url);
       const settle = owner.getByRole('button', { name: `${button} under the exception` });
       await expect(settle).toBeDisabled();
@@ -252,9 +309,40 @@ test('a decision signed off by a second person, and a mapping approved, lapsed a
       await expect(owner.getByText('signed off', { exact: true })).toHaveCount(0);
     }
     // A member now: the page offers what the server would allow, and no more.
-    await approver.goto(`/decisions/${second}`);
+    await approver.goto(second);
     await expect(approver.getByRole('region', { name: 'Sign off', exact: true })).toContainText(
       'Not available: Action requires minimum role of APPROVER.');
+  });
+
+  await test.step('a viewer is told why, and given no form, no import and no provider test', async () => {
+    await owner.goto('/settings/members');
+    await owner.getByLabel(`Role of ${APPROVER}`).selectOption('VIEWER');
+    await expect(owner.getByLabel(`Role of ${APPROVER}`)).toBeEnabled();
+    const refusal = 'Not available: Action requires minimum role of MEMBER.';
+    await approver.goto('/decisions/new');
+    await expect(approver.getByRole('main')).toContainText(refusal);
+    await expect(approver.getByRole('button', { name: 'Open the decision' })).toHaveCount(0);
+    await approver.goto('/');
+    await expect(approver.getByRole('main')).toContainText(`Import a schema export. ${refusal}`);
+    await expect(approver.getByRole('link', { name: 'Import a schema export' })).toHaveCount(0);
+  });
+
+  await test.step('a configured provider is not called ready: the test asks the server', async () => {
+    // This appliance has no provider. Only the health report is altered, to
+    // show the control; the test itself is answered by the real route.
+    await owner.route('**/api/health', async (route) => {
+      const response = await route.fetch();
+      const health = await response.json();
+      health.providers.tasks.unstructured_doc_parsing.ready = true;
+      await route.fulfill({ response, json: health });
+    });
+    await owner.goto('/synthesize');
+    const provider = owner.getByRole('region', { name: 'AI provider' });
+    await expect(provider).toContainText('Configured, not tested.');
+    await provider.getByRole('button', { name: 'Test provider' }).click();
+    await expect(provider).toContainText('The test was not sent.');
+    await expect(provider).not.toContainText('answered the test');
+    await expectAccessible(owner, 'synthesize');
   });
 
   expect(requests.outside(baseURL!), 'the approver’s requests to a host other than the appliance').toEqual([]);
@@ -265,7 +353,7 @@ test('negative controls: each accessibility check finds what it looks for', asyn
   await signIn(page);
   await page.goto('/decisions');
   await expect(page.getByRole('button', { name: /^All \(/ })).toBeVisible();
-  for (const check of [lowContrast, unnamedOrUnreal, tooWide, focusProblems]) {
+  for (const check of [lowContrast, unnamedOrUnreal, tooWide, brokenHeadings, focusProblems]) {
     expect(await check(page), `${check.name} on the page as it is`).toEqual([]);
   }
   await page.evaluate(() => {
@@ -273,6 +361,7 @@ test('negative controls: each accessibility check finds what it looks for', asyn
     bad.innerHTML =
       '<p style="color:#94a3b8;background:#ffffff">pale</p>' +
       '<button type="button"></button><div role="button">pretend</div>' +
+      '<table style="width:40px;overflow-wrap:anywhere"><tr><th>Paradigm</th></tr></table>' +
       '<div style="width:3000px">wide</div>' +
       '<div style="position:relative;right:3000px">off the left</div>' +
       '<button type="button" class="ringless" style="outline:none">ringless</button>';
@@ -282,8 +371,24 @@ test('negative controls: each accessibility check finds what it looks for', asyn
   const controls = (await unnamedOrUnreal(page)).join();
   expect(controls).toContain('no name');
   expect(controls).toContain('not a real control');
+  expect((await brokenHeadings(page)).join()).toContain('broken: Paradigm');
   const wide = (await tooWide(page)).join();
   expect(wide).toContain('width:3000px');
   expect(wide).toContain('right:3000px');
   expect((await focusProblems(page)).join()).toContain('ringless');
+
+  // A wide table is exempt inside its box, and a long line inside a document's code
+  // block, because both scroll. A box too wide is found.
+  const boxed = (open: string, close: string) => page.evaluate(([before, after]) => {
+    document.querySelector('main')!.innerHTML = `${before}<p style="width:3000px">wide</p>${after}`;
+  }, [open, close] as const);
+  for (const [box, close] of [
+    ['<div class="mb-table-box"', '</div>'],
+    ['<div class="markdown-body"><pre', '</pre></div>'],
+  ] as const) {
+    await boxed(`${box}>`, close);
+    expect(await tooWide(page), box).toEqual([]);
+    await boxed(`${box} style="width:2500px">`, close);
+    expect((await tooWide(page)).join(), box).toContain('width:2500px');
+  }
 });

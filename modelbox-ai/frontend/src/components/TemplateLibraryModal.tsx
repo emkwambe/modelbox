@@ -58,7 +58,7 @@ export default function TemplateLibraryModal({
 
   return (
     <Modal
-      title="📚 Business Requirements Library"
+      title="Business Requirements Library"
       description="Start from a gold-standard reference architecture."
       onClose={onClose}
       width="min(920px, 100%)"
@@ -109,7 +109,6 @@ export default function TemplateLibraryModal({
         {filtered.map((t) => (
           <div key={t.id} style={card}>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-              <span style={{ fontSize: 20 }}>{t.emoji}</span>
               <strong style={{ fontSize: 14 }}>{t.title}</strong>
             </div>
             <span style={paradigmBadge}>{t.paradigm}</span>

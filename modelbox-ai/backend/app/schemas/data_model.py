@@ -282,6 +282,19 @@ class WorkspaceInfo(BaseModel):
     role: str
 
 
+class ProviderTestResult(BaseModel):
+    """What one minimal request to the AI provider came back with."""
+
+    #: A request left the appliance; it is in the egress ledger.
+    sent: bool
+    answered: bool
+    #: Who was asked, and for which model. Null when nothing was sent.
+    provider: str | None = None
+    model: str | None = None
+    #: What failed and what to do, when it did not answer.
+    problem: str | None = None
+
+
 WorkspaceRole = Literal["OWNER", "ADMIN", "APPROVER", "MEMBER", "VIEWER"]
 
 
@@ -1542,6 +1555,7 @@ __all__ = [
     "ModelUpdateRequest",
     "PIIType",
     "Paradigm",
+    "ProviderTestResult",
     "RegisterRequest",
     "RelationshipSchema",
     "SeedFormat",

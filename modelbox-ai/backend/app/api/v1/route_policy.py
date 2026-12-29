@@ -76,6 +76,11 @@ ROUTE_POLICY: dict[tuple[str, str], str] = {
     ("POST", f"{_V1}/model/{{model_id}}/attestations/verify"): "APPROVER",
     # --- workspaces --------------------------------------------------------
     ("GET", f"{_V1}/workspaces"): AUTHENTICATED,
+    # What the caller may start here, for the page: it reports, and writes nothing.
+    ("GET", f"{_V1}/workspaces/{{workspace_id}}/actions"): "VIEWER",
+    ("GET", f"{_V1}/workspaces/{{workspace_id}}/overview"): "VIEWER",
+    # It calls a model provider, once.
+    ("POST", f"{_V1}/workspaces/{{workspace_id}}/provider-test"): "MEMBER",
     ("GET", f"{_V1}/workspaces/{{workspace_id}}/classification"): "VIEWER",
     ("POST", f"{_V1}/workspaces/{{workspace_id}}/classification/levels"): "ADMIN",
     ("PATCH", f"{_V1}/workspaces/{{workspace_id}}/classification/levels/{{level_id}}"): "ADMIN",
@@ -115,6 +120,7 @@ ROUTE_POLICY: dict[tuple[str, str], str] = {
     ("GET", f"{_V1}/model/{{model_id}}/import-report"): "VIEWER",
     # --- source-to-target mapping (Sprint 9 Step 3). Deciding is MEMBER, and
     # the decision routes also refuse an API key: a decision needs a person.
+    ("GET", f"{_V1}/workspaces/{{workspace_id}}/mappings"): "VIEWER",
     ("GET", f"{_V1}/model/{{model_id}}/mappings"): "VIEWER",
     ("POST", f"{_V1}/model/{{model_id}}/mappings"): "MEMBER",
     ("GET", f"{_V1}/mappings/{{document_id}}"): "VIEWER",

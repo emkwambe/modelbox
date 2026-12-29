@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 
-import AuthBadge from '@/components/auth/AuthBadge';
+import SideNavigation from '@/components/nav/SideNavigation';
 import { cssVariableBlock } from '@/styles/cssVars';
 
 import './globals.css';
@@ -29,8 +29,10 @@ export default function RootLayout({
         <style dangerouslySetInnerHTML={{ __html: cssVariableBlock() }} />
       </head>
       <body>
-        <AuthBadge />
-        {children}
+        <SideNavigation />
+        <div id="content" tabIndex={-1} className="mb-content">
+          {children}
+        </div>
       </body>
     </html>
   );

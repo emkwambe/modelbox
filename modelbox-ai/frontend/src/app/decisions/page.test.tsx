@@ -12,7 +12,7 @@ import type { Decision } from '@/types/decision';
 
 import DecisionsPage from './page';
 
-const api = vi.hoisted(() => ({ downloadDecisions: vi.fn(), listDecisions: vi.fn() }));
+const api = vi.hoisted(() => ({ downloadDecisions: vi.fn(), getWorkspaceActions: vi.fn(), listDecisions: vi.fn() }));
 vi.mock('@/lib/api', () => api);
 
 function decision(question: string, over: Partial<Decision>): Decision {
@@ -34,9 +34,18 @@ const ROWS = [
   decision('Superseded', { status: 'superseded', blocking: true, is_open: false }),
 ];
 
+/** The server's answer to whether the caller may open a decision. */
+function mayOpen(allowed: boolean) {
+  const offer = { allowed, exception_available: false, reason: allowed ? null : 'Action requires minimum role of MEMBER.' };
+  api.getWorkspaceActions.mockResolvedValue({
+    open_decision: offer, import_schema: offer, synthesize: offer, test_provider: offer, compare_deployed: offer,
+  });
+}
+
 beforeEach(() => {
   Object.values(api).forEach((fn) => fn.mockReset());
   api.listDecisions.mockResolvedValue(ROWS);
+  mayOpen(true);
   useAuthStore.setState({ token: 'a-token', email: 'dev@modelbox.ai', activeWorkspaceId: 'w1' });
 });
 
@@ -46,6 +55,16 @@ function shown(): string[] {
 }
 
 describe('the decisions list', () => {
+  it('leads to opening a decision when the server allows it, and gives its reason when not', async () => {
+    const { unmount } = render(<DecisionsPage />);
+    expect(await screen.findByRole('link', { name: 'Open a decision' })).toHaveAttribute('href', '/decisions/new');
+    unmount();
+    mayOpen(false);
+    render(<DecisionsPage />);
+    expect(await screen.findByText('Not available: Action requires minimum role of MEMBER.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open a decision' })).toBeNull();
+  });
+
   it('filters by open, blocking and settled, and counts each', async () => {
     render(<DecisionsPage />);
     expect(await screen.findByRole('button', { name: 'All (5)' })).toBeInTheDocument();

@@ -47,8 +47,8 @@ export default function SettleControl({ offer, label, busy, onSettle }: SettleCo
     <div role="group" aria-label="Single-operator exception" style={box}>
       <p style={{ margin: 0 }}>{offer.reason}</p>
       <p style={{ margin: 0 }}>
-        You may use a single-operator exception, because nobody else in this workspace can do this. It is{' '}
-        <strong>{NOT_INDEPENDENT}</strong>, and is recorded and shown as that, here and on every export label.
+        Nobody else in this workspace could settle this, so you may, under a single-operator exception. The act is
+        recorded and labelled &ldquo;<strong>{NOT_INDEPENDENT}</strong>&rdquo;, here and on every export label.
       </p>
       <label htmlFor={id} style={{ display: 'flex', gap: space.sm, alignItems: 'flex-start' }}>
         <input id={id} type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />

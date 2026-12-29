@@ -21,6 +21,7 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy import select
 
 from app.api.v1.dependencies import (
     CurrentUserDep,
@@ -31,7 +32,7 @@ from app.api.v1.dependencies import (
     require_resource_role,
 )
 from app.api.v1.offers import OffersDep
-from app.models.metadata_store import DataModel, MappingDocument, User
+from app.models.metadata_store import DataModel, MappingDocument, User, Workspace
 from app.schemas.data_model import ExportApprovalView
 from app.schemas.mapping import (
     AcceptProposalRequest,
@@ -50,6 +51,7 @@ from app.schemas.mapping import (
     LineageResponse,
     MappingDocumentSchema,
     MappingExportResponse,
+    MappingListItem,
     MappingReportResponse,
     ProposalView,
     RowView,
@@ -65,6 +67,7 @@ router = APIRouter(tags=["mappings"])
 
 TargetMemberDep = Annotated[DataModel, Depends(require_model_role("MEMBER"))]
 TargetViewerDep = Annotated[DataModel, Depends(require_model_role("VIEWER"))]
+WorkspaceViewerDep = Annotated[Workspace, Depends(require_resource_role("VIEWER", Workspace, "workspace_id", "path"))]
 DocumentViewerDep = Annotated[MappingDocument, Depends(require_resource_role(
     "VIEWER", MappingDocument, "document_id", "path"))]
 DocumentMemberDep = Annotated[MappingDocument, Depends(require_resource_role(
@@ -166,11 +169,21 @@ def _lapse(document: MappingDocument, lapse: mapping_lapse.Lapse | None) -> Appr
 @router.get("/model/{model_id}/mappings", response_model=list[MappingDocumentSchema],
             summary="Mapping documents whose target is this model")
 async def list_mappings(session: SessionDep, model: TargetViewerDep) -> list[MappingDocumentSchema]:
-    from sqlalchemy import select
-
     rows = await session.execute(select(MappingDocument).where(MappingDocument.target_model_id == model.model_id)
                                  .order_by(MappingDocument.created_at))
     return [_document(r, await store.standing(session, r)) for r in rows.scalars().all()]
+
+
+@router.get("/workspaces/{workspace_id}/mappings", response_model=list[MappingListItem],
+            summary="This workspace's mapping documents, newest first")
+async def list_workspace_mappings(session: SessionDep, workspace: WorkspaceViewerDep) -> list[MappingListItem]:
+    rows = await session.execute(
+        select(MappingDocument, DataModel.title)
+        .join(DataModel, DataModel.model_id == MappingDocument.target_model_id)
+        .where(MappingDocument.workspace_id == workspace.workspace_id)
+        .order_by(MappingDocument.created_at.desc(), MappingDocument.document_id))
+    return [MappingListItem(**_document(row, await store.standing(session, row)).model_dump(),
+                            target_model_title=title) for row, title in rows.all()]
 
 
 @router.post("/model/{model_id}/mappings", response_model=MappingReportResponse,

@@ -45,6 +45,11 @@ export interface MappingDocument {
   approval_lapsed?: string[];
 }
 
+/** A mapping document in its workspace's list. */
+export interface MappingListItem extends MappingDocument {
+  target_model_title: string;
+}
+
 export interface Completeness {
   total: number;
   mapped: number;

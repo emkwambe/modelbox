@@ -197,7 +197,7 @@ EXPORT_NOT_RECORDED = (
 
 
 class ExportRecorder:
-    """Records an export, or a drift report, before its file is returned. Every such
+    """Records an export, a drift report or a comparison before it is returned. Every such
     route calls it last, once nothing else can refuse the file; an event that cannot
     be written does."""
 

@@ -15,154 +15,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.metadata_store import SynthesisJob, User
 from app.schemas.data_model import SynthesizeRequest
-from app.services.egress_ledger import EgressLedgerError
-from app.services.llm_gateway import (
-    EgressPolicyError,
-    EgressResidencyError,
-    LLMGateway,
-    LLMRouterError,
-    NoConfiguredProviderError,
-    ProviderAuthError,
-    ProviderBadRequestError,
-    ProviderCallsDisabledError,
-    ProviderNotFoundError,
-    ProviderPermissionError,
-    ProviderRateLimitError,
-    ProviderRequestTooLargeError,
-    ProviderSchemaError,
-    ProviderTrace,
-    ProviderTransportDisabledError,
-    describe_supported,
-)
-from app.services.provider_transport import TRANSPORT_DISABLED_MESSAGE
+from app.services import ai_failures
+from app.services.llm_gateway import LLMGateway, ProviderTrace
 from app.services.synthesis_engine import SynthesisEngine
 
 logger = logging.getLogger(__name__)
 
 FAILED = "FAILED"
 
-# What a person is told when a synthesis job fails: what failed and what to do,
-# in that order. The exception's own text is for the worker log, which records
-# it in full; it names internals (event loops, pools, provider SDK classes) and
-# is never stored on the job. First match wins, so a subclass precedes its base.
-_USER_MESSAGES: tuple[tuple[type[BaseException], str], ...] = (
-    (
-        ProviderCallsDisabledError,
-        (
-            "Synthesis needs an AI provider, and calls to AI providers are turned "
-            "off on this appliance. An operator can turn them on by setting "
-            "MODELBOX_ALLOW_PROVIDER_CALLS=1."
-        ),
-    ),
-    (ProviderTransportDisabledError, TRANSPORT_DISABLED_MESSAGE),
-    (
-        ProviderAuthError,
-        (
-            "The AI provider refused this appliance's key. An operator should "
-            "check the provider key in the appliance's configuration, then try again."
-        ),
-    ),
-    (
-        ProviderPermissionError,
-        (
-            "The AI provider accepted this appliance's key but did not permit the "
-            "request. An operator should check what the key, its account and its "
-            "workspace are allowed to use, then try again."
-        ),
-    ),
-    (
-        ProviderNotFoundError,
-        (
-            "The AI provider could not find the model or the workspace this "
-            "appliance asked for. An operator should check that the provider still "
-            "offers the configured model, which /health names, and that the "
-            "workspace ID is right if one is set, then try again."
-        ),
-    ),
-    (
-        ProviderRequestTooLargeError,
-        (
-            "The request was too large for the AI provider. Shorten the "
-            "description, then try again. An operator can check the configured "
-            "model's input limit."
-        ),
-    ),
-    (
-        ProviderBadRequestError,
-        (
-            "The AI provider refused the request as invalid. An operator should "
-            "check that the configured model, which /health names, accepts this "
-            "appliance's requests, and that the provider account has credit. The "
-            "provider's reply is in the worker log."
-        ),
-    ),
-    (
-        ProviderRateLimitError,
-        (
-            "The AI provider is limiting requests at the moment. Wait a few "
-            "minutes, then try again."
-        ),
-    ),
-    (
-        ProviderSchemaError,
-        (
-            "The AI provider answered, but its answer could not be read as a data "
-            "model. Try again, or describe the model differently."
-        ),
-    ),
-    (
-        EgressResidencyError,
-        (
-            "No AI provider allowed by this appliance's data-residency settings "
-            "could take this request. An operator should check the provider routing."
-        ),
-    ),
-    (
-        EgressPolicyError,
-        (
-            "This appliance's provider routing is misconfigured, so the request "
-            "was not sent. An operator should check the provider routing."
-        ),
-    ),
-    (
-        EgressLedgerError,
-        (
-            "The request was not sent to the AI provider, because the appliance "
-            "could not record it in its egress ledger first. Try again; if it "
-            "fails again, an operator should check the worker log."
-        ),
-    ),
-    (
-        LLMRouterError,
-        (
-            "No AI provider could complete the synthesis. An operator should "
-            "check that a provider is configured for synthesis, then try again."
-        ),
-    ),
-)
-
-_INTERNAL_ERROR = (
-    "Synthesis failed because of an internal error. Try again; if it fails "
-    "again, an operator can find the details in the worker log."
-)
-
 
 def user_message(exc: BaseException, job_id: uuid.UUID) -> str:
     """The plain-language account of a failed job, stored on it and shown to people."""
-    if isinstance(exc, NoConfiguredProviderError):
-        # Built from the router configuration, not from the exception's text:
-        # which providers the task can use, and the variable that sets each.
-        return (
-            f"No AI provider is configured for {exc.label}. It can use "
-            f"{describe_supported(exc.supported)}. An operator can set one of "
-            f"these in the appliance's .env file, then restart it. "
-            f"Reference: job {job_id}."
-        )
-    message = next(
-        (text for klass, text in _USER_MESSAGES if isinstance(exc, klass)),
-        _INTERNAL_ERROR,
-    )
-    return f"{message} Reference: job {job_id}."
+    return f"{ai_failures.explain(exc, ai_failures.SYNTHESIS_JOB)} Reference: job {job_id}."
 
 
 class JobService:

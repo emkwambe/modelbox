@@ -36,7 +36,7 @@ while it is non-zero. The count is per process: the API and the worker each
 report their own.
 
 **An export is the exception to the first two** (`record_export`), of every kind:
-a model, a mapping, a drift report, decisions, an audit trail. There the event can still precede
+a model, a comparison of two, a mapping, a drift report, decisions, an audit trail. There the event can still precede
 the thing: the file has not been sent. So the event is committed first, and a
 file that could not be recorded is refused.
 """

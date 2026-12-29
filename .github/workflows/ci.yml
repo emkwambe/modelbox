@@ -816,7 +816,7 @@ jobs:
             exit 1
           fi
           grep "EVIDENCE FAILED: step 7, egress: the appliance says it is air-gapped: NOT shown" "$RUNNER_TEMP/control.log" \
-            || { tail -40 "$RUNNER_TEMP/control.log" >&2; exit 1; }
+            || { cat "$RUNNER_TEMP/control.log" >&2; exit 1; }
 
   versions:
     name: Version Consistency

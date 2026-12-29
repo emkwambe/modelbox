@@ -33,7 +33,7 @@ from app.core.config import Settings
 from app.models.metadata_store import DataModel, SynthesisJob, TrainerAssignment
 from app.services import llm_gateway, provider_transport
 from app.services.job_service import JobService
-from app.services.llm_gateway import LLMGateway, ProviderRateLimitError
+from app.services.llm_gateway import LLMGateway
 from tests._egress_doubles import RecordingLedger
 from tests._real_auth import (
     bearer,
@@ -201,6 +201,7 @@ async def test_negative_control_without_the_check_the_message_blames_the_provide
     with pytest.raises(AssertionError, match="does not name the variable: The AI provider is limiting requests"):
         _check_named(job.error_message)
     async with real_client(session, {get_llm_gateway: lambda: gateway}) as client:
-        with pytest.raises(ProviderRateLimitError):  # which a real server answers as a bare 500
-            await _tutor(client, world)
+        response = await _tutor(client, world)
+    with pytest.raises(AssertionError, match="does not name the variable: The AI provider is limiting requests"):
+        _check_named(response.json()["detail"])
     assert provider.requests == [], "the transport refuses on its own"

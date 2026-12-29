@@ -24,6 +24,8 @@ export type { ErrorKind } from './ErrorState';
 
 export { default as Field, Input, Select, Textarea } from './Field';
 
+export { default as LinkButton } from './LinkButton';
+
 export { default as LoadingState } from './LoadingState';
 
 export { default as Modal } from './Modal';

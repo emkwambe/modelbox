@@ -519,7 +519,10 @@ async def test_what_the_records_do_not_say_is_not_said(session, world) -> None:
     assert undated is not None and unnamed is not None
     assert (undated["returned_to_draft_at"], undated["returned_to_draft_by"]) == (None, None)
     assert undated["changes"][0]["element"] == "src_orders.amount"
-    assert (unnamed["changes"], unnamed["unexplained"]) == ([], ["source model schema changed"])
+    # It names the model, and says why it cannot name the column.
+    why = ("source model schema changed. Which column is not known: this approval was given on v1.14.2 or earlier, "
+           "which kept a fingerprint of each model and not its content")
+    assert (unnamed["changes"], unnamed["unexplained"]) == ([], [why])
 
 
 def test_every_part_of_a_schema_an_approval_covers_has_words_for_its_change() -> None:

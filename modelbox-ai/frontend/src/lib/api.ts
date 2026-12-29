@@ -14,6 +14,8 @@ import type {
   DecisionDetail,
   DecisionExportFormat,
   DecisionExportScope,
+  NewDecision,
+  WorkspaceActions,
 } from '@/types/decision';
 import type {
   AuthorEntryBody,
@@ -23,8 +25,10 @@ import type {
   MappingExport,
   MappingExportFormat,
   MappingLineage,
+  MappingListItem,
   MappingReport,
 } from '@/types/mapping';
+import type { WorkspaceOverview } from '@/types/overview';
 import type { RunSuggestionsResponse, SuggestionsResponse } from '@/types/suggestion';
 import type {
   Assignment,
@@ -37,6 +41,7 @@ import type {
   ApiKeyInfo,
   ArtifactStatusInfo,
   AttestationsResponse,
+  AuditEventPage,
   ClassificationScale,
   ConnectionCreateRequest,
   ConnectionInfo,
@@ -60,6 +65,7 @@ import type {
   HealthResponse,
   MemberInfo,
   ModelInfo,
+  ProviderTestResult,
   Relationship,
   SemanticEngine,
   SemanticExportResponse,
@@ -206,6 +212,37 @@ export async function gradeSubmission(payload: {
 export async function listWorkspaces(): Promise<WorkspaceInfo[]> {
   const { data } = await apiClient.get<WorkspaceInfo[]>('/workspaces');
   return data;
+}
+
+/** What the caller may start in a workspace, and why not: each act's own route answers the same. */
+export async function getWorkspaceActions(workspaceId: string): Promise<WorkspaceActions> {
+  const { data } = await apiClient.get<WorkspaceActions>(`/workspaces/${workspaceId}/actions`);
+  return data;
+}
+
+/** What a workspace holds, and what still stands between it and a final export. */
+export async function getWorkspaceOverview(workspaceId: string): Promise<WorkspaceOverview> {
+  const { data } = await apiClient.get<WorkspaceOverview>(`/workspaces/${workspaceId}/overview`);
+  return data;
+}
+
+/** Sends one minimal request to the AI provider synthesis asks first. */
+export async function testProvider(workspaceId: string): Promise<ProviderTestResult> {
+  const { data } = await apiClient.post<ProviderTestResult>(`/workspaces/${workspaceId}/provider-test`);
+  return data;
+}
+
+// --- The audit trail. ADMIN or higher; the server refuses anyone else ---
+export async function listAuditEvents(workspaceId: string, limit: number, offset: number): Promise<AuditEventPage> {
+  const { data } = await apiClient.get<AuditEventPage>('/audit/events', {
+    params: { workspace_id: workspaceId, limit, offset },
+  });
+  return data;
+}
+
+/** The whole trail as JSON Lines. The export is itself recorded, before the file is sent. */
+export async function downloadAuditTrail(workspaceId: string): Promise<void> {
+  await downloadRecords('/audit/export', { workspace_id: workspaceId }, 'audit.jsonl');
 }
 
 // --- Workspace members (Sprint 8 Step 6) ---
@@ -601,6 +638,12 @@ export async function listMappings(modelId: string): Promise<MappingDocument[]> 
   return data;
 }
 
+/** Every mapping document in a workspace, newest first, each with its standing. */
+export async function listWorkspaceMappings(workspaceId: string): Promise<MappingListItem[]> {
+  const { data } = await apiClient.get<MappingListItem[]>(`/workspaces/${workspaceId}/mappings`);
+  return data;
+}
+
 export async function createMapping(
   targetModelId: string,
   body: { source_model_id: string; title: string },
@@ -671,6 +714,12 @@ export async function listDecisions(workspaceId: string): Promise<Decision[]> {
   return data.decisions;
 }
 
+/** Opens a question as the caller. Refused if an element is in another workspace. */
+export async function openDecision(workspaceId: string, body: NewDecision): Promise<DecisionDetail> {
+  const { data } = await apiClient.post<DecisionDetail>(`/workspaces/${workspaceId}/decisions`, body);
+  return data;
+}
+
 export async function getDecision(decisionId: string): Promise<DecisionDetail> {
   const { data } = await apiClient.get<DecisionDetail>(`/decisions/${decisionId}`);
   return data;
@@ -715,11 +764,14 @@ export async function signOff(decisionId: string, exception: boolean): Promise<D
   return data;
 }
 
-async function downloadRecords(path: string, params: Record<string, string>): Promise<void> {
+/** Save a file under the name the server gives it, or `fallback` if it gives none. */
+async function downloadRecords(path: string, params: Record<string, string>, fallback: string): Promise<void> {
   const response = await apiClient.get<Blob>(path, { params, responseType: 'blob' });
   const named = /filename="([^"]+)"/.exec(String(response.headers?.['content-disposition'] ?? ''));
-  saveBlob(response.data, named?.[1] ?? `decisions.${params.format === 'json' ? 'json' : 'md'}`);
+  saveBlob(response.data, named?.[1] ?? fallback);
 }
+
+const decisionsFile = (format: DecisionExportFormat) => `decisions.${format === 'json' ? 'json' : 'md'}`;
 
 /** Every decision in the workspace, or with `open` the workshop agenda. */
 export async function downloadDecisions(
@@ -727,11 +779,11 @@ export async function downloadDecisions(
   scope: DecisionExportScope,
   format: DecisionExportFormat,
 ): Promise<void> {
-  await downloadRecords(`/workspaces/${workspaceId}/decisions/export`, { scope, format });
+  await downloadRecords(`/workspaces/${workspaceId}/decisions/export`, { scope, format }, decisionsFile(format));
 }
 
 export async function downloadDecision(decisionId: string, format: DecisionExportFormat): Promise<void> {
-  await downloadRecords(`/decisions/${decisionId}/export`, { format });
+  await downloadRecords(`/decisions/${decisionId}/export`, { format }, decisionsFile(format));
 }
 
 // --- PII and aggregation-time suggestions (Sprint 9 Step 4) ---
