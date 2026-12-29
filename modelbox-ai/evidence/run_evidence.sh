@@ -1,6 +1,7 @@
 #!/bin/sh
-# Build a fresh ModelBox appliance with AI off, run the evidence scenario on it,
-# and leave one folder of artifacts for each step.
+# Start a fresh ModelBox appliance with AI off, run the evidence scenario on it,
+# and leave one folder of artifacts for each step. The appliance is built from
+# this checkout, or runs published images that you name by digest.
 #
 #   sh evidence/run_evidence.sh [output folder]
 #
@@ -16,6 +17,15 @@
 #
 #   UI_PORT        the port to publish (13080)
 #   EVIDENCE_KEEP  set to 1 to leave the appliance and its .env in place
+#
+# To run on published images and build nothing, set both of these, each to an
+# image named by its digest (name@sha256:…). A tag is refused, because it can
+# move. Check out the release's own tag first, so the settings match the images.
+#   EVIDENCE_BACKEND_IMAGE
+#   EVIDENCE_FRONTEND_IMAGE
+#
+# To record the demonstration in a browser instead of running the scenario, set
+# EVIDENCE_RECORD=1. It also needs Node, and Playwright installed in e2e/.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -34,6 +44,17 @@ refuse() {
     exit 2
 }
 
+by_digest() {
+    printf '%s\n' "$2" | grep -Eq '^[^@ ]+@sha256:[0-9a-f]{64}$' || refuse "$1 must name an image by its digest, name@sha256:…"
+}
+
+images=compose.yml
+if [ -n "${EVIDENCE_BACKEND_IMAGE:-}${EVIDENCE_FRONTEND_IMAGE:-}" ]; then
+    by_digest EVIDENCE_BACKEND_IMAGE "${EVIDENCE_BACKEND_IMAGE:-}"
+    by_digest EVIDENCE_FRONTEND_IMAGE "${EVIDENCE_FRONTEND_IMAGE:-}"
+    images=published.yml
+fi
+
 python=$(command -v python3 || command -v python) || refuse "Python 3 is not installed"
 docker compose version > /dev/null || refuse "Docker Compose is not available"
 [ ! -e "$root/.env" ] || refuse "$root/.env exists. Run this from a fresh clone, so your settings are not used."
@@ -46,10 +67,10 @@ if [ -n "$(docker ps -aq --filter "$label")$(docker volume ls -q --filter "$labe
 fi
 
 set -- docker compose -p "$project" --env-file "$root/.env" \
-    -f "$root/docker/docker-compose.appliance.yml" -f "$root/evidence/compose.yml"
+    -f "$root/docker/docker-compose.appliance.yml" -f "$root/evidence/$images"
 compose() {
     docker compose -p "$project" --env-file "$root/.env" \
-        -f "$root/docker/docker-compose.appliance.yml" -f "$root/evidence/compose.yml" "$@"
+        -f "$root/docker/docker-compose.appliance.yml" -f "$root/evidence/$images" "$@"
 }
 
 finish() {
@@ -72,6 +93,14 @@ sh "$root/scripts/init-env.sh"
 trap finish EXIT
 trap 'exit 130' INT TERM
 
-compose up -d --build
+if [ "$images" = published.yml ]; then
+    compose up -d --no-build
+else
+    compose up -d --build
+fi
 mkdir -p "$out"
-"$python" "$root/evidence/run.py" --base-url "http://localhost:$UI_PORT" --out "$out" -- "$@"
+if [ "${EVIDENCE_RECORD:-0}" = 1 ]; then
+    "$python" "$root/evidence/run.py" --record --base-url "http://localhost:$UI_PORT" --out "$out" -- "$@"
+else
+    "$python" "$root/evidence/run.py" --base-url "http://localhost:$UI_PORT" --out "$out" -- "$@"
+fi

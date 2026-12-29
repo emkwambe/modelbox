@@ -13,7 +13,8 @@ institution's schema or data.
 
 The links open in the folder a run produces, where a copy of this page sits
 beside the artifacts. [CHECKS.md](CHECKS.md) lists what that run checked, and
-the ModelBox version it ran on.
+the ModelBox version it ran on. [IMAGES.md](IMAGES.md) names the images it ran:
+published ones by their digest, or ones built from a checkout.
 
 | # | Question | Artifact | Proof Log | What this does not show |
 | :-- | :-- | :-- | :-- | :-- |
@@ -50,3 +51,15 @@ It builds ModelBox, starts it with AI off, runs the seven steps, writes this
 folder and removes the appliance. A demonstration that no longer holds stops it
 with the step's name. ModelBox's own build runs it on every change, and fails if
 it does.
+
+To run it on a release's published images, and build nothing, check out that
+release's tag and name both images by digest:
+
+```bash
+EVIDENCE_BACKEND_IMAGE=ghcr.io/emkwambe/modelbox-backend@sha256:… \
+EVIDENCE_FRONTEND_IMAGE=ghcr.io/emkwambe/modelbox-frontend@sha256:… \
+  sh modelbox-ai/evidence/run_evidence.sh
+```
+
+A tag in place of a digest is refused, because a tag can move. The run stops if a
+service is not running the image you named.

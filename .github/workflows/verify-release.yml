@@ -138,3 +138,90 @@ jobs:
       - name: Stop C
         if: ${{ always() }}
         run: docker compose -p modelbox-ai down -v --remove-orphans
+
+  evidence:
+    name: Evidence pack and film from the published images
+    # evidence/run_evidence.sh from the release's own tag, on the images that
+    # release published, each named by its digest. CI's Evidence Pack job runs
+    # the same steps before a release, on images it publishes to itself.
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: modelbox-ai
+
+    steps:
+      - name: Resolve the version
+        working-directory: .
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          RELEASED_REF: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          version="${INPUT_VERSION:-${RELEASED_REF#v}}"
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::no published version: '$version'"
+            exit 1
+          fi
+          echo "MODELBOX_RELEASE=$version" >> "$GITHUB_ENV"
+
+      - name: Checkout the release's tag
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/v${{ env.MODELBOX_RELEASE }}
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Read the published images' digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          digest_of() {
+            docker pull -q "ghcr.io/emkwambe/$1:$MODELBOX_RELEASE" > /dev/null
+            digest=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' \
+              "ghcr.io/emkwambe/$1:$MODELBOX_RELEASE" | grep "^ghcr.io/emkwambe/$1@sha256:")
+            echo "$2=$digest" | tee -a "$GITHUB_ENV" "$GITHUB_STEP_SUMMARY"
+          }
+          digest_of modelbox-backend EVIDENCE_BACKEND_IMAGE
+          digest_of modelbox-frontend EVIDENCE_FRONTEND_IMAGE
+
+      - name: Run the scenario on them and collect its artifacts
+        run: |
+          sh evidence/run_evidence.sh
+          cat evidence/artifacts/IMAGES.md
+
+      - name: Keep the pack
+        uses: actions/upload-artifact@v7
+        with:
+          name: evidence-pack-v${{ env.MODELBOX_RELEASE }}
+          path: modelbox-ai/evidence/artifacts/
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Install Playwright and Chromium
+        working-directory: modelbox-ai/e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Film the demonstration on them
+        env:
+          EVIDENCE_RECORD: "1"
+        run: sh evidence/run_evidence.sh "$RUNNER_TEMP/film"
+
+      - name: Keep the film
+        uses: actions/upload-artifact@v7
+        with:
+          name: demonstration-film-v${{ env.MODELBOX_RELEASE }}
+          path: ${{ runner.temp }}/film/
+          if-no-files-found: error
+          retention-days: 90

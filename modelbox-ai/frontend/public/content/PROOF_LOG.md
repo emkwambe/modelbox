@@ -1860,6 +1860,7 @@ Evidence Pack job; the artifacts are kept with each run):
 | No question in the index lacks an artifact, a Proof Log entry or a limit, and no artifact is left out of it | `test_an_index_row_needs_an_artifact_an_entry_and_a_limit`, `test_a_missing_empty_or_unlisted_artifact_is_found` |
 | Every schema says that it is invented | `test_every_schema_says_in_its_first_lines_that_it_is_invented` |
 | No password, token or key is in an artifact | `run.py` searches every artifact for each one it used, and `test_a_secret_in_an_artifact_is_found` |
+| It can run on published images, building nothing. An image must be named by its digest, a service that runs another one stops the run, and the pack names the images it ran on | `test_a_published_image_not_named_by_its_digest_is_refused`, `test_a_service_that_runs_another_image_than_the_one_asked_for_is_found`, and the Evidence Pack job, which publishes its images to a registry of its own, removes them, and runs the pack again by digest |
 
 **Honest limits:**
 
@@ -1872,6 +1873,8 @@ Evidence Pack job; the artifacts are kept with each run):
 * **The second person's account is written to the database**, because ModelBox
   has no page that creates one. Joining the workspace and everything after it go
   through the API.
+* **`IMAGES.md` names what a run used.** A pack built from a checkout says so, and
+  is not evidence about a release's published images.
 * **"No AI request" is what the egress ledger says**, with the limits of PL-008.
   The machine is not cut off from the internet during the run; PL-010 has the
   test on a network with no way out.
