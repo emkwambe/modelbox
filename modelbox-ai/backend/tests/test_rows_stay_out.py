@@ -299,8 +299,14 @@ def test_text_a_person_gives_is_checked_for_rows_wherever_a_provider_is_asked() 
         "services/paradigm_translator.py": Counter(refuse_rows=1),
         "services/trainer_service.py": Counter(refuse_rows=1),
     }
-    # What makes a draft's prompt is reached only past that check.
-    assert _where({"build_graph"}, imports=False) == {"services/synthesis_engine.py": Counter(build_graph=1)}
+    # What makes a draft's prompt is reached only past that check. Other classes
+    # have a ``build_graph`` too, so this looks where the engine is named.
+    engine_users = {p.relative_to(APP).as_posix() for p in APP.rglob("*.py")
+                    if "SynthesisEngine" in p.read_text(encoding="utf-8")}
+    assert "api/v1/endpoints/models.py" in engine_users, "precondition: a user of the engine is found"
+    calls = _where({"build_graph"}, imports=False)
+    assert {name: calls[name] for name in engine_users & set(calls)} == {
+        "services/synthesis_engine.py": Counter(build_graph=1)}
 
 
 # ---------------------------------------------------------------------------

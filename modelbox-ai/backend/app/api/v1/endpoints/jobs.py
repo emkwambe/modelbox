@@ -6,7 +6,7 @@ import uuid
 from collections.abc import Callable
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.api.v1.dependencies import (
     CurrentUserDep,
@@ -20,8 +20,8 @@ from app.schemas.data_model import (
     JobStatusResponse,
     SynthesizeRequest,
 )
-from app.services import ai_failures
 from app.services.job_service import JobService
+from app.services.row_guard import RowsRefused
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -60,8 +60,10 @@ async def enqueue_synthesis(
 
     422 if the text holds rows of data: it is neither stored nor sent.
     """
-    with ai_failures.answered_plainly(ai_failures.SYNTHESIS):
+    try:
         job = await JobService(session).create_job(user, payload, workspace_id)
+    except RowsRefused as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     # Ensure the row is committed before the worker (separate session) reads it.
     await session.commit()
     enqueue(str(job.job_id))
