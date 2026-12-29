@@ -46,8 +46,11 @@ reasons come from the records themselves:
 ## Workflow 1 — Greenfield AI synthesis & interactive canvas
 
 1. On the home page, choose **Draft a model with AI**, and describe your
-   domain in plain language (or paste a PRD / raw DDL). Example: *"Track customers, subscriptions, and monthly recurring
-   revenue with tier changes over time."*
+   domain in plain language (or paste a PRD). Example: *"Track customers, subscriptions, and monthly recurring
+   revenue with tier changes over time."* What you type or paste is kept with the
+   job and sent to the AI provider as written, so leave rows of data out of it.
+   To bring in a DDL file, use **Import a schema export**: it asks no provider,
+   and keeps none of the file's rows.
 2. Choose a **paradigm** (3NF, Kimball, Data Vault, OBT) and a **dialect**.
 3. Click **Synthesize model**. Synthesis runs as an async job and streams to
    completion, then opens the **Canvas**.

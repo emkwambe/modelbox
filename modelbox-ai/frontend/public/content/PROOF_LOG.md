@@ -1889,11 +1889,13 @@ always with the index's limits and the word "invented".
 ## PL-041 — An import keeps the schema and none of the file's rows
 
 **Claim** (2026-12-29, for releases after v1.14.2): "ModelBox works on schema
-metadata, not data values. A schema export may hold rows as well as definitions.
+metadata, not table rows. A schema export may hold rows as well as definitions.
 An import keeps the definitions, lists the other statements by their kind, line
 and table, and keeps no value of a row: not in the model, its report, the
 database or the log. Reading a connected database's schema reads its catalogs
-and no table."
+and no table. No export of the model, and no drift report, holds a value of a
+row. Text that a person types or pastes is kept, and sent to an AI provider for a
+draft, as written."
 
 **Evidence** (`backend/tests/test_import_keeps_no_rows.py`):
 
@@ -1906,13 +1908,29 @@ and no table."
 | Reading a database's schema reads its catalogs only | `test_reading_a_database_reads_its_catalog_and_no_table` |
 | The checks find what they look for | negative controls `test_negative_control_quoting_every_statements_first_words_keeps_rows`, `test_negative_control_a_statement_that_reads_a_table_is_found` |
 
+And in `backend/tests/test_rows_stay_out.py`, against the running code:
+
+| Property | Test |
+| :-- | :-- |
+| Every statement each connector sends (PostgreSQL 6, Snowflake 5, BigQuery 3, MySQL 7), recorded by a driver double and parsed, reads a catalog | `test_every_statement_a_connector_sends_reads_the_catalog` |
+| One route opens a client's database. The drift report is given a file | `test_only_the_connector_route_reads_a_clients_database` |
+| No export of a model, no drift report and no comparison holds a value of a row, and a drift report's file leaves none in the database. A new export route fails the test until it is added | `test_no_export_or_report_holds_a_value_of_a_row` |
+| A provider is asked from four places. A prompt about a model holds names, and not even a literal of a definition | `test_a_provider_is_asked_from_four_places`, `test_a_prompt_about_a_model_holds_its_names_and_no_literal` |
+
 **Honest limits:**
 
-* **A definition can hold literals, and they are kept**: a column's default, the
-  values a `CHECK` allows, a comment (`test_what_a_definition_says_is_kept`).
-  They are part of the schema.
-* **Text that people type is kept as typed**: a description, an answer, evidence,
-  a prompt. ModelBox does not look for data values in it.
+* **A definition can hold literals, and they are kept and exported**: a column's
+  default, the values a `CHECK` allows, a comment
+  (`test_what_a_definition_says_is_kept`). They are part of the schema.
+* **Text that people type or paste is kept as written**: a description, an answer,
+  evidence, a prompt. ModelBox does not look for data values in it. **It is also
+  the one way a row can reach a provider**: requirements text for a draft, the
+  options of a transform and a tutor conversation are sent as written, and a
+  pasted schema file would take its rows with it
+  (`test_text_a_person_gives_is_sent_as_it_was_given`).
+* **The connectors' statements are recorded from driver doubles**, not from live
+  servers. A driver's own session set-up, such as a character set or a type
+  lookup, is not in the record.
 * **It covers imports made on a release after v1.14.2.** A report saved earlier
   is not rewritten. To replace one, import the file again and delete the earlier
   model.
@@ -1921,7 +1939,8 @@ and no table."
 
 **Verified:** 2026-12-29 · **Sprint:** 11 · **Version:** unreleased
 **Expires:** if a value of a row in an imported file is found in the import's
-report, in the database or in the log, or if introspection reads a table.
+report, in the database, in the log or in an export, or if introspection reads a
+table.
 **Usable in:** the home page, regulated-buyer review, security review.
 
 ---

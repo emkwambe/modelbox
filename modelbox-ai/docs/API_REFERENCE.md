@@ -556,7 +556,9 @@ Re-run topological/structural validation on a model
 
 Enqueue an async synthesis job
 
-**Request body:** `SynthesizeRequest`
+**Request body:** `SynthesizeRequest`. `content` is kept with the job and sent to
+the AI provider as written, whatever `source_type` says: leave rows of data out of
+it. `POST /api/v1/import/ddl` reads a schema file without a provider.
 
 **Responses:** `202` Successful Response, `422` Validation Error
 

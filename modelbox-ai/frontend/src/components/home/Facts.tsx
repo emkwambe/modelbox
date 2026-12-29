@@ -28,9 +28,13 @@ export default function Facts({ ai, egress }: Pick<WorkspaceOverview, 'ai' | 'eg
           request is not made.
         </p>
       </Fact>
-      <Fact name="Data handled" value="Schema metadata only, no data values">
+      <Fact name="Data handled" value="Schema metadata, not table rows">
         <p style={meta}>
           An import keeps none of a file’s rows, and reading a database’s schema reads only its catalogs.
+        </p>
+        <p style={meta}>
+          Text you type or paste is kept, and a draft request is sent to the AI provider, as written. Leave rows of data
+          out of it.
         </p>
       </Fact>
       <Fact

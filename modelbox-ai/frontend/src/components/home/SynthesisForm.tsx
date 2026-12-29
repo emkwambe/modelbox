@@ -126,7 +126,8 @@ export default function SynthesisForm({ signedIn, offer }: SynthesisFormProps) {
       <h2 style={subheading}>Draft a model from a description</h2>
       <p style={meta}>
         An AI provider writes a first draft from your description, for a modeller to review and edit. The description is
-        sent to the provider, and the request is in the egress ledger.
+        kept with the job and sent to the provider as written, so leave rows of data out of it. The request is in the
+        egress ledger. To bring in a schema file, import it.
       </p>
       <form onSubmit={submit} style={stack}>
         <Field label="What the model must hold">

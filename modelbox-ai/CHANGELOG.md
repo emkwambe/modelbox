@@ -20,6 +20,8 @@ three timestamp types differently (below).
 - **Imports keep no rows:** a schema export that also holds rows is read as before, its
   row statements are listed by kind, line and table, and none of their values is kept in
   the report, the database or the log. Reports saved by earlier releases are not rewritten.
+  Text you type or paste, such as a request to draft a model, is still kept and sent to
+  the AI provider as written, and the page now says so.
 - **Docs:** the Proof Log and the Security FAQ can be read at `/docs`.
 - **Pages for mappings, drift and the audit trail:** every mapping with its approval, a
   model compared with a deployed schema, and an ADMIN's view of the workspace's audit

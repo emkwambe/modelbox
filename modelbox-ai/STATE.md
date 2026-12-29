@@ -29,7 +29,8 @@ another document.*
   `GET /workspaces/{id}/overview` (`workspace_overview.py`). Import is the first
   action; drafting with AI moved to `/synthesize`.
 - **An import keeps none of a file's rows** in its report, the database or the log
-  (PL-041, `test_import_keeps_no_rows.py`).
+  (PL-041, `test_import_keeps_no_rows.py`), and no connector, prompt about a model or
+  export holds one (`test_rows_stay_out.py`). Text people type or paste is sent as written.
 - **The canvas from a cold start** at 375 px shows every table
   (`e2e/tests/phone-canvas.spec.ts`).
 - **New pages:** `/decisions/new` opens a decision; `/mappings` lists a workspace's
