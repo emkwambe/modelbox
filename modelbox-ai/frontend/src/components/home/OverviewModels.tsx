@@ -5,9 +5,8 @@
 
 import Link from 'next/link';
 
-import { link, meta, stack, subheading } from '@/components/decisions/styles';
+import { meta, stack, subheading } from '@/components/decisions/styles';
 import { Badge, StatusText } from '@/components/ui';
-import { color } from '@/styles/tokens';
 import type { OverviewModel } from '@/types/overview';
 
 /** The models listed here; the rest are on /models. */
@@ -36,7 +35,7 @@ export default function OverviewModels({ models }: { models: readonly OverviewMo
               {models.slice(0, MODELS_SHOWN).map((m) => (
                 <tr key={m.model_id}>
                   <td>
-                    <Link href={`/canvas/${m.model_id}`} style={{ color: color.navy }}>
+                    <Link href={`/canvas/${m.model_id}`} className="mb-link">
                       {m.title}
                     </Link>
                   </td>
@@ -56,7 +55,7 @@ export default function OverviewModels({ models }: { models: readonly OverviewMo
         </div>
       )}
       {models.length > MODELS_SHOWN && (
-        <Link href="/models" style={link}>
+        <Link href="/models" className="mb-link">
           {models.length - MODELS_SHOWN} more models
         </Link>
       )}

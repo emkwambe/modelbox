@@ -126,10 +126,31 @@ workspace at once.
 ### `GET /api/v1/workspaces/{workspace_id}/actions`
 
 What the caller may start in the workspace now (VIEWER+): `open_decision`,
-`import_schema`, `synthesize` and `test_provider`, each with `allowed`,
+`import_schema`, `synthesize`, `test_provider` and `compare_deployed`, each with `allowed`,
 `exception_available` (always `false` here) and `reason`, the words the act
 itself would be refused with. It reports and grants nothing: each act's own route
 checks again. **Responses:** `200`, `403`, `404`.
+
+### `GET /api/v1/workspaces/{workspace_id}/overview`
+
+What the workspace holds, and what still stands between it and a final export
+(VIEWER+). Every count and reason is worked out from the records when it is
+asked for.
+
+| Field | What it holds |
+|---|---|
+| `title`, `example_data` | The workspace's name, and whether it holds a model imported from one of the evidence pack's invented schemas |
+| `ai` | `on`, `reason` when it is off, `local_only`, and the `regions` a request may be sent to |
+| `egress` | Over the last `days`: `requests` from this workspace, and `unattributed` ones on the whole appliance |
+| `attention` | Items of `kind` `mapping_lapsed`, `blocking_decision` or `drift`, each with `title`, `state`, `reason`, `subject_id` and `since`; a decision has its `proposed_answer` and `evidence_count`, and drift its counts by class |
+| `imports`, `decisions`, `mappings`, `approvals`, `exports` | The counts of the five workflow steps |
+| `models` | Each model's dialect, version, import status and table count, and whether an export of it is final, with the reason |
+
+A drift item is the latest comparison of that model with a deployed schema, read
+from its audit event, because the deployed file is not saved. A comparison made
+on v1.14.2 or earlier recorded no counts and gives no item.
+
+**Responses:** `200`, `403`, `404`
 
 ### `POST /api/v1/workspaces/{workspace_id}/provider-test`
 
@@ -318,7 +339,8 @@ every comparison of two saved models, writes one audit event before its file is
 sent: who, what, in which format, and whether an API key was used
 (`detail.credential`), never the content. The action is `ARTIFACT_GENERATED` for
 a model, a mapping, a drift report or a comparison, and `RECORDS_EXPORTED` for
-decisions and audit trails. A comparison of models in two workspaces writes an
+decisions and audit trails. A drift report's event also has the model's version
+and the number of differences in each class. A comparison of models in two workspaces writes an
 event in each, which does not name the other model. If the event cannot be
 written, the export is refused with `503` and a `detail` that says so, no file is sent, and `/health`
 reports the failure.
@@ -653,7 +675,9 @@ Import an exported DDL file into a new model (MEMBER+). Multipart form.
 
 The response carries `model_id`, `status` (`reconciled` or `unreconciled`), the
 entity and relationship counts, and the report. A statement the parser does not
-understand is a named failure in the report, never skipped. Each imported
+understand is a named failure in the report, never skipped. Rows in the file
+(`INSERT`, `COPY`) are listed by statement and line, and none of their values is
+kept. Each imported
 column carries `source_data_type`, its type exactly as the file declared it
 (`VARCHAR2(255 CHAR)`, `[dbo].[Name]`), beside the normalized `data_type`, and
 `source_default_value`, its DEFAULT as declared (`now()`, `(getdate())`),

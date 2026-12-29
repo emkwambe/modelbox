@@ -43,6 +43,13 @@
   overflow-wrap: anywhere;
 }
 
+/* Underlined, because navy beside near-black text does not say "link". */
+.mb-link {
+  color: var(--mb-color-navy);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 /* --- Side navigation ---------------------------------------------------- */
 
 .mb-nav {

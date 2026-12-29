@@ -24,7 +24,10 @@ past its evidence.
 language-model provider.** It opens two other connections, each only if you set
 it up: to a database you register, to read its schema, and to your identity
 provider, to fetch the keys that verify its tokens. ModelBox is a data
-*modelling* tool — it works on schemas, not on your rows.
+*modelling* tool: it works on schemas, not on your rows. In releases after
+v1.14.2, an import of a file that holds rows keeps none of their values
+(PL-041). Literals inside a definition, such as a default, are part of the
+schema and are kept.
 
 **The web interface loads everything it runs from the appliance (PL-010).** Our
 CI records every request the browser makes while it works through the product, and

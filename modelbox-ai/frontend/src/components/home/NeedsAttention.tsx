@@ -8,7 +8,7 @@ import Link from 'next/link';
 import { card, meta, stack, subheading } from '@/components/decisions/styles';
 import { Badge, StatusText } from '@/components/ui';
 import { utcDate } from '@/lib/dates';
-import { color, space } from '@/styles/tokens';
+import { space } from '@/styles/tokens';
 import type { AttentionItem } from '@/types/overview';
 
 const ACTIONS: Record<AttentionItem['kind'], { name: string; href: (id: string) => string }> = {
@@ -58,7 +58,7 @@ function Item({ item }: { item: AttentionItem }) {
         {item.since && <span style={meta}>Since {utcDate(item.since)}</span>}
       </div>
       {/* Named with its subject, so that two cards' links are told apart when heard. */}
-      <Link href={action.href(item.subject_id)} aria-label={`${action.name}: ${item.title}`} style={goTo}>
+      <Link href={action.href(item.subject_id)} aria-label={`${action.name}: ${item.title}`} className="mb-link">
         {action.name}
       </Link>
     </li>
@@ -73,5 +73,3 @@ const cards: React.CSSProperties = {
   margin: 0,
   padding: 0,
 };
-
-const goTo: React.CSSProperties = { color: color.navy };

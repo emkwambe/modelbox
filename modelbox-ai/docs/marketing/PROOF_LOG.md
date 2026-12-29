@@ -1639,7 +1639,7 @@ ones each case names):
 | Every default model has a dated check against its provider's own pages, and one no longer offered is named in the release notes | `test_release_checklist.py::test_every_default_model_was_checked_for_this_version`, `test_a_model_no_longer_offered_is_named_in_the_release_notes` |
 | From v1.14.2, the request to OpenAI carries the two settings its default model requires, read where the request arrives | `test_openai_request_shape.py::test_the_shipped_openai_entry_sends_a_request_its_model_accepts`; negative controls `test_negative_control_without_either_setting_the_request_is_refused`, `test_negative_control_without_the_permission_the_setting_never_arrives` |
 
-After v1.14.2 the home page says "Configured, not tested" when synthesis has a
+After v1.14.2 the page that drafts a model says "Configured, not tested" when synthesis has a
 configured provider, and offers a test of it to a MEMBER or above
 (`SynthesisReadiness.test.tsx`, in the Frontend Lint job; added 2026-12-29). The
 test is one request, with nothing from the appliance in it, recorded in the
@@ -1883,6 +1883,46 @@ Evidence Pack job; the artifacts are kept with each run):
 in the index loses its artifact.
 **Usable in:** engagement proposal, regulated-buyer review, technical review,
 always with the index's limits and the word "invented".
+
+---
+
+## PL-041 — An import keeps the schema and none of the file's rows
+
+**Claim** (2026-12-29, for releases after v1.14.2): "ModelBox works on schema
+metadata, not data values. A schema export may hold rows as well as definitions.
+An import keeps the definitions, lists the other statements by their kind, line
+and table, and keeps no value of a row: not in the model, its report, the
+database or the log. Reading a connected database's schema reads its catalogs
+and no table."
+
+**Evidence** (`backend/tests/test_import_keeps_no_rows.py`):
+
+| Property | Test |
+| :-- | :-- |
+| No value of a row is in what an import returns, for files with rows in eight dialects | `test_no_value_of_a_row_is_in_what_an_import_returns` |
+| Nor in any table of the database after the import is saved | `test_no_value_of_a_row_is_in_any_table_of_the_database` |
+| A statement that cannot be read is reported, and logged, without its values | `test_a_statement_that_fails_is_reported_without_its_values`, `test_a_statement_that_fails_is_not_written_to_the_log` |
+| The file still reconciles, and its other statements are still listed; `COPY` rows with no end line are a gap | `test_a_file_with_rows_still_reconciles_and_its_statements_are_still_listed`, `test_a_copy_with_no_end_line_is_a_gap_and_not_a_silent_loss` |
+| Reading a database's schema reads its catalogs only | `test_reading_a_database_reads_its_catalog_and_no_table` |
+| The checks find what they look for | negative controls `test_negative_control_quoting_every_statements_first_words_keeps_rows`, `test_negative_control_a_statement_that_reads_a_table_is_found` |
+
+**Honest limits:**
+
+* **A definition can hold literals, and they are kept**: a column's default, the
+  values a `CHECK` allows, a comment (`test_what_a_definition_says_is_kept`).
+  They are part of the schema.
+* **Text that people type is kept as typed**: a description, an answer, evidence,
+  a prompt. ModelBox does not look for data values in it.
+* **It covers imports made on a release after v1.14.2.** A report saved earlier
+  is not rewritten. To replace one, import the file again and delete the earlier
+  model.
+* **The rows are read, in memory, to be passed over.** An export made without
+  rows holds nothing to pass over, and is the better file to ask for.
+
+**Verified:** 2026-12-29 · **Sprint:** 11 · **Version:** unreleased
+**Expires:** if a value of a row in an imported file is found in the import's
+report, in the database or in the log, or if introspection reads a table.
+**Usable in:** the home page, regulated-buyer review, security review.
 
 ---
 

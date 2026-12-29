@@ -62,7 +62,7 @@ export default function Workflow({ overview }: { overview?: WorkspaceOverview })
           <li key={s.name} style={step}>
             <span>
               <span style={meta}>{String(i + 1).padStart(2, '0')}</span>{' '}
-              <Link href={s.href} style={{ color: color.navy }}>
+              <Link href={s.href} className="mb-link">
                 {s.name}
               </Link>
             </span>

@@ -80,10 +80,6 @@ async function merger(owner: Page, approver: Page) {
   await api(approver, 'POST', `/mappings/${document.document_id}/approve`, { data: {} });
   await api(approver, 'POST', `/model/${legacy}/approve`);
 
-  await api(owner, 'POST', `/model/${core}/drift`, { multipart: { dialect: 'tsql', format: 'json', file: {
-    name: 'example_core_cu_deployed.sql', mimeType: 'application/sql',
-    buffer: Buffer.from(schema('example_core_cu_deployed.sql')) } } });
-
   // The change that the approval did not cover.
   const model = await api<{ entities: { entity_name: string; columns: { name: string; data_type: string }[] }[]; relationships: object[] }>(
     owner, 'GET', `/model/${core}`);
@@ -94,6 +90,10 @@ async function merger(owner: Page, approver: Page) {
   expect(balance.data_type, 'fixture sanity: the change is a change').not.toBe(was);
   await api(owner, 'PUT', `/model/${core}/graph`, {
     data: { entities: model.entities, relationships: model.relationships } });
+  // The deployed schema has that change already, and three of its own.
+  await api(owner, 'POST', `/model/${core}/drift`, { multipart: { dialect: 'tsql', format: 'json', file: {
+    name: 'example_core_cu_deployed.sql', mimeType: 'application/sql',
+    buffer: Buffer.from(schema('example_core_cu_deployed.sql')) } } });
 
   const { decision_id } = await api<{ decision_id: string }>(owner, 'POST', '/workspaces/{ws}/decisions', {
     data: { question: QUESTION, blocking: true,

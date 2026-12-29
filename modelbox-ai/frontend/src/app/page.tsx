@@ -137,10 +137,10 @@ function Footer({ version }: { version: string | null }) {
       <span>ModelBox AI{version && ` version ${version}`}</span>
       <span>Single-node appliance</span>
       <span>Mpingo Systems LLC</span>
-      <Link href="/docs?doc=proof" style={{ color: color.navy }}>
+      <Link href="/docs?doc=proof" className="mb-link">
         Proof Log
       </Link>
-      <Link href="/docs?doc=security" style={{ color: color.navy }}>
+      <Link href="/docs?doc=security" className="mb-link">
         Security FAQ
       </Link>
     </footer>

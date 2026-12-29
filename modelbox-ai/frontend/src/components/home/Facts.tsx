@@ -9,7 +9,7 @@
 
 import Link from 'next/link';
 
-import { link, meta, stack } from '@/components/decisions/styles';
+import { meta, stack } from '@/components/decisions/styles';
 import { color, radius, space } from '@/styles/tokens';
 import type { WorkspaceOverview } from '@/types/overview';
 
@@ -38,7 +38,7 @@ export default function Facts({ ai, egress }: Pick<WorkspaceOverview, 'ai' | 'eg
         value={`${egress.requests} ${egress.requests === 1 ? 'request' : 'requests'}, ${egress.unattributed} unattributed`}
       >
         <p style={meta}>Requests from this workspace. The unattributed are counted on the whole appliance.</p>
-        <Link href="/settings/egress" style={link}>
+        <Link href="/settings/egress" className="mb-link">
           Open the egress ledger
         </Link>
       </Fact>

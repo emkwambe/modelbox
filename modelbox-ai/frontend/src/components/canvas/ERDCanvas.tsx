@@ -31,8 +31,8 @@ import type { EntityNode as EntityNodeType } from '@/types/schema';
 import { semantic } from '@/styles/tokens';
 
 const nodeTypes: NodeTypes = { entity: EntityNode };
-/** Clear of the layout buttons above the drawing and the zoom buttons at its left. */
-const FIT: FitViewOptions = { padding: { top: '56px', right: '16px', bottom: '16px', left: '52px' } };
+/** Clear of the layout buttons above the drawing and the zoom buttons at its left; never enlarged. */
+const FIT: FitViewOptions = { padding: { top: '56px', right: '16px', bottom: '16px', left: '52px' }, maxZoom: 1 };
 /** Small enough for a wide model on a phone. React Flow's own floor, 0.5, cut tables off. */
 const MIN_ZOOM = 0.1;
 const CYCLE_EDGE_STYLE = { stroke: semantic.breaking.onLight, strokeWidth: 2 };

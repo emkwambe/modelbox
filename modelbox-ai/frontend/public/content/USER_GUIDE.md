@@ -12,31 +12,40 @@ where something is done only through the API, this guide says so.
 **Getting in:** open the appliance (e.g. `http://localhost:13000`), sign in, and
 you land on the home page.
 
-**The home page** shows where the work stands in the workspace you have chosen:
+**The navigation** is at the side of every page; on a phone it opens from
+**Menu**. It has the running version, the workspace's name and your role in
+full, a list to switch workspace if you have more than one, your account and
+**Sign out**, and a link to each page: **Work** (Overview, Models, Import,
+Decisions, Mappings, Drift, Canvas), **Evidence** (Egress ledger, Audit),
+**Admin** (Members, Connectors, API keys) and **Docs**. The classification scale
+is linked from Members, and the Trainer from Docs.
 
-- **The header** has the running version, the workspace's name and your role in
-  full, and a link to each page in three groups: **Work** (Overview, Models,
-  Import, Decisions, Mappings, Drift, Canvas), **Evidence** (Egress ledger,
-  Audit) and **Admin** (Members, Classification, Connectors, API keys).
-- **The controls strip** says whether an AI provider is configured, how many
-  requests to AI providers the egress ledger holds for your workspaces, whether
-  air-gapped mode is on, and whether any audit event has failed to be written
-  since the backend started.
-- **Needs attention** lists the open blocking decisions, the decisions recorded
-  for someone who has not confirmed them, and the mappings whose approval has
-  lapsed.
-- **The work in five steps**, Import, Decide, Map, Approve and Export, links each
-  step to its page, with how far the workspace has got.
-- **Models** lists the first ten; **Models** in the header has them all.
+**The home page**, Overview, shows every model, decision and mapping in the
+workspace, with what still stands between it and a final export. Its counts and
+reasons come from the records themselves:
 
-**Import a schema export** is offered when your role allows it. If it does not,
-the page says which role is needed.
+- **Three actions:** import a schema export, draft a model with AI, and compare a
+  model with a deployed schema. If your role does not allow one, the page says
+  which role is needed.
+- **Three facts:** whether AI assistance is on, and the regions a request may go
+  to; what data is handled; and the requests to AI providers in the last 7 days.
+  The *unattributed* ones name no workspace, and are counted on the whole
+  appliance.
+- **Needs attention:** a mapping whose approval has lapsed, an open blocking
+  decision, and a model whose latest drift comparison found differences, each
+  with its reason and a link. A later comparison that finds none removes the drift
+  item. Decisions recorded for someone who has not confirmed them are on the
+  Decisions page.
+- **The governance workflow**, Import, Decide, Map, Approve and Export, with a
+  live count for each step.
+- **Models:** the first ten, each with its import status and whether an export of
+  it is final or draft, and why.
 
 ---
 
 ## Workflow 1 — Greenfield AI synthesis & interactive canvas
 
-1. On the home page, under **Draft a model from a description**, describe your
+1. On the home page, choose **Draft a model with AI**, and describe your
    domain in plain language (or paste a PRD / raw DDL). Example: *"Track customers, subscriptions, and monthly recurring
    revenue with tier changes over time."*
 2. Choose a **paradigm** (3NF, Kimball, Data Vault, OBT) and a **dialect**.
@@ -60,18 +69,18 @@ the page says which role is needed.
 > starter scenarios — load one onto the canvas instantly (no LLM call) or use it
 > as a prompt.
 
-**Is a provider ready?** The controls strip says "Configured, not tested" when a
+**Is a provider ready?** The same page says "Configured, not tested" when a
 key is set, because a key can be wrong and a provider can be down. A MEMBER or
 above can choose **Test provider**: it sends one request, with a fixed sentence
 and nothing from your models, to the provider synthesis asks first, and says
 whether it answered or what to check. The request is in the egress ledger. With
-no provider configured, the strip names the variables that would set one. The
+no provider configured, it names the variables that would set one. The
 answer is for that moment, and is not kept.
 
 **API:** `POST /api/v1/jobs/synthesize` → poll `GET /api/v1/jobs/{id}` →
 `GET /api/v1/model/{id}`.
 
-**When a synthesis fails,** the job's `error`, shown on the home page, says in
+**When a synthesis fails,** the job's `error`, shown under the form, says in
 plain words what failed and what to do next, such as a provider refusing the
 appliance's key, and ends with a job reference. The technical detail is not
 shown; it is in the worker log, under that job's id. A paradigm transform and a
@@ -123,6 +132,9 @@ from: the file is read on the appliance.
 
 Not imported, and listed in the report: indexes, views, procedures,
 functions, triggers, ownership, privileges, session settings and `USE`.
+If the file holds rows as well as definitions, they are listed by statement and
+line, and none of their values is kept. Export the schema without data if you
+can.
 `CREATE SEQUENCE` is imported: the model keeps each sequence's start,
 increment, bounds, cache and cycle. It also keeps an identity column's seed
 and increment. A trigger is still only listed, but when an Oracle trigger
@@ -244,8 +256,9 @@ the same kind (fixed to varying and ASCII to Unicode also widen), a larger
 float, more fractional seconds. Any other type change, including one ModelBox
 cannot read, is D7.
 
-Open **Drift** from the home page and choose the model there, or open **Drift
-report** on that model's canvas. Then choose the deployed schema's DDL file
+Open **Drift** in the navigation and choose the model there, or open **Drift
+report** on that model's canvas. The deployed schema's file is not saved, so only
+the counts of a model's latest comparison are kept, and shown again there. Then choose the deployed schema's DDL file
 and its dialect, and **Compare**. The panel shows any unreconciled-import
 warning first, then both sources, the counts by class, each drift with its
 class, rule and flag, and the possible renames.
@@ -276,7 +289,7 @@ appliance cannot write that record, it refuses the export and says so. Try
 again; if it is refused again, tell whoever runs the appliance. Comparing two
 saved models is recorded in the same way.
 
-**The audit trail.** **Audit**, on the home page, shows an ADMIN of the workspace
+**The audit trail.** **Audit**, in the navigation, shows an ADMIN of the workspace
 who did what in it, newest first, 50 events at a time. **Export the trail** takes
 all of it as JSON Lines, one event on each line, and that export is an event too.
 An event says what kind of act it was and what it was done to, not what the
@@ -299,7 +312,7 @@ opening a question answers nothing. Someone without the role is told which role
 is needed. Choose carefully: once a question is open, it cannot be made blocking,
 and nothing can be added to what it governs. Open another question instead.
 
-Open **Decisions** from the home page. The list shows the *open* ones first,
+Open **Decisions** in the navigation. The list shows the *open* ones first,
 and can show the *blocking* ones, the *settled* ones or all of them. A
 decision's own page has its question, what it governs (each a link to the
 canvas), its evidence and every event, oldest first, with who said it and who
@@ -624,7 +637,7 @@ lists each. For an approval given on v1.14.2 or earlier it names which model
 changed and not the column, and says why: that release kept a fingerprint of each
 model, not its content. Where the records do not hold the date it says so.
 
-**Mappings**, on the home page, lists every mapping in the workspace with its two
+**Mappings**, in the navigation, lists every mapping in the workspace with its two
 models and whether its approval holds. For one that has lapsed it says whether the
 mapping or one of its models changed; the mapping's own page has the detail. To
 start a mapping, open its target model and choose **Mapping** on the canvas.
