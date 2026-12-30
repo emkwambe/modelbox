@@ -56,13 +56,16 @@ export default function AuthModal({ onClose }: { onClose: () => void }) {
       setAuth(token, email);
       onClose();
     } catch (err) {
-      const status =
-        err instanceof AxiosError ? err.response?.status : undefined;
-      setError(
-        status === 409
-          ? 'That email is already registered. Try signing in.'
-          : 'Registration failed. Check your details and try again.',
-      );
+      const { status, data } = (err instanceof AxiosError && err.response) || {};
+      if (status === 409) {
+        setError('That email is already registered. Try signing in.');
+      } else if (status === 403 && typeof data?.detail === 'string') {
+        // Sign-up is closed: no other details would be accepted, and the server
+        // says whom to ask.
+        setError(data.detail);
+      } else {
+        setError('Registration failed. Check your details and try again.');
+      }
     } finally {
       setLoading(false);
     }
