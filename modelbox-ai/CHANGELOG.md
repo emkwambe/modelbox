@@ -3,6 +3,20 @@
 One entry per version. Each release's full notes, breaking changes and upgrade
 steps are in `docs/RELEASE_NOTES_v<version>.md`; this file is the index.
 
+## v1.15.1 — 2026-12-30
+
+Full notes: [`docs/RELEASE_NOTES_v1.15.1.md`](docs/RELEASE_NOTES_v1.15.1.md).
+One migration, `0037`. No configuration change. Supersedes v1.15.0.
+
+- **A forgotten password can be replaced**, on the server: `python -m app.cli
+  reset-password` in the backend container. It ends the account's open sessions, keeps
+  its API keys, and records the account and the time (`PASSWORD_RESET`), never the
+  password. No API route or page can do it (PL-042).
+- **Create account** shows the server's message when sign-up is closed, in place of
+  "Registration failed".
+- **Docs:** "Recover an account" in `docs/AVAILABILITY.md`; the backup and restore test
+  run again on this release's migrations.
+
 ## v1.15.0 — 2026-12-29
 
 Full notes: [`docs/RELEASE_NOTES_v1.15.0.md`](docs/RELEASE_NOTES_v1.15.0.md).

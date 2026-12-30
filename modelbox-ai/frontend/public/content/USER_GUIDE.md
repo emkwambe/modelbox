@@ -10,7 +10,10 @@ are also scriptable via the API (see [API_REFERENCE.md](API_REFERENCE.md)), and
 where something is done only through the API, this guide says so.
 
 **Getting in:** open the appliance (e.g. `http://localhost:13000`), sign in, and
-you land on the home page.
+you land on the home page. If you have no account, ask an owner: as installed, the
+appliance has sign-up closed, and **Create account** says so. If you have forgotten
+your password, ask whoever runs the server. They replace it there
+(`docs/AVAILABILITY.md`, "Recover an account"), and every session you have open ends.
 
 **The navigation** is at the side of every page; on a phone it opens from
 **Menu**. It has the running version, the workspace's name and your role in

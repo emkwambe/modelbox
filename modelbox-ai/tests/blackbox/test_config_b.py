@@ -33,9 +33,11 @@ import hashlib
 import hmac
 import json
 import socket
+import subprocess
 import time
 import uuid
 
+import bcrypt
 import httpx
 import pytest
 from conftest import (
@@ -45,6 +47,7 @@ from conftest import (
     World,
     bearer,
     check,
+    compose,
     import_fixture,
     login,
     psql,
@@ -278,3 +281,57 @@ def test_b10_a_genuine_export_imports_with_zero_gaps(
     row = sql_ok("SELECT reconciliation_status FROM data_models WHERE model_id = :'model_id';",
                  variables={"model_id": imported["model_id"]})
     check(row == "reconciled", f"{fixture}: the database records {row!r}")
+
+
+# --- B11: an operator resets a forgotten password ------------------------------------------
+
+
+def _reset(email: str, password: str) -> subprocess.CompletedProcess[str]:
+    """`reset-password` in the backend container, the password on standard input."""
+    return compose("exec", "-T", "modelbox-backend", "python", "-m", "app.cli", "reset-password",
+                   "--email", email, input_text=password + "\n")
+
+
+def test_b11_an_operator_resets_a_password_and_it_appears_nowhere(client: httpx.Client, world: World) -> None:
+    """On an account of its own, because it ends the account's sessions.
+
+    Configuration cannot weaken a reset. The in-process controls are in
+    `test_password_reset.py`.
+    """
+    email, user_id = f"forgetful-{uuid.uuid4().hex[:8]}@blackbox.test", str(uuid.uuid4())
+    old, new = (remember_secret("bb-" + uuid.uuid4().hex) for _ in range(2))
+    sql_ok("INSERT INTO users (user_id, email, hashed_password, is_active, created_at) "
+           "VALUES (:'id', :'email', :'hash', true, now());",
+           variables={"id": user_id, "email": email, "hash": bcrypt.hashpw(old.encode(), bcrypt.gensalt()).decode()})
+    session = bearer(token(client, email, old))
+    assert client.get("/api/v1/auth/me", headers=session).status_code == 200, "fixture sanity: the session is open"
+
+    unknown = _reset("nobody@blackbox.test", new)
+    check(unknown.returncode == 1 and "No account for nobody@blackbox.test" in unknown.stderr,
+          f"resetting an unknown account: exit {unknown.returncode}")
+    check(login(client, email, old).status_code == 200, "a refused reset changed a password")
+
+    reset = _reset(email, new)
+    check(reset.returncode == 0, f"reset-password: exit {reset.returncode}, {reset.stderr[-400:]}")
+    after = {"the old password": login(client, email, old).status_code,
+             "the new password": login(client, email, new).status_code,
+             "the open session": client.get("/api/v1/auth/me", headers=session).status_code}
+    check(after == {"the old password": 401, "the new password": 200, "the open session": 401},
+          f"after the reset: {after}")
+
+    owner = bearer(token(client, world.owner.email, world.owner.password))
+    export = client.get("/api/v1/audit/appliance-export", headers=owner)
+    events = [row for row in map(json.loads, export.text.splitlines())
+              if row["action"] == "PASSWORD_RESET" and row["resource_id"] == user_id]
+    check(len(events) == 1 and bool(events[0]["occurred_at"]), f"the audit trail holds {len(events)} resets")
+
+    logs = compose("logs", "--no-color")
+    dump = compose("exec", "-T", "postgres-db", "pg_dump", "-U", "modelbox", "-d", "modelbox_metadata", "--data-only")
+    places = {"the command's output": reset.stdout + reset.stderr, "the logs": logs.stdout + logs.stderr,
+              "the database": dump.stdout, "the audit export": export.text}
+    # Preconditions: each place was read, and holds what this test did.
+    for place, trace in (("the command's output", email), ("the logs", "/auth/token"), ("the database", email),
+                         ("the audit export", user_id)):
+        assert trace in places[place], f"fixture sanity: {place} holds no trace of this test"
+    found = [place for place, held in places.items() if new in held or old in held]
+    check(found == [], f"a password is in {found}")

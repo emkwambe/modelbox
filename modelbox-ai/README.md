@@ -68,6 +68,9 @@ prompt, without the byte-order mark some shells put in front of it. Set
 `MODELBOX_ALLOW_REGISTRATION=true` in `.env` only if you want open
 self-registration on this appliance.
 
+**A forgotten password** is replaced on the host, with `reset-password` in the
+same container: `docs/AVAILABILITY.md`, "Recover an account".
+
 **Step 1 comes first.** The init script writes `.env` from `.env.example`
 with a generated 64-character hex value for `JWT_SECRET`, `ENCRYPTION_KEY`,
 `POSTGRES_PASSWORD` and `MODELBOX_APP_DB_PASSWORD`, and prints only their

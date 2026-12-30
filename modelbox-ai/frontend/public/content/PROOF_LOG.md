@@ -1973,6 +1973,61 @@ table, or if a feature sends a person's text to a provider without the check.
 
 ---
 
+## PL-042 — A forgotten password is replaced on the server, and the reset ends the account's sessions and is recorded
+
+**Claim** (2026-12-30, for releases after v1.15.0): "Whoever controls the server can
+replace a forgotten password, with one command in the backend container. No API
+route or page can. The new password is read from standard input. The reset ends
+every session the account has open, and the audit trail records the account and the
+time, never the password or its hash. The account's API keys keep working until
+they are revoked."
+
+**Evidence** (`backend/tests/test_password_reset.py`, which runs the real command
+and signs in through the real route):
+
+| Property | Test |
+| :-- | :-- |
+| The old password fails and the new one signs in | `test_the_old_password_fails_and_the_new_one_signs_in` |
+| Every session open for the account ends, one issued by v1.15.0 included. Another account's does not | `test_every_open_session_ends_at_a_reset` |
+| The account's API keys still work, and the command counts them | `test_api_keys_survive_a_reset_and_are_counted` |
+| No user, member, SCIM or sign-in route changes a password, asked by nobody, the owner, an API key and the SCIM token | `test_no_user_or_auth_route_can_set_a_password` |
+| In the whole application, only the command sets the password of an account that exists | `test_only_the_command_sets_the_password_of_an_existing_account` |
+| The password is in no log, output, table or audit event, and in no output of the test run itself | `test_the_password_is_in_no_log_output_or_table`, `test_the_password_is_in_no_output_of_the_test_run` |
+| It is not an argument. A person at a terminal is asked twice | `test_the_password_is_never_an_argument`, `test_a_person_is_asked_twice_and_a_mismatch_changes_nothing` |
+| An unknown email, or an account that a password would not open, changes nothing | `test_an_unknown_email_changes_nothing`, `test_an_account_a_password_would_not_open_is_refused` |
+| One audit event, with the account and the time. If it cannot be written, the password is not changed | `test_a_reset_is_one_audit_event_with_the_account_and_the_time`, `test_a_reset_that_cannot_be_recorded_does_not_happen` |
+| The checks find what they look for | negative controls `test_negative_control_a_reset_that_keeps_the_old_password_fails_the_check`, `test_negative_control_without_the_session_check_they_stay_open`, `test_negative_control_a_password_left_in_each_place_is_found`, `test_negative_control_a_test_run_that_prints_it_is_found`, `test_negative_control_a_route_that_sets_one_is_found`, `test_negative_control_each_way_of_setting_one_is_found` |
+
+On the running appliance, `test_config_b.py::test_b11_an_operator_resets_a_password_and_it_appears_nowhere`
+does the same with `docker compose exec`, and searches the containers' logs, a dump of
+the database and the audit export. The migration goes up, down and up again in
+`test_0037_adds_its_column_and_a_downgrade_drops_only_it`.
+
+**Honest limits:**
+
+* **Whoever controls the host can reset any account that has a password.** The host
+  is the boundary: that person can already read the database and `.env`.
+* **The audit event does not say who ran it.** The appliance cannot know who is at
+  the host.
+* **It does not revoke API keys.** If somebody else may have had the password, revoke
+  them as well.
+* **The new password is held to sign-up's rule, 6 to 128 characters.** `create-owner`
+  asks for 12 or more.
+* **A person cannot change their own password in the product.** The command is the
+  only way.
+* **An account from an identity provider is refused**, because its password is not
+  here.
+* **After a rollback to v1.15.0**, a session that a reset ended works again until its
+  token expires, an hour after the sign-in: that release does not read the number a
+  reset changes.
+
+**Verified:** 2026-12-30 · **Version:** 1.15.1
+**Expires:** if a route can set the password of an account that exists, if a session
+outlives a reset, or if a password is found in a log, an output or the audit trail.
+**Usable in:** security review, operator documentation.
+
+---
+
 ## Claims explicitly NOT yet provable
 
 Recorded so nobody reaches for them early. Each becomes an entry when its test
