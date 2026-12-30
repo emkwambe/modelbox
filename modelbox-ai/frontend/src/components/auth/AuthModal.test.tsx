@@ -142,10 +142,11 @@ describe("the password's length", () => {
   it('is said where a password is chosen, as the server has it, and not where one is used', async () => {
     const rule = readFileSync(join(SRC, '../../backend/app/schemas/data_model.py'), 'utf8');
     const [, least] = /^PASSWORD_MIN_LENGTH = (\d+)$/m.exec(rule)!;
+    const [, most] = /^PASSWORD_MAX_LENGTH = (\d+)$/m.exec(rule)!;
     render(<AuthModal onClose={() => {}} />);
     expect(screen.getByLabelText('Password')).not.toHaveAccessibleDescription();
     await userEvent.click(modeTab('Create account'));
-    expect(screen.getByLabelText('Password')).toHaveAccessibleDescription(`${least} characters or more.`);
+    expect(screen.getByLabelText('Password')).toHaveAccessibleDescription(`${least} to ${most} characters.`);
   });
 });
 
@@ -170,6 +171,11 @@ describe('creating an account that the server refuses', () => {
   it("shows the server's own message when sign-up is closed", async () => {
     // Checking the details again cannot help, and the server says what can.
     expect(await messageFor(refusal(403, { detail: CLOSED }))).toBe(CLOSED);
+  });
+
+  it('says why the server refused the password', async () => {
+    const why = 'The password is too long: it takes 74 bytes, and 72 is the most.';
+    expect(await messageFor(refusal(422, { detail: [{ loc: ['body', 'password'], msg: why }] }))).toBe(why);
   });
 
   it.each([

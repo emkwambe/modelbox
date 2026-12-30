@@ -128,7 +128,7 @@ async def test_create_owner_refuses_when_any_workspace_has_an_owner(session) -> 
 
 
 async def test_create_owner_refuses_a_short_password(session) -> None:
-    with pytest.raises(cli.CreateOwnerRefused, match="12 to 128 characters"):
+    with pytest.raises(cli.CreateOwnerRefused, match="12 to 64 characters"):
         await cli.create_owner(session, "owner@example.com", "short", "Org")
     assert await _users(session) == 0
 

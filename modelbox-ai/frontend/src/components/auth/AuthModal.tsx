@@ -64,7 +64,9 @@ export default function AuthModal({ onClose }: { onClose: () => void }) {
         // says whom to ask.
         setError(data.detail);
       } else {
-        setError('Registration failed. Check your details and try again.');
+        const problems: unknown = status === 422 ? data?.detail : null;
+        const refused = Array.isArray(problems) && problems.find((p) => p?.loc?.at(-1) === 'password');
+        setError(refused ? refused.msg : 'Registration failed. Check your details and try again.');
       }
     } finally {
       setLoading(false);
@@ -142,7 +144,7 @@ export default function AuthModal({ onClose }: { onClose: () => void }) {
           />
         </Field>
         {/* The server's rule, which it applies to a new password only. */}
-        <Field label="Password" description={isRegister ? '12 characters or more.' : undefined}>
+        <Field label="Password" description={isRegister ? '12 to 64 characters.' : undefined}>
           <Input
             type="password"
             value={password}

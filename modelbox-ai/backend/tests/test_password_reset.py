@@ -18,6 +18,7 @@ from __future__ import annotations
 import ast
 import datetime
 import io
+import json
 import logging
 import os
 import re
@@ -64,11 +65,11 @@ async def owner(session: AsyncSession) -> User:
 
 
 async def _command(session: AsyncSession, monkeypatch: pytest.MonkeyPatch, password: str = NEW,
-                   email: str = EMAIL) -> int:
+                   email: str = EMAIL, *options: str) -> int:
     """The real command, with the password piped to it. Returns its exit code."""
     await session.commit()
     monkeypatch.setattr("sys.stdin", io.StringIO(password + "\n"))
-    code = await cli.run(["reset-password", "--email", email], session.info["maker"])
+    code = await cli.run(["reset-password", "--email", email, *options], session.info["maker"])
     # The requests below share this session. What it had read is out of date now.
     session.expire_all()
     return code
@@ -127,10 +128,15 @@ async def test_negative_control_a_reset_that_keeps_the_old_password_fails_the_ch
         await _check_the_new_password_replaces_the_old(session, monkeypatch)
 
 
-@pytest.mark.parametrize(("length", "accepted"), [(11, False), (12, True), (128, True), (129, False)])
-async def test_every_way_of_setting_a_password_has_one_rule(session, monkeypatch, length, accepted) -> None:
+@pytest.mark.parametrize(("length", "character", "accepted"), [
+    (11, "x", False), (12, "x", True), (64, "x", True), (65, "x", False),
+    # 2 bytes each: bcrypt reads 72 bytes, so 36 fit and 37 do not.
+    (36, "é", True), (37, "é", False)])
+async def test_every_way_of_setting_a_password_has_one_rule(
+    session, monkeypatch, length, character, accepted
+) -> None:
     """At each edge of the length, sign-up, create-owner and reset-password give one answer."""
-    password = "x" * length
+    password = character * length
     monkeypatch.setattr("sys.stdin", io.StringIO(password + "\n"))
     created = await cli.run(["create-owner", "--email", EMAIL, "--password-stdin"], session.info["maker"])
     if created != 0:  # before sign-up, which makes an owner of its own
@@ -142,6 +148,32 @@ async def test_every_way_of_setting_a_password_has_one_rule(session, monkeypatch
     reset = await _command(session, monkeypatch, password)
     answers = {"create-owner": created == 0, "sign-up": signed_up.status_code == 201, "reset-password": reset == 0}
     assert answers == dict.fromkeys(answers, accepted), f"{length} characters: {answers}"
+
+
+@pytest.mark.parametrize(("character", "longest"), [("x", 64), ("é", 36), ("漢", 24), ("🔑", 18)])
+async def test_every_character_of_the_longest_password_counts(
+    session, owner, monkeypatch, character, longest
+) -> None:
+    for length in range(129, 11, -1):
+        if await _command(session, monkeypatch, character * length) == 0:
+            break
+    async with real_client(session) as client:
+        whole = (await _sign_in(client, character * length)).status_code
+        changed = (await _sign_in(client, character * (length - 1) + "!")).status_code
+    assert (whole, changed) == (200, 401), f"{length} accepted; with its last character changed: {changed}"
+    assert length == longest
+
+
+@pytest.mark.parametrize(("password", "why"), [
+    pytest.param("x" * 65, "The password must be 12 to 64 characters.", id="65-characters"),
+    pytest.param("é" * 37, "The password is too long: it takes 74 bytes, and 72 is the most.", id="74-bytes")])
+async def test_a_password_that_is_too_long_is_told_why(session, owner, monkeypatch, capsys, password, why) -> None:
+    assert await _command(session, monkeypatch, password) == 1
+    assert why in capsys.readouterr().err
+    async with real_client(session) as client:
+        answer = await client.post("/api/v1/auth/register", json={"email": "n@example.com", "password": password})
+    [error] = answer.json()["detail"]
+    assert (error["loc"], error["msg"].startswith(why)) == (["body", "password"], True), error["msg"]
 
 
 async def test_a_shorter_password_set_before_the_rule_still_signs_in(session) -> None:
@@ -226,9 +258,54 @@ async def test_negative_control_without_the_session_check_they_stay_open(session
         await _check_open_sessions_end(session, monkeypatch, owner)
 
 
+async def _check_every_key_of_the_account_is_revoked(session, owner, monkeypatch, capsys, *options: str) -> None:
+    other = await make_user(session, "other@example.com")
+    await make_workspace(session, "Theirs", {other: "OWNER"})
+    await session.commit()
+    keys: dict[str, str] = {}
+    async with real_client(session) as client:
+        for email, password, names in ((EMAIL, OLD, ("first", "second")), (other.email, "pw-for-tests", ("theirs",))):
+            signed_in = {"Authorization": f"Bearer {(await _sign_in(client, password, email)).json()['access_token']}"}
+            workspace = (await client.get("/api/v1/workspaces", headers=signed_in)).json()[0]["workspace_id"]
+            for name in names:
+                made = await client.post("/api/v1/auth/api-keys", headers=signed_in,
+                                         json={"name": name, "workspace_id": workspace})
+                keys[name] = made.json()["api_key"]
+
+        async def answers() -> dict[str, int]:
+            return {name: (await client.get("/api/v1/auth/me", headers={"X-API-Key": key})).status_code
+                    for name, key in keys.items()}
+
+        assert await answers() == dict.fromkeys(keys, 200), "precondition: every key works"
+        assert await _command(session, monkeypatch, NEW, EMAIL, *options) == 0
+        after = await answers()
+    assert after == {"first": 401, "second": 401, "theirs": 200}, f"after the reset: {after}"
+    assert "API keys of this account revoked: 2." in capsys.readouterr().out
+    [event] = await _events(session)
+    detail = event["detail"] if isinstance(event["detail"], dict) else json.loads(event["detail"])
+    assert (detail["api_keys_revoked"], detail["api_keys_still_valid"]) == (2, 0)
+
+
+async def test_a_reset_can_revoke_every_api_key_of_the_account(session, owner, monkeypatch, capsys) -> None:
+    await _check_every_key_of_the_account_is_revoked(session, owner, monkeypatch, capsys, "--revoke-api-keys")
+
+
+async def test_negative_control_without_the_option_the_keys_are_not_revoked(
+    session, owner, monkeypatch, capsys
+) -> None:
+    with pytest.raises(AssertionError, match="after the reset: {'first': 200, 'second': 200, 'theirs': 200}"):
+        await _check_every_key_of_the_account_is_revoked(session, owner, monkeypatch, capsys)
+
+
+async def test_a_refused_reset_revokes_nothing(session, owner, monkeypatch) -> None:
+    before = await _database(session)
+    assert await _command(session, monkeypatch, "short", EMAIL, "--revoke-api-keys") == 1
+    assert await _database(session) == before
+
+
 async def test_api_keys_survive_a_reset_and_are_counted(session, owner, monkeypatch, capsys) -> None:
-    """The decision in docs/AVAILABILITY.md: a key is a credential of its own,
-    revoked on its own. The command says how many are left."""
+    """The decision in docs/AVAILABILITY.md: a key is a credential of its own, and
+    a reset leaves it unless asked. The command says how many are left."""
     async with real_client(session) as client:
         signed_in = {"Authorization": f"Bearer {(await _sign_in(client, OLD)).json()['access_token']}"}
         workspace = (await client.get("/api/v1/workspaces", headers=signed_in)).json()[0]["workspace_id"]

@@ -27,6 +27,7 @@ from app.api.v1.dependencies import (
 )
 from app.core.config import Settings, get_settings
 from app.core.security import (
+    DEV_ACCOUNT,
     create_access_token,
     generate_api_key,
     hash_password,
@@ -46,10 +47,17 @@ from app.services import audit_log
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
+def published_password_refused(email: str, password: str, config: Settings) -> bool:
+    """The development account's published password signs in in development only.
+    Another password on the same account signs in anywhere."""
+    return config.environment != "development" and (email, password) == DEV_ACCOUNT
+
+
 @router.post("/token", response_model=Token, summary="Obtain an access token")
 async def login_for_access_token(
     session: SessionDep,
     form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
+    config: Annotated[Settings, Depends(get_settings)],
 ) -> Token:
     """OAuth2 password grant: email (username) + password -> bearer token."""
     user = (
@@ -62,6 +70,7 @@ async def login_for_access_token(
         user is None
         or not user.hashed_password
         or not verify_password(form_data.password, user.hashed_password)
+        or published_password_refused(form_data.username, form_data.password, config)
     ):
         # Recorded before the raise: a failed sign-in is the event a reviewer
         # looks for, and it is the one an implementation that logs after a

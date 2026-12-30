@@ -28,12 +28,14 @@ another document.*
 
 - **A forgotten password can be replaced on the server**, with `python -m app.cli
   reset-password` (`test_password_reset.py`, PL-042). It ends the account's open
-  sessions, keeps its API keys, and commits a `PASSWORD_RESET` audit event with the
-  change. No route does it.
+  sessions, keeps its API keys unless `--revoke-api-keys` is given, and commits a
+  `PASSWORD_RESET` audit event with the change. No route does it.
 - **Create account** shows the server's message when sign-up is closed
   (`AuthModal.test.tsx`, `create-account.spec.ts`).
-- **One rule for a new password**, 12 to 128 characters, at sign-up, `create-owner` and
-  `reset-password`. Existing passwords keep working.
+- **One rule for a new password**, 12 to 64 characters and at most 72 bytes, at sign-up,
+  `create-owner` and `reset-password`. Existing passwords keep working.
+- **The development account's published password** signs in in development only
+  (`test_dev_seed.py`).
 - **One migration** since v1.15.0, 0037: `users.session_version`, and the audit action.
   The rollback test returns to v1.15.0. The restore test was run at 0037.
 - **Release checklist** checked for v1.15.1: no default model is deprecated.

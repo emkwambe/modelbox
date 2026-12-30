@@ -156,10 +156,15 @@ docker compose --env-file .env -f docker/docker-compose.appliance.yml \
 ```
 
 It asks for the new password twice and does not show it. The password must have
-12 to 128 characters, as at sign-up and in `create-owner`. For a script, add `-T`
+12 to 64 characters, as at sign-up and in `create-owner`, and take at most 72 bytes:
+an accented letter takes 2 or more, and an emoji 4 or more. For a script, add `-T`
 after `exec` and pipe the password in: it is then read once, from standard input.
 It is never an argument or an environment variable, because both can be read by
 others and kept in a history.
+
+**If the account may be compromised, use `--revoke-api-keys`**: add it to the end of the
+command, and every API key of the account is revoked with the reset. Give the pipelines
+that used them new keys. Without it the keys keep working.
 
 **Who can run it: whoever controls the host.** That person can already read the
 database and `.env`, so the command gives them nothing new. There is no page and
@@ -169,12 +174,12 @@ no API route for it, so nobody can do it over the network, whatever their role.
 
 - The account's password. The old one stops working at once.
 - Its open sessions. Every one ends, in every browser, and the person signs in again.
-- Nothing else. **The account's API keys keep working**, so a forgotten password
-  does not stop a pipeline. The command says how many still work. If somebody else
-  may have had the password, revoke them too, on the **API keys** page.
+- Its API keys, only with `--revoke-api-keys`: every one, in every workspace. Without it
+  they keep working, so a forgotten password does not stop a pipeline. The command says
+  how many it revoked and how many still work.
 
-**What it records:** one audit event, `PASSWORD_RESET`, with the account and the
-time. It never holds the password or its hash. It names nobody as having done it,
+**What it records:** one audit event, `PASSWORD_RESET`, with the account, the time, and
+how many API keys were revoked and how many still work. It never holds the password or its hash. It names nobody as having done it,
 because the appliance cannot know who is at the host: keep your own record of that.
 The appliance owner reads it with sign-ins, at `GET /api/v1/audit/appliance-events`.
 If the event cannot be written, the password is not changed.

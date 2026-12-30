@@ -12,10 +12,18 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from sqlalchemy import select
 
 from app import main
 from app.core import database
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
+from app.core.security import hash_password
+from app.models.metadata_store import User
+from tests._real_auth import real_client, sqlite_session
+
+#: As a sign-in form sends them. Written out here, not imported: they are what
+#: this repository has published, whatever the code says now.
+PUBLISHED = dict(zip(("username", "password"), ("dev@modelbox.ai", "password123"), strict=True))
 
 SECRETS = {
     "jwt_secret": "j" * 48,
@@ -109,6 +117,39 @@ def test_the_gate_requires_both_conditions(
 ) -> None:
     config = _settings(environment=environment, seed_dev_user=flag)
     assert main.dev_seed_allowed(config) is allowed
+
+
+# --- Its password, on an account that is already in the database --------------
+
+
+async def _sign_in_as_seeded(monkeypatch: pytest.MonkeyPatch, environment: str, flag: bool) -> tuple[int, int]:
+    """The real seed makes the account in development; the same database then
+    runs in ``environment``. Returns the answers to the published password, and
+    to another one set on the same account."""
+    config = _settings(environment=environment, seed_dev_user=flag)
+    async for session in sqlite_session(monkeypatch):
+        await main._seed_dev_user(_settings(environment="development", seed_dev_user=True))
+        async with real_client(session, {get_settings: lambda: config}) as client:
+            published = await client.post("/api/v1/auth/token", data=PUBLISHED)
+            user = (await session.execute(select(User).where(User.email == PUBLISHED["username"]))).scalar_one()
+            user.hashed_password = hash_password("one-of-its-own")
+            await session.commit()
+            own = await client.post("/api/v1/auth/token", data={**PUBLISHED, "password": "one-of-its-own"})
+        return published.status_code, own.status_code
+    raise AssertionError("no session")
+
+
+@pytest.mark.parametrize("flag", [True, False])
+@pytest.mark.parametrize("environment", ["production", "staging"])
+async def test_the_published_password_does_not_sign_in_outside_development(
+    monkeypatch: pytest.MonkeyPatch, environment: str, flag: bool
+) -> None:
+    # A password of its own signs in, so the refusal is of the published one.
+    assert await _sign_in_as_seeded(monkeypatch, environment, flag) == (401, 200)
+
+
+async def test_the_published_password_signs_in_in_development(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert await _sign_in_as_seeded(monkeypatch, "development", True) == (200, 200)
 
 
 # --- Negative control --------------------------------------------------------

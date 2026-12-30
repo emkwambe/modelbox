@@ -11,11 +11,14 @@ One migration, `0037`. No configuration change. Supersedes v1.15.0.
 - **A forgotten password can be replaced**, on the server: `python -m app.cli
   reset-password` in the backend container. It ends the account's open sessions, keeps
   its API keys, and records the account and the time (`PASSWORD_RESET`), never the
-  password. No API route or page can do it (PL-042).
+  password. No API route or page can do it (PL-042). `--revoke-api-keys` also revokes
+  every API key of the account.
 - **Create account** shows the server's message when sign-up is closed, in place of
   "Registration failed".
-- **A new password has 12 to 128 characters**, however it is set: sign-up (which took 6),
-  `create-owner` and `reset-password`. Existing passwords keep working.
+- **A new password has 12 to 64 characters**, and at most 72 bytes, however it is set:
+  sign-up (which took 6 to 128), `create-owner` and `reset-password`. Existing passwords
+  keep working.
+- **The development account's published password** signs in in development only.
 - **Docs:** "Recover an account" in `docs/AVAILABILITY.md`; the backup and restore test
   run again on this release's migrations.
 

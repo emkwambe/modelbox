@@ -27,18 +27,25 @@ route or page can do this (PL-042). The procedure is in `docs/AVAILABILITY.md`,
 
 **The account's API keys keep working.** They are separate credentials, and a
 forgotten password should not stop a pipeline. The command says how many still work.
-If somebody else may have had the password, revoke them too, on the **API keys**
-page.
+**If the account may be compromised, use `--revoke-api-keys`**: every API key of the
+account is revoked with the reset, and the command and the audit event say how many.
 
 **Create account says why it cannot make one.** On an appliance whose sign-up is
 closed, as installed, it now shows the server's own message: "Self-registration is
 disabled on this appliance. Ask an owner for access." It said "Registration failed.
 Check your details and try again."
 
-**A new password has 12 to 128 characters, however it is set**: at sign-up, in
-`create-owner` and in `reset-password`. Sign-up took 6 before, and `create-owner` had
-no upper limit. **Existing passwords keep working**, shorter ones included: the rule
-applies only when a new one is set. **Create account** says the minimum under the field.
+**A new password has 12 to 64 characters, however it is set**: at sign-up, in
+`create-owner` and in `reset-password`. It also takes at most 72 bytes, so that every
+character counts. Any 64 plain letters, digits and symbols fit. An accented letter takes
+2 bytes or more and an emoji 4 or more, so fewer of those do. Sign-up took 6 to 128
+characters before, and `create-owner` had no upper limit. **Existing passwords keep
+working**, whatever their length: the rule applies only when a new one is set. **Create
+account** gives the length under the field, and says why a password is refused.
+
+**The development account's published password signs in in development only.** In
+production, which is how the appliance runs, and in staging it does not, also when the
+account is already in the database.
 
 ---
 
@@ -58,7 +65,10 @@ applies only when a new one is set. **Create account** says the minimum under th
 
 Sessions that are open when you upgrade stay open. If you call
 `POST /api/v1/auth/register` or `create-owner` from a script, check that the password it
-gives has 12 to 128 characters.
+gives has 12 to 64 characters.
+
+If you still use the account `dev@modelbox.ai` on an appliance, give it a password of its
+own with `reset-password` after the upgrade. Its published one no longer signs in there.
 
 ## Rolling back to v1.15.0
 

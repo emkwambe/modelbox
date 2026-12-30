@@ -17,8 +17,12 @@ from jose import JWTError, jwt
 
 from app.core.config import get_settings
 
-# bcrypt operates on the first 72 bytes of the password.
-_BCRYPT_MAX_BYTES = 72
+# bcrypt operates on the first 72 bytes of the password. A new one that takes
+# more is refused (`new_password_problem` in app.schemas.data_model).
+BCRYPT_MAX_BYTES = 72
+
+# The account that a development seed creates (app.main), published here.
+DEV_ACCOUNT = ("dev@modelbox.ai", "password123")
 
 # Programmatic API-key prefix (mb_live_<random>).
 _API_KEY_PREFIX = "mb_live_"
@@ -44,7 +48,7 @@ class TokenError(Exception):
 
 
 def _encode(password: str) -> bytes:
-    return password.encode("utf-8")[:_BCRYPT_MAX_BYTES]
+    return password.encode("utf-8")[:BCRYPT_MAX_BYTES]
 
 
 def hash_password(password: str) -> str:

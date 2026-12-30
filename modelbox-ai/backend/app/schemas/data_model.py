@@ -21,9 +21,10 @@ import logging
 import re
 import uuid
 from collections.abc import Mapping
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -31,6 +32,9 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic_core import PydanticCustomError
+
+from app.core.security import BCRYPT_MAX_BYTES
 
 logger = logging.getLogger(__name__)
 
@@ -104,16 +108,41 @@ class Token(BaseModel):
 
 
 #: One rule for every new password: sign-up, `create-owner` and `reset-password`
-#: (`app.cli`). Signing in does not apply it, so a shorter one set earlier works.
+#: (`app.cli`). Signing in does not apply it, so one set under an earlier rule works.
 PASSWORD_MIN_LENGTH = 12
-PASSWORD_MAX_LENGTH = 128
+PASSWORD_MAX_LENGTH = 64
+
+
+def new_password_problem(password: str) -> str | None:
+    """Why ``password`` cannot be set, in a sentence for the person, or None.
+
+    The second limit makes every character count: bcrypt reads 72 bytes.
+    """
+    if not PASSWORD_MIN_LENGTH <= len(password) <= PASSWORD_MAX_LENGTH:
+        return f"The password must be {PASSWORD_MIN_LENGTH} to {PASSWORD_MAX_LENGTH} characters."
+    size = len(password.encode("utf-8", "surrogatepass"))
+    if size > BCRYPT_MAX_BYTES:
+        return (
+            f"The password is too long: it takes {size} bytes, and {BCRYPT_MAX_BYTES} is the most. "
+            "An accented letter takes 2 or more, and an emoji 4 or more. Use fewer characters."
+        )
+    return None
+
+
+def _acceptable_new_password(password: str) -> str:
+    problem = new_password_problem(password)
+    if problem is not None:
+        raise PydanticCustomError("password_rule", "{problem}", {"problem": problem})
+    return password
 
 
 class RegisterRequest(BaseModel):
     """Local account registration payload."""
 
     email: str = Field(..., min_length=3, max_length=255)
-    password: str = Field(..., min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH)
+    password: Annotated[str, AfterValidator(_acceptable_new_password)] = Field(
+        ..., json_schema_extra={"minLength": PASSWORD_MIN_LENGTH, "maxLength": PASSWORD_MAX_LENGTH}
+    )
     full_name: str | None = Field(default=None, max_length=255)
 
 

@@ -33,6 +33,7 @@ No API route and no page does this: whoever controls the host does, here
   and must meet sign-up's rules.
 * It ends every session open for the account. The account's API keys are
   credentials of their own and keep working; the command says how many there are.
+  `--revoke-api-keys` revokes every one of them, for an account that may be compromised.
 * `PASSWORD_RESET` is committed with the change, or neither is. It names the
   account and no actor, because the appliance cannot know who is at the host.
 """
@@ -45,7 +46,7 @@ import getpass
 import sys
 from collections.abc import Callable, Sequence
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -57,7 +58,7 @@ from app.models.metadata_store import (
     Workspace,
     WorkspaceMember,
 )
-from app.schemas.data_model import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH
+from app.schemas.data_model import new_password_problem
 from app.services import audit_log
 
 
@@ -67,10 +68,9 @@ class CreateOwnerRefused(Exception):
 
 def check_new_password(password: str) -> None:
     """Refuse a password that sign-up would refuse."""
-    if not PASSWORD_MIN_LENGTH <= len(password) <= PASSWORD_MAX_LENGTH:
-        raise CreateOwnerRefused(
-            f"The password must be {PASSWORD_MIN_LENGTH} to {PASSWORD_MAX_LENGTH} characters. Nothing was changed."
-        )
+    problem = new_password_problem(password)
+    if problem is not None:
+        raise CreateOwnerRefused(f"{problem} Nothing was changed.")
 
 
 async def owner_exists(session: AsyncSession) -> bool:
@@ -173,10 +173,13 @@ async def resettable_account(session: AsyncSession, email: str) -> User:
     return user
 
 
-async def reset_password(session: AsyncSession, email: str, password: str) -> int:
+async def reset_password(
+    session: AsyncSession, email: str, password: str, *, revoke_api_keys: bool = False
+) -> tuple[int, int]:
     """Replace the account's password and end its sessions, or refuse.
 
-    Returns how many of its API keys still work. The audit event is added here
+    Returns how many of its API keys were revoked, which is every one if asked
+    and otherwise none, and how many still work. The audit event is added here
     and not through `audit_log.record`, which commits on its own and never
     fails the action: a reset that cannot be recorded must not happen.
     """
@@ -184,6 +187,10 @@ async def reset_password(session: AsyncSession, email: str, password: str) -> in
     user = await resettable_account(session, email)
     user.hashed_password = hash_password(password)
     user.session_version += 1
+    revoked = 0
+    if revoke_api_keys:
+        gone = delete(ApiKey).where(ApiKey.user_id == user.user_id).returning(ApiKey.api_key_id)
+        revoked = len((await session.execute(gone)).all())
     keys = (
         await session.execute(
             select(func.count()).select_from(ApiKey).where(
@@ -199,14 +206,15 @@ async def reset_password(session: AsyncSession, email: str, password: str) -> in
             scope="appliance",
             resource_type="user",
             resource_id=str(user.user_id),
-            detail={"account": user.email, "via": "reset-password", "api_keys_still_valid": keys},
+            detail={"account": user.email, "via": "reset-password",
+                    "api_keys_revoked": revoked, "api_keys_still_valid": keys},
         )
     )
     await session.commit()
-    return keys
+    return revoked, keys
 
 
-async def _run_reset(email: str, session_factory: Callable[[], AsyncSession]) -> int:
+async def _run_reset(email: str, revoke_api_keys: bool, session_factory: Callable[[], AsyncSession]) -> int:
     """`reset-password`. The account is checked before anyone types a password,
     in a session of its own, so that no lock is held while they do."""
     async with session_factory() as session:
@@ -221,13 +229,15 @@ async def _run_reset(email: str, session_factory: Callable[[], AsyncSession]) ->
         raise CreateOwnerRefused("The password is not UTF-8 text. Nothing was changed.") from None
     try:
         async with session_factory() as session:
-            keys = await reset_password(session, email, password)
+            revoked, keys = await reset_password(session, email, password, revoke_api_keys=revoke_api_keys)
     except SQLAlchemyError as exc:
         # Its message can quote the statement's values, so only its type is shown.
         print(f"reset-password failed: the database did not accept the change ({type(exc).__name__}).",
               file=sys.stderr)
         return 1
     print(f"Password reset for {email}. Every open session of this account has ended.")
+    if revoke_api_keys:
+        print(f"API keys of this account revoked: {revoked}.")
     print(f"API keys of this account that still work: {keys}.")
     return 0
 
@@ -275,6 +285,11 @@ def _parser() -> argparse.ArgumentParser:
              "and end its open sessions.",
     )
     reset.add_argument("--email", required=True)
+    reset.add_argument(
+        "--revoke-api-keys",
+        action="store_true",
+        help="Also revoke every API key of the account. Use it if the account may be compromised.",
+    )
     return parser
 
 
@@ -287,7 +302,7 @@ async def run(argv: Sequence[str] | None, session_factory: Callable[[], AsyncSes
     args = _parser().parse_args(argv)
     try:
         if args.command == "reset-password":
-            return await _run_reset(args.email, session_factory)
+            return await _run_reset(args.email, args.revoke_api_keys, session_factory)
         async with session_factory() as session:
             if args.command == "designate-appliance-owner":
                 user = await designate_appliance_owner(session, args.email)
