@@ -1945,6 +1945,9 @@ the provider is a double that records what it is sent:
   not recognise data in another form: comma-separated lines, JSON, a value in a
   sentence (`test_the_limit_data_that_is_not_sql_is_not_recognised`). Such text is
   sent as written.
+* **A comment can hold anything, so it is not checked for data.** What someone wrote
+  in one is sent as written (the same test). Only a row statement inside a comment,
+  such as an `INSERT`, is found (`test_text_that_holds_rows_is_refused_and_not_sent`).
 * **It reads what a person writes for the provider.** The names of a saved model's
   tables and columns, which a transform and the tutor send, are not checked; nor
   are a drafted model and the linter's findings, which a repair sends back.

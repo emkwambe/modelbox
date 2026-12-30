@@ -219,8 +219,10 @@ async def test_text_without_rows_is_sent_as_it_was_given(session, world, route: 
 
 
 @pytest.mark.parametrize("given", [
-    f"no,name,joined\n7,{ROW},2020-01-01", f'[{{"no": 7, "name": "{ROW}"}}]', f"The member {ROW} joined in 2020."],
-    ids=["CSV", "JSON", "a sentence"])
+    f"no,name,joined\n7,{ROW},2020-01-01", f'[{{"no": 7, "name": "{ROW}"}}]', f"The member {ROW} joined in 2020.",
+    f"-- {ROW}, member 7, joined in 2020\nCREATE TABLE member (no INT);",
+    f"CREATE TABLE member (no INT);\nCOMMENT ON TABLE member IS 'For example {ROW}, joined 2020-01-01';"],
+    ids=["CSV", "JSON", "a sentence", "a comment", "a comment statement"])
 async def test_the_limit_data_that_is_not_sql_is_not_recognised(session, world, given: str) -> None:
     await _ask(session, world, "job", given)
     assert any(ROW in p for p in world["gateway"].prompts)
