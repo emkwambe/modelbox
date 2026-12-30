@@ -116,6 +116,19 @@ model. It was a plain server error.
    of their values. A report saved by an earlier release is not rewritten. Then
    delete the earlier model.
 
+### The published images
+
+Both were published by the gated release workflow (run 52552584840) from the tagged
+commit, `633d175`, and are named here by digest, because a tag can move:
+
+```text
+ghcr.io/emkwambe/modelbox-backend@sha256:15ec018132b1abc5713b8229932041569bdbd8c0c7548a9b2b779331a664b111
+ghcr.io/emkwambe/modelbox-frontend@sha256:7ac3d8990c03e8c9c66f9a785da4fc07c30d4ab2d215bde26aad52c55bab7a94
+```
+
+Verify Release run 52553520364 pulled them on a machine that had not built them, ran
+the appliance's tests on them, and built the evidence pack from them.
+
 ## Rolling back to v1.14.2
 
 Tested in CI on every change (`tests/blackbox/test_rollback.py`): the database is
@@ -142,8 +155,8 @@ for a provider: what is typed or pasted is sent as written.
 ## Known limits
 
 - **The check on text for a provider recognises SQL and nothing else.** Data as CSV,
-  JSON or a value in a sentence is sent. The names of a saved model's tables and
-  columns, which a transform and the tutor send, are not checked. The check also
+  JSON or a value in a sentence is sent. A comment can hold anything, so it is not
+  checked for data. The names of a saved model's tables and columns, which a transform and the tutor send, are not checked. The check also
   refuses a function whose body has an `INSERT`, even though it holds no row.
 - **Some acts on a decision have no screen**: commenting, recording what someone
   else said, withdrawing evidence, superseding a decision and the others PL-031
