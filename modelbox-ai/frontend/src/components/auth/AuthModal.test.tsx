@@ -24,6 +24,7 @@
  */
 
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -134,6 +135,17 @@ describe('AuthModal', () => {
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Sign-in failed. Check your credentials.');
     expect(alert).toHaveAttribute('aria-live', 'assertive');
+  });
+});
+
+describe("the password's length", () => {
+  it('is said where a password is chosen, as the server has it, and not where one is used', async () => {
+    const rule = readFileSync(join(SRC, '../../backend/app/schemas/data_model.py'), 'utf8');
+    const [, least] = /^PASSWORD_MIN_LENGTH = (\d+)$/m.exec(rule)!;
+    render(<AuthModal onClose={() => {}} />);
+    expect(screen.getByLabelText('Password')).not.toHaveAccessibleDescription();
+    await userEvent.click(modeTab('Create account'));
+    expect(screen.getByLabelText('Password')).toHaveAccessibleDescription(`${least} characters or more.`);
   });
 });
 

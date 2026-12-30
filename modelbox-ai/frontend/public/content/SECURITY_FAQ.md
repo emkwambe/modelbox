@@ -252,6 +252,8 @@ or JSON (PL-031, PL-039):
   the password or its hash. The record names nobody as having run it. The account's
   API keys are separate credentials and keep working until they are revoked. The
   procedure is in `docs/AVAILABILITY.md`, "Recover an account".
+- **A new password has 12 to 128 characters (PL-042)**, from v1.15.1, at sign-up, in
+  `create-owner` and in a reset. A shorter one set before that still signs in.
 - **Roles are enforced by the API (PL-016).** Every route declares its minimum
   role (VIEWER, MEMBER, APPROVER, ADMIN or OWNER). An API key acts only in the
   workspace it was minted in, at no more than the role its creator gave it and

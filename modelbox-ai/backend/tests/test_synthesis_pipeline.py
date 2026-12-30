@@ -655,7 +655,7 @@ async def test_register_creates_user_and_workspace(
     async with client:
         resp = await client.post(
             "/api/v1/auth/register",
-            json={"email": "new@example.com", "password": "secret1"},
+            json={"email": "new@example.com", "password": "secret-enough-1"},
         )
         assert resp.status_code == 201
         token = resp.json()["access_token"]

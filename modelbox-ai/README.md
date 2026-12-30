@@ -60,7 +60,7 @@ docker compose --env-file .env -f docker/docker-compose.appliance.yml exec model
 
 **Step 2 is how anyone first signs in.** The appliance creates no account of
 its own and runs with self-registration off, so `create-owner` makes the first
-one: it prompts twice for the password (12 characters or more), never takes it
+one: it prompts twice for the password (12 to 128 characters), never takes it
 as an argument, and makes you OWNER of a new workspace. It refuses once any
 owner exists; from then on an owner adds people. For scripted installs,
 `--password-stdin` reads the password from standard input instead of the

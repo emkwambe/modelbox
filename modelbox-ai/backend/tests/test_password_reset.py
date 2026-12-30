@@ -127,17 +127,29 @@ async def test_negative_control_a_reset_that_keeps_the_old_password_fails_the_ch
         await _check_the_new_password_replaces_the_old(session, monkeypatch)
 
 
-async def test_the_password_rules_are_sign_ups(session, owner, monkeypatch) -> None:
-    """At each edge of the length sign-up accepts, the command gives sign-up's answer."""
-    answers = {}
-    for length in (5, 6, 128, 129):
-        password = "x" * length
-        async with real_client(session) as client:
-            signed_up = await client.post(
-                "/api/v1/auth/register", json={"email": f"n{length}@example.com", "password": password})
-        reset = await _command(session, monkeypatch, password)
-        answers[length] = (signed_up.status_code == 201, reset == 0)
-    assert answers == {5: (False, False), 6: (True, True), 128: (True, True), 129: (False, False)}
+@pytest.mark.parametrize(("length", "accepted"), [(11, False), (12, True), (128, True), (129, False)])
+async def test_every_way_of_setting_a_password_has_one_rule(session, monkeypatch, length, accepted) -> None:
+    """At each edge of the length, sign-up, create-owner and reset-password give one answer."""
+    password = "x" * length
+    monkeypatch.setattr("sys.stdin", io.StringIO(password + "\n"))
+    created = await cli.run(["create-owner", "--email", EMAIL, "--password-stdin"], session.info["maker"])
+    if created != 0:  # before sign-up, which makes an owner of its own
+        await cli.create_owner(session, EMAIL, OLD, "Org")
+    async with real_client(session) as client:
+        signed_up = await client.post(
+            "/api/v1/auth/register", json={"email": "newcomer@example.com", "password": password})
+    assert signed_up.status_code in (201, 422), "precondition: sign-up is open and judged the password"
+    reset = await _command(session, monkeypatch, password)
+    answers = {"create-owner": created == 0, "sign-up": signed_up.status_code == 201, "reset-password": reset == 0}
+    assert answers == dict.fromkeys(answers, accepted), f"{length} characters: {answers}"
+
+
+async def test_a_shorter_password_set_before_the_rule_still_signs_in(session) -> None:
+    session.add(User(email="earlier@example.com", hashed_password=cli.hash_password("sixsix")))
+    await session.commit()
+    async with real_client(session) as client:
+        assert (await _sign_in(client, "sixsix", "earlier@example.com")).status_code == 200
+        assert (await _sign_in(client, "sixsiy", "earlier@example.com")).status_code == 401
 
 
 def test_the_password_is_never_an_argument() -> None:

@@ -32,6 +32,8 @@ another document.*
   change. No route does it.
 - **Create account** shows the server's message when sign-up is closed
   (`AuthModal.test.tsx`, `create-account.spec.ts`).
+- **One rule for a new password**, 12 to 128 characters, at sign-up, `create-owner` and
+  `reset-password`. Existing passwords keep working.
 - **One migration** since v1.15.0, 0037: `users.session_version`, and the audit action.
   The rollback test returns to v1.15.0. The restore test was run at 0037.
 - **Release checklist** checked for v1.15.1: no default model is deprecated.

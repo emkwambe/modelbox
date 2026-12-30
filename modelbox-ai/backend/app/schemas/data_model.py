@@ -103,8 +103,9 @@ class Token(BaseModel):
     token_type: str = "bearer"
 
 
-#: What sign-up accepts, and `reset-password` with it (`app.cli`).
-PASSWORD_MIN_LENGTH = 6
+#: One rule for every new password: sign-up, `create-owner` and `reset-password`
+#: (`app.cli`). Signing in does not apply it, so a shorter one set earlier works.
+PASSWORD_MIN_LENGTH = 12
 PASSWORD_MAX_LENGTH = 128
 
 

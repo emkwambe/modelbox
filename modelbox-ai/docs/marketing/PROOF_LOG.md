@@ -1994,6 +1994,7 @@ and signs in through the real route):
 | In the whole application, only the command sets the password of an account that exists | `test_only_the_command_sets_the_password_of_an_existing_account` |
 | The password is in no log, output, table or audit event, and in no output of the test run itself | `test_the_password_is_in_no_log_output_or_table`, `test_the_password_is_in_no_output_of_the_test_run` |
 | It is not an argument. A person at a terminal is asked twice | `test_the_password_is_never_an_argument`, `test_a_person_is_asked_twice_and_a_mismatch_changes_nothing` |
+| It has 12 to 128 characters, the same rule as sign-up and `create-owner`. A shorter one set earlier still signs in | `test_every_way_of_setting_a_password_has_one_rule`, `test_a_shorter_password_set_before_the_rule_still_signs_in` |
 | An unknown email, or an account that a password would not open, changes nothing | `test_an_unknown_email_changes_nothing`, `test_an_account_a_password_would_not_open_is_refused` |
 | One audit event, with the account and the time. If it cannot be written, the password is not changed | `test_a_reset_is_one_audit_event_with_the_account_and_the_time`, `test_a_reset_that_cannot_be_recorded_does_not_happen` |
 | The checks find what they look for | negative controls `test_negative_control_a_reset_that_keeps_the_old_password_fails_the_check`, `test_negative_control_without_the_session_check_they_stay_open`, `test_negative_control_a_password_left_in_each_place_is_found`, `test_negative_control_a_test_run_that_prints_it_is_found`, `test_negative_control_a_route_that_sets_one_is_found`, `test_negative_control_each_way_of_setting_one_is_found` |
@@ -2011,8 +2012,9 @@ the database and the audit export. The migration goes up, down and up again in
   the host.
 * **It does not revoke API keys.** If somebody else may have had the password, revoke
   them as well.
-* **The new password is held to sign-up's rule, 6 to 128 characters.** `create-owner`
-  asks for 12 or more.
+* **The rule on length is for new passwords.** A shorter one set on an earlier release
+  still signs in, and nothing asks for it to be changed. The development account that
+  `MODELBOX_SEED_DEV_USER=true` creates keeps its published password, of 11 characters.
 * **A person cannot change their own password in the product.** The command is the
   only way.
 * **An account from an identity provider is refused**, because its password is not

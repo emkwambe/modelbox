@@ -141,7 +141,8 @@ export default function AuthModal({ onClose }: { onClose: () => void }) {
             autoComplete="username"
           />
         </Field>
-        <Field label="Password">
+        {/* The server's rule, which it applies to a new password only. */}
+        <Field label="Password" description={isRegister ? '12 characters or more.' : undefined}>
           <Input
             type="password"
             value={password}

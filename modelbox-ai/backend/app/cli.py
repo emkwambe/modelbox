@@ -60,11 +60,17 @@ from app.models.metadata_store import (
 from app.schemas.data_model import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH
 from app.services import audit_log
 
-MIN_PASSWORD_LENGTH = 12
-
 
 class CreateOwnerRefused(Exception):
     """The command declined; the message says why and names no secret."""
+
+
+def check_new_password(password: str) -> None:
+    """Refuse a password that sign-up would refuse."""
+    if not PASSWORD_MIN_LENGTH <= len(password) <= PASSWORD_MAX_LENGTH:
+        raise CreateOwnerRefused(
+            f"The password must be {PASSWORD_MIN_LENGTH} to {PASSWORD_MAX_LENGTH} characters. Nothing was changed."
+        )
 
 
 async def owner_exists(session: AsyncSession) -> bool:
@@ -83,10 +89,7 @@ async def create_owner(
         raise CreateOwnerRefused(
             "An owner already exists on this appliance. Ask an owner to add you."
         )
-    if len(password) < MIN_PASSWORD_LENGTH:
-        raise CreateOwnerRefused(
-            f"The password must be at least {MIN_PASSWORD_LENGTH} characters."
-        )
+    check_new_password(password)
     existing = (
         await session.execute(select(User).where(User.email == email))
     ).scalar_one_or_none()
@@ -177,10 +180,7 @@ async def reset_password(session: AsyncSession, email: str, password: str) -> in
     and not through `audit_log.record`, which commits on its own and never
     fails the action: a reset that cannot be recorded must not happen.
     """
-    if not PASSWORD_MIN_LENGTH <= len(password) <= PASSWORD_MAX_LENGTH:
-        raise CreateOwnerRefused(
-            f"The password must be {PASSWORD_MIN_LENGTH} to {PASSWORD_MAX_LENGTH} characters. Nothing was changed."
-        )
+    check_new_password(password)
     user = await resettable_account(session, email)
     user.hashed_password = hash_password(password)
     user.session_version += 1

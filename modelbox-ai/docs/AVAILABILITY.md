@@ -155,8 +155,8 @@ docker compose --env-file .env -f docker/docker-compose.appliance.yml \
   exec modelbox-backend python -m app.cli reset-password --email you@example.com
 ```
 
-It asks for the new password twice and does not show it. The password must meet
-sign-up's rule, 6 to 128 characters; choose a long one. For a script, add `-T`
+It asks for the new password twice and does not show it. The password must have
+12 to 128 characters, as at sign-up and in `create-owner`. For a script, add `-T`
 after `exec` and pipe the password in: it is then read once, from standard input.
 It is never an argument or an environment variable, because both can be read by
 others and kept in a history.

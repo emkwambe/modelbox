@@ -35,6 +35,11 @@ closed, as installed, it now shows the server's own message: "Self-registration 
 disabled on this appliance. Ask an owner for access." It said "Registration failed.
 Check your details and try again."
 
+**A new password has 12 to 128 characters, however it is set**: at sign-up, in
+`create-owner` and in `reset-password`. Sign-up took 6 before, and `create-owner` had
+no upper limit. **Existing passwords keep working**, shorter ones included: the rule
+applies only when a new one is set. **Create account** says the minimum under the field.
+
 ---
 
 ## Upgrading
@@ -51,7 +56,9 @@ Check your details and try again."
    | :-- | :-- |
    | 0037 | Adds `users.session_version`, 0 for every account, which a session must match. Admits the audit action `PASSWORD_RESET`. |
 
-Sessions that are open when you upgrade stay open.
+Sessions that are open when you upgrade stay open. If you call
+`POST /api/v1/auth/register` or `create-owner` from a script, check that the password it
+gives has 12 to 128 characters.
 
 ## Rolling back to v1.15.0
 
@@ -81,8 +88,6 @@ there until its token expires, an hour after the sign-in.
 
 - **The audit event does not say who ran the reset.** The appliance cannot know who
   is at the host. Keep your own record.
-- **A reset accepts what sign-up accepts, 6 to 128 characters.** `create-owner` asks
-  for 12 or more. Choose a long password.
 - **A person cannot change their own password in the product.** The command is the
   only way.
 - **An account that signs in through your identity provider is refused**, because its

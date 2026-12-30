@@ -77,6 +77,7 @@ Register a local account and personal workspace
 
 **Responses:** `201` Successful Response, `403` Sign-up is closed (as installed), `409` Email already registered, `422` Validation Error
 
+The password has 12 to 128 characters; another length is a `422`.
 No route changes the password of an account that exists. The server's operator
 does, on the host: `docs/AVAILABILITY.md`, "Recover an account".
 
