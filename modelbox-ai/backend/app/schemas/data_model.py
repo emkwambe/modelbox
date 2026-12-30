@@ -103,11 +103,16 @@ class Token(BaseModel):
     token_type: str = "bearer"
 
 
+#: What sign-up accepts, and `reset-password` with it (`app.cli`).
+PASSWORD_MIN_LENGTH = 6
+PASSWORD_MAX_LENGTH = 128
+
+
 class RegisterRequest(BaseModel):
     """Local account registration payload."""
 
     email: str = Field(..., min_length=3, max_length=255)
-    password: str = Field(..., min_length=6, max_length=128)
+    password: str = Field(..., min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH)
     full_name: str | None = Field(default=None, max_length=255)
 
 

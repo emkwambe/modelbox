@@ -83,7 +83,7 @@ async def login_for_access_token(
         actor_user_id=user.user_id,
         actor_email=user.email,
     )
-    return Token(access_token=create_access_token(str(user.user_id)))
+    return Token(access_token=create_access_token(str(user.user_id), session_version=user.session_version))
 
 
 def registration_allowed(config: Settings) -> bool:
@@ -152,7 +152,7 @@ async def register(
         detail={"role": "OWNER", "via": "register"},
     )
 
-    return Token(access_token=create_access_token(str(user.user_id)))
+    return Token(access_token=create_access_token(str(user.user_id), session_version=user.session_version))
 
 
 @router.get("/me", response_model=UserOut, summary="Current authenticated user")

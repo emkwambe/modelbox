@@ -40,6 +40,11 @@ refused at the migration before its own and accepted after the upgrade; a
 downgrade with such an event keeps it and the wider CHECK, which still refuses
 an unknown action; a re-upgrade changes no audit row.
 
+0037 (resetting a password): its audit action, PASSWORD_RESET, is held to the
+same. Its column, ``users.session_version``, is absent at 0036 and 0 for every
+account after the upgrade; a downgrade drops it and leaves the rest of each
+account as it was; upgrading again brings it back at 0.
+
 After it: every model and ledger row is still there, ``scope`` was backfilled
 from ``workspace_id``, the key was backfilled to ``VIEWER``, no existing user
 became the appliance owner, and both ledgers refuse rewrites.
@@ -412,7 +417,7 @@ async def test_0025_converts_the_seeded_gold_models_with_nothing_to_list(upgrade
 
 async def test_the_database_reached_head(upgraded) -> None:
     rows = await _fetch(upgraded["dsn"], "SELECT version_num FROM alembic_version")
-    assert rows == [{"version_num": "0036_prompt_refused_action"}]
+    assert rows == [{"version_num": "0037_password_reset"}]
 
 
 async def test_0034_keeps_every_earlier_job_and_names_no_provider(upgraded) -> None:
@@ -597,14 +602,15 @@ async def _check_0033(dsn: str) -> None:
         await insert("voted")
 
 
-# --- 0035 and 0036: an audit action each -------------------------------------------
+# --- 0035, 0036 and 0037: an audit action each --------------------------------------
 
 _AUDITED = ("INSERT INTO audit_event (audit_id, action, outcome, scope, workspace_id) "
             "VALUES (:a, :action, 'SUCCESS', 'workspace', :w)")
 
 
 @pytest.mark.parametrize(("earlier", "action"), [
-    ("0034_synthesis_job_provider", "RECORDS_EXPORTED"), ("0035_records_exported_action", "PROMPT_REFUSED")])
+    ("0034_synthesis_job_provider", "RECORDS_EXPORTED"), ("0035_records_exported_action", "PROMPT_REFUSED"),
+    ("0036_prompt_refused_action", "PASSWORD_RESET")])
 def test_a_migration_admits_its_audit_action_and_a_downgrade_keeps_it(server: str, earlier: str, action: str) -> None:
     """The action is refused at the migration before and accepted after the
     upgrade. A downgrade with such a row present keeps the row and the wider
@@ -649,6 +655,45 @@ async def _check_action(dsn: str, previous: str, admitted: str) -> None:
     assert await rows() == kept, "a re-upgrade lost or changed an audit row"
     with pytest.raises(sa.exc.IntegrityError, match="ck_audit_event_action"):
         await insert("RECORDS_READ")
+
+
+# --- 0037: the number a session must match ------------------------------------------
+
+
+def test_0037_adds_its_column_and_a_downgrade_drops_only_it(server: str) -> None:
+    """Every account starts at 0, which is what a session from before the upgrade
+    counts as. A downgrade keeps the account and the password that was set."""
+    asyncio.run(_check_0037(_database(server, "round_0037")))
+
+
+async def _check_0037(dsn: str) -> None:
+    async def users() -> list[dict]:
+        return await _fetch(dsn, "SELECT * FROM users ORDER BY email")
+
+    _upgrade_to(BACKEND, dsn, "0036_prompt_refused_action")
+    for email in ("a@example.com", "b@example.com"):
+        await _execute(dsn, "INSERT INTO users (user_id, email, hashed_password) VALUES (:u, :e, 'before')",
+                       u=uuid.uuid4(), e=email)
+    before = await users()
+    assert len(before) == 2 and "session_version" not in before[0], "control: the upgrade is what adds the column"
+
+    _upgrade_to(BACKEND, dsn, "head")
+    assert await users() == [{**u, "session_version": 0} for u in before]
+    # As a reset writes it, and as an insert that does not name the column does.
+    await _execute(dsn, "UPDATE users SET hashed_password = 'after', session_version = 1 WHERE email = 'a@example.com'")
+    await _execute(dsn, "INSERT INTO users (user_id, email) VALUES (:u, 'c@example.com')", u=uuid.uuid4())
+    assert [u["session_version"] for u in await users()] == [1, 0, 0]
+    changed = [{k: v for k, v in u.items() if k != "session_version"} for u in await users()]
+
+    result = _alembic(BACKEND, dsn, "downgrade", "0036_prompt_refused_action")
+    assert result.returncode == 0, result.stderr[-3000:]
+    assert await _fetch(dsn, "SELECT version_num FROM alembic_version") == [
+        {"version_num": "0036_prompt_refused_action"}]
+    assert await users() == changed, "a downgrade lost or changed more than its own column"
+    assert changed[0]["hashed_password"] == "after"
+
+    _upgrade_to(BACKEND, dsn, "head")
+    assert await users() == [{**u, "session_version": 0} for u in changed]
 
 
 # --- 0034: the provider on a synthesis job ----------------------------------------

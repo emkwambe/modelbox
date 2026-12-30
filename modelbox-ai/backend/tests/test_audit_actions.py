@@ -55,6 +55,7 @@ APPLIANCE_ACTIONS = {
     "USER_PROVISIONED",
     "USER_DEPROVISIONED",
     "APPLIANCE_OWNER_DESIGNATED",
+    "PASSWORD_RESET",
 }
 
 
@@ -113,6 +114,14 @@ async def _login(c: AsyncClient, w: dict[str, Any]) -> None:
 
 async def _login_failed(c: AsyncClient, w: dict[str, Any]) -> None:
     await _ok(await c.post("/api/v1/auth/token", data={"username": "owner@example.com", "password": "wrong"}), 401)
+
+
+async def _password_reset(c: AsyncClient, w: dict[str, Any]) -> None:
+    """For an account of its own: a reset ends the sessions the other triggers use."""
+    locked_out = await make_user(w["session"], "locked-out@example.com")
+    await w["session"].commit()
+    async with w["session"].info["maker"]() as fresh:
+        await cli.reset_password(fresh, locked_out.email, PASSWORD)
 
 
 async def _key_created(c: AsyncClient, w: dict[str, Any]) -> None:
@@ -426,6 +435,7 @@ TRIGGERS: dict[str, Trigger] = {
     "SEPARATION_EXCEPTION_RECORDED": _separation_exception_recorded,
     "RECORDS_EXPORTED": _records_exported,
     "PROMPT_REFUSED": _prompt_refused,
+    "PASSWORD_RESET": _password_reset,
 }
 
 

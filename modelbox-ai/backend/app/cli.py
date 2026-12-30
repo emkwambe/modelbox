@@ -24,6 +24,17 @@ some workspace, refuses if an appliance owner already exists, and records
 `APPLIANCE_OWNER_DESIGNATED`, because designating grants the right to read
 appliance-scope audit events, and a grant of that right must itself be in the
 audit log.
+
+**reset-password** replaces the forgotten password of an account that exists.
+No API route and no page does this: whoever controls the host does, here
+(`docs/AVAILABILITY.md`, "Recover an account").
+
+* The password is read from standard input, or asked for twice at a terminal,
+  and must meet sign-up's rules.
+* It ends every session open for the account. The account's API keys are
+  credentials of their own and keep working; the command says how many there are.
+* `PASSWORD_RESET` is committed with the change, or neither is. It names the
+  account and no actor, because the appliance cannot know who is at the host.
 """
 
 from __future__ import annotations
@@ -34,11 +45,19 @@ import getpass
 import sys
 from collections.abc import Callable, Sequence
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import hash_password
-from app.models.metadata_store import User, Workspace, WorkspaceMember
+from app.models.metadata_store import (
+    ApiKey,
+    AuditEvent,
+    User,
+    Workspace,
+    WorkspaceMember,
+)
+from app.schemas.data_model import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH
 from app.services import audit_log
 
 MIN_PASSWORD_LENGTH = 12
@@ -135,17 +154,99 @@ async def designate_appliance_owner(session: AsyncSession, email: str) -> User:
     return user
 
 
+async def resettable_account(session: AsyncSession, email: str) -> User:
+    """The account a new password would open, locked until the transaction ends, or refuse."""
+    user = (
+        await session.execute(select(User).where(User.email == email).with_for_update())
+    ).scalar_one_or_none()
+    if user is None:
+        raise CreateOwnerRefused(f"No account for {email}. Nothing was changed.")
+    if user.hashed_password is None:
+        raise CreateOwnerRefused(
+            f"{email} signs in through an identity provider and has no password here. Nothing was changed."
+        )
+    if not user.is_active:
+        raise CreateOwnerRefused(f"{email} is deactivated. Nothing was changed.")
+    return user
+
+
+async def reset_password(session: AsyncSession, email: str, password: str) -> int:
+    """Replace the account's password and end its sessions, or refuse.
+
+    Returns how many of its API keys still work. The audit event is added here
+    and not through `audit_log.record`, which commits on its own and never
+    fails the action: a reset that cannot be recorded must not happen.
+    """
+    if not PASSWORD_MIN_LENGTH <= len(password) <= PASSWORD_MAX_LENGTH:
+        raise CreateOwnerRefused(
+            f"The password must be {PASSWORD_MIN_LENGTH} to {PASSWORD_MAX_LENGTH} characters. Nothing was changed."
+        )
+    user = await resettable_account(session, email)
+    user.hashed_password = hash_password(password)
+    user.session_version += 1
+    keys = (
+        await session.execute(
+            select(func.count()).select_from(ApiKey).where(
+                ApiKey.user_id == user.user_id,
+                or_(ApiKey.expires_at.is_(None), ApiKey.expires_at > func.current_timestamp()),
+            )
+        )
+    ).scalar_one()
+    session.add(
+        AuditEvent(
+            action="PASSWORD_RESET",
+            outcome="SUCCESS",
+            scope="appliance",
+            resource_type="user",
+            resource_id=str(user.user_id),
+            detail={"account": user.email, "via": "reset-password", "api_keys_still_valid": keys},
+        )
+    )
+    await session.commit()
+    return keys
+
+
+async def _run_reset(email: str, session_factory: Callable[[], AsyncSession]) -> int:
+    """`reset-password`. The account is checked before anyone types a password,
+    in a session of its own, so that no lock is held while they do."""
+    async with session_factory() as session:
+        await resettable_account(session, email)
+    try:
+        password = read_password(
+            not sys.stdin.isatty(), getpass.getpass, f"New password for {email}: "
+        )
+        password.encode("utf-8")
+    except UnicodeError:
+        # `from None`: the error quotes what it could not read.
+        raise CreateOwnerRefused("The password is not UTF-8 text. Nothing was changed.") from None
+    try:
+        async with session_factory() as session:
+            keys = await reset_password(session, email, password)
+    except SQLAlchemyError as exc:
+        # Its message can quote the statement's values, so only its type is shown.
+        print(f"reset-password failed: the database did not accept the change ({type(exc).__name__}).",
+              file=sys.stderr)
+        return 1
+    print(f"Password reset for {email}. Every open session of this account has ended.")
+    print(f"API keys of this account that still work: {keys}.")
+    return 0
+
+
 def _without_bom(text: str) -> str:
     """``text`` without a leading byte-order mark, which some shells
     (PowerShell among them) can put in front of piped input."""
     return text.removeprefix("\ufeff")
 
 
-def read_password(from_stdin: bool, prompt: Callable[[str], str] = getpass.getpass) -> str:
+def read_password(
+    from_stdin: bool,
+    prompt: Callable[[str], str] = getpass.getpass,
+    ask: str = "Password for the new owner: ",
+) -> str:
     """The password from a prompt (entered twice) or from standard input."""
     if from_stdin:
         return _without_bom(sys.stdin.readline()).rstrip("\r\n")
-    first = prompt("Password for the new owner: ")
+    first = prompt(ask)
     second = prompt("Repeat the password: ")
     if first != second:
         raise CreateOwnerRefused("The passwords did not match.")
@@ -168,6 +269,12 @@ def _parser() -> argparse.ArgumentParser:
         help="Upgraded installs: make an existing workspace OWNER the appliance owner.",
     )
     designate.add_argument("--email", required=True)
+    reset = commands.add_parser(
+        "reset-password",
+        help="Replace an account's password, read from standard input or asked for twice, "
+             "and end its open sessions.",
+    )
+    reset.add_argument("--email", required=True)
     return parser
 
 
@@ -179,6 +286,8 @@ async def run(argv: Sequence[str] | None, session_factory: Callable[[], AsyncSes
     """
     args = _parser().parse_args(argv)
     try:
+        if args.command == "reset-password":
+            return await _run_reset(args.email, session_factory)
         async with session_factory() as session:
             if args.command == "designate-appliance-owner":
                 user = await designate_appliance_owner(session, args.email)

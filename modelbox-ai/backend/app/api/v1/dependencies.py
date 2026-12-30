@@ -23,7 +23,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db_session, get_streaming_db_session
-from app.core.security import TokenError, decode_access_token, hash_api_key
+from app.core.security import (
+    TokenError,
+    decode_access_token,
+    hash_api_key,
+    session_is_current,
+)
 from app.models.metadata_store import (
     ApiKey,
     DataModel,
@@ -182,7 +187,7 @@ async def get_current_user(
     from app.services import federated_identity
 
     user = await federated_identity.resolve(session, payload)
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or not session_is_current(payload, user.session_version):
         raise unauthorized
     request.state.principal = Principal(user=user)
     return user
