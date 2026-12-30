@@ -16,9 +16,10 @@ import bcrypt
 from jose import JWTError, jwt
 
 from app.core.config import get_settings
+from app.schemas.data_model import PASSWORD_MAX_BYTES
 
-# bcrypt operates on the first 72 bytes of the password.
-_BCRYPT_MAX_BYTES = 72
+# The account that a development seed creates (app.main), published here.
+DEV_ACCOUNT = ("dev@modelbox.ai", "password123")
 
 # Programmatic API-key prefix (mb_live_<random>).
 _API_KEY_PREFIX = "mb_live_"
@@ -44,7 +45,9 @@ class TokenError(Exception):
 
 
 def _encode(password: str) -> bytes:
-    return password.encode("utf-8")[:_BCRYPT_MAX_BYTES]
+    # bcrypt operates on the first 72 bytes. A new password that takes more is
+    # refused (`new_password_problem`); one set earlier is compared on these.
+    return password.encode("utf-8")[:PASSWORD_MAX_BYTES]
 
 
 def hash_password(password: str) -> str:
@@ -60,10 +63,27 @@ def verify_password(password: str, hashed: str) -> bool:
         return False
 
 
+#: The claim that holds ``users.session_version`` as it was at sign-in.
+_SESSION_CLAIM = "session_version"
+
+
+def session_is_current(claims: dict[str, Any], current: int) -> bool:
+    """Whether the session behind a verified token's ``claims`` is still open.
+
+    A password reset adds one to the account's ``session_version``, which ends
+    every session that carries an earlier one. A token without the claim, from
+    an identity provider or from before v1.15.1, counts as 0, where every
+    account starts.
+    """
+    return bool(claims.get(_SESSION_CLAIM, 0) == current)
+
+
 def create_access_token(
-    subject: str, expires_minutes: int | None = None
+    subject: str, expires_minutes: int | None = None, *, session_version: int = 0
 ) -> str:
     """Mint an HS256 access token for ``subject`` (typically a user id).
+
+    ``session_version`` is the account's own, now: see :func:`session_is_current`.
 
     Used for local development and tests; enterprise deployments receive tokens
     from their OIDC provider and only the verification path is exercised.
@@ -73,7 +93,7 @@ def create_access_token(
     expire = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(
         minutes=expire_minutes
     )
-    payload: dict[str, Any] = {"sub": subject, "exp": expire}
+    payload: dict[str, Any] = {"sub": subject, "exp": expire, _SESSION_CLAIM: session_version}
     if settings.jwt_audience:
         payload["aud"] = settings.jwt_audience
     if settings.jwt_issuer:

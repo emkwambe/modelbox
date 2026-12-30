@@ -1,17 +1,19 @@
 """Rollback to the previous release: downgrade, then run its published images.
 
 The CI job starts this release's appliance (hardened) and runs this alone.
-This release adds two migrations, 0035 and 0036, which admit the audit actions
-``RECORDS_EXPORTED`` and ``PROMPT_REFUSED``; their downgrades keep each action
-admitted and every event. The test gives the database what a person would have made, and what a rollback
-must not touch:
+This release adds one migration, 0037: a column on ``users``, which its downgrade
+drops, and the audit action ``PASSWORD_RESET``, which stays admitted with every
+event. The test gives the database what a person would have made, and what a
+rollback must not touch:
 
 * a blocking decision on an imported model, proposed, decided, cited evidence
   for, given a domain owner and signed off under a single-operator exception,
   so all five decision tables hold rows; it is then exported, which writes an
-  audit event the previous release does not write;
+  audit event;
 * a request to draft a model, refused because its text holds a row, which
   writes another;
+* an account whose password an operator reset, which writes one that the
+  previous release does not write;
 * a source-to-target mapping with every target column mapped, approved under
   the same exception;
 * a finished synthesis job that names its provider and the other it contacted.
@@ -23,7 +25,7 @@ GHCR, against that same database.
 
 What must hold: the previous release starts, serves /health naming its own
 version, and reads the decision, the model, the mapping, the job with its
-providers and both audit events. That nothing is given up is asserted by SQL, so
+providers and the three audit events, and the password that was set signs in. That nothing is given up is asserted by SQL, so
 the release notes state an observed fact: the decisions, their elements, events and evidence, the
 recorded exceptions, the mapping with its approval, the mapping decisions
 record, the synthesis jobs and the audit events are as they were. The ledgers
@@ -50,7 +52,9 @@ from conftest import (
     check,
     compose,
     import_fixture,
+    login,
     psql,
+    remember_secret,
     sql_ok,
     token,
     wait_for_health,
@@ -58,8 +62,8 @@ from conftest import (
 
 pytestmark = pytest.mark.rollback
 
-PREVIOUS = "1.14.2"
-PREVIOUS_HEAD = "0034_synthesis_job_provider"
+PREVIOUS = "1.15.0"
+PREVIOUS_HEAD = "0036_prompt_refused_action"
 PUBLISHED = str(ROOT / "tests" / "blackbox" / "compose" / "published.yml")
 RELEASE = {"MODELBOX_RELEASE": PREVIOUS}
 
@@ -70,9 +74,10 @@ _KEPT_TABLES = ("decisions", "decision_elements", *_LEDGERS, "mapping_documents"
                 "mapping_entry_sources", "mapping_decisions", "synthesis_jobs")
 #: The audit actions that the test causes.
 _AUDITED = ("DECISION_OPENED", "DECISION_PROPOSED", "DECISION_RECORDED", "DECISION_CHANGED", "DECISION_SIGNED_OFF",
-            "SEPARATION_EXCEPTION_RECORDED", "RECORDS_EXPORTED", "PROMPT_REFUSED")
-#: The two of them that the previous release never writes.
-_NEW_ACTIONS = ("RECORDS_EXPORTED", "PROMPT_REFUSED")
+            "SEPARATION_EXCEPTION_RECORDED", "RECORDS_EXPORTED", "PROMPT_REFUSED", "PASSWORD_RESET")
+#: Two of them that the owner reads in the workspace's trail. PASSWORD_RESET,
+#: which the previous release never writes, is in the appliance's.
+_READ_IN_THE_WORKSPACE = ("RECORDS_EXPORTED", "PROMPT_REFUSED")
 
 _JOB = """
 INSERT INTO synthesis_jobs (job_id, workspace_id, user_id, status, prompt, paradigm, result_model_id, provider,
@@ -166,8 +171,12 @@ def roll_back(client: httpx.Client, world: World, *, downgrade_options: tuple[st
                           json={"workspace_id": world.workspace_a, "content": "INSERT INTO t VALUES (1, 'x');"})
     assert refused.status_code == 422 and "an INSERT statement (line 1)" in refused.text, \
         f"setup: text that holds a row got HTTP {refused.status_code}: {refused.text[:300]}"
+    new_password = remember_secret("bb-" + uuid.uuid4().hex)
+    reset = compose("exec", "-T", "modelbox-backend", "python", "-m", "app.cli", "reset-password",
+                    "--email", world.viewer.email, input_text=new_password + "\n")
+    assert reset.returncode == 0, f"setup: reset-password: {reset.stderr[-400:]}"
     mapping = _approved_mapping(client, owner, hr)
-    job =str(uuid.uuid4())
+    job = str(uuid.uuid4())
     sql_ok(_JOB, variables={"job": job, "ws": world.workspace_a, "user": world.owner.user_id, "model": hr})
 
     named = _ok(client.get(f"/api/v1/jobs/{job}", headers=owner), "reading the job", 200)
@@ -222,8 +231,16 @@ def roll_back(client: httpx.Client, world: World, *, downgrade_options: tuple[st
     check(read_decision.status_code == 200, f"v{PREVIOUS} reading the decision: HTTP {read_decision.status_code}")
     settled_by = read_decision.json().get("settled_by")
     check(settled_by == "single_operator_exception", f"v{PREVIOUS} reads the decision as settled by {settled_by}")
-    # The previous release never writes these actions. It must still read them.
-    for action in _NEW_ACTIONS:
+    signed_in = {name: login(client, world.viewer.email, password).status_code
+                 for name, password in (("before", world.viewer.password), ("after", new_password))}
+    check(signed_in == {"before": 401, "after": 200}, f"v{PREVIOUS}, signing in with the passwords from before and "
+                                                      f"after the reset: {signed_in}")
+    # The previous release never writes this action. It must still read it.
+    resets = client.get("/api/v1/audit/appliance-events", headers=owner, params={"action": "PASSWORD_RESET"})
+    check(resets.status_code == 200, f"v{PREVIOUS} reading the appliance's audit trail: HTTP {resets.status_code}")
+    read = [e["resource_id"] for e in resets.json()["events"]]
+    check(read == [world.viewer.user_id], f"v{PREVIOUS} reads the PASSWORD_RESET events as {read}")
+    for action in _READ_IN_THE_WORKSPACE:
         read_audit = client.get("/api/v1/audit/events", headers=owner,
                                 params={"workspace_id": world.workspace_a, "action": action})
         check(read_audit.status_code == 200, f"v{PREVIOUS} reading the audit trail: HTTP {read_audit.status_code}")

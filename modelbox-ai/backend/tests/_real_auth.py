@@ -68,7 +68,7 @@ def real_client(
 
 def bearer(user: User) -> dict[str, str]:
     """A real token for ``user``, as `/auth/token` would issue it."""
-    return {"Authorization": f"Bearer {create_access_token(str(user.user_id))}"}
+    return {"Authorization": f"Bearer {create_access_token(str(user.user_id), session_version=user.session_version)}"}
 
 
 async def make_user(session: AsyncSession, email: str) -> User:

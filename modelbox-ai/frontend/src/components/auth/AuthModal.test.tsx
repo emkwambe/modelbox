@@ -24,9 +24,11 @@
  */
 
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { AxiosError, AxiosHeaders } from 'axios';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SRC, isTest, relative, stripComments, walk } from '@/test/sourceWalk';
@@ -134,7 +136,56 @@ describe('AuthModal', () => {
     expect(alert).toHaveTextContent('Sign-in failed. Check your credentials.');
     expect(alert).toHaveAttribute('aria-live', 'assertive');
   });
+});
 
+describe("the password's length", () => {
+  it('is said where a password is chosen, as the server has it, and not where one is used', async () => {
+    const rule = readFileSync(join(SRC, '../../backend/app/schemas/data_model.py'), 'utf8');
+    const [, least] = /^PASSWORD_MIN_LENGTH = (\d+)$/m.exec(rule)!;
+    const [, most] = /^PASSWORD_MAX_LENGTH = (\d+)$/m.exec(rule)!;
+    render(<AuthModal onClose={() => {}} />);
+    expect(screen.getByLabelText('Password')).not.toHaveAccessibleDescription();
+    await userEvent.click(modeTab('Create account'));
+    expect(screen.getByLabelText('Password')).toHaveAccessibleDescription(`${least} to ${most} characters.`);
+  });
+});
+
+describe('creating an account that the server refuses', () => {
+  const CLOSED = 'Self-registration is disabled on this appliance. Ask an owner for access.';
+  const GENERIC = 'Registration failed. Check your details and try again.';
+
+  const refusal = (status: number, data: unknown) =>
+    new AxiosError(`Request failed with status code ${status}`, undefined, undefined, undefined, {
+      status, data, statusText: '', headers: {}, config: { headers: new AxiosHeaders() },
+    });
+
+  async function messageFor(error: unknown): Promise<string | null> {
+    register.mockRejectedValueOnce(error);
+    render(<AuthModal onClose={() => {}} />);
+    await userEvent.click(modeTab('Create account'));
+    await userEvent.type(screen.getByLabelText('Email'), 'a@b.com');
+    await userEvent.type(screen.getByLabelText('Password'), 'hunter2hunter2{Enter}');
+    return (await screen.findByRole('alert')).textContent;
+  }
+
+  it("shows the server's own message when sign-up is closed", async () => {
+    // Checking the details again cannot help, and the server says what can.
+    expect(await messageFor(refusal(403, { detail: CLOSED }))).toBe(CLOSED);
+  });
+
+  it('says why the server refused the password', async () => {
+    const why = 'The password is too long: it takes 74 bytes, and 72 is the most.';
+    expect(await messageFor(refusal(422, { detail: [{ loc: ['body', 'password'], msg: why }] }))).toBe(why);
+  });
+
+  it.each([
+    ['a 403 that gives no reason', refusal(403, '<html>')],
+    ['an address it does not accept', refusal(422, { detail: [{ msg: 'too short' }] })],
+    ['a fault of its own', refusal(500, { detail: 'Internal Server Error' })],
+    ['no answer', new Error('Network Error')],
+  ])('negative control: keeps the general message for %s', async (_what, error) => {
+    expect(await messageFor(error)).toBe(GENERIC);
+  });
 });
 
 /** The published development credentials. Code must not carry either. */

@@ -119,6 +119,8 @@ an answer. Unchanged since 2026-09-03 except where marked.
 | **No model from DeepSeek or Moonshot has been tried.** Both left the shipped router in v1.14.2, because the models it named are no longer offered. README "Adding a provider" adds one back, and a test runs that example with the provider client replaced. | An operator who adds one is the first to try its model. |
 | **`claude-sonnet-5-6` cannot be used.** It refuses a forced tool call, which is how the gateway asks for a structured answer. | The default stays on `claude-sonnet-5`, retired no sooner than 2027-06-30. |
 | **A provider that never answers can hold a job for 12 minutes**: four requests of 180 seconds. The page that asked stops waiting after 5. | The job goes on, and its page or the API shows how it ended. |
+| **A person cannot change their own password in the product.** From v1.15.1 an operator replaces a forgotten one on the server (`reset-password`, PL-042); up to v1.15.0 nothing does. | Someone who knows their password and wants another has to ask the operator. |
+| **A password reset's audit event does not say who ran it**, only the account and the time (PL-042). | The appliance cannot know who is at the host. The operator keeps that record. |
 | **A full downgrade to an empty schema does not work** from migration 0032 on: the decision tables are kept, and their foreign keys stop the earliest migrations. | Rollback to a released version is what is supported and tested. |
 
 ---

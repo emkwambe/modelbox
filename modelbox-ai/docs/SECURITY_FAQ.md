@@ -244,6 +244,21 @@ or JSON (PL-031, PL-039):
   against its own secret, and for audience and issuer if you set them. The UI
   signs people in with an email and password; it has no single sign-on button
   yet.
+- **A forgotten password is replaced on the server, and nowhere else (PL-042).**
+  From v1.15.1, whoever controls the host runs one command in the backend
+  container. No API route or page can set the password of an account that exists.
+  The command reads the new password from standard input, ends every session the
+  account has open, and records the account and the time in the audit trail, never
+  the password or its hash. The record names nobody as having run it. The account's
+  API keys are separate credentials and keep working until they are revoked. **If the
+  account may be compromised, use `--revoke-api-keys`**, which revokes every one of them
+  with the reset. The procedure is in `docs/AVAILABILITY.md`, "Recover an account".
+- **A new password has 12 to 64 characters (PL-042)**, from v1.15.1, at sign-up, in
+  `create-owner` and in a reset. It takes at most 72 bytes, which is what bcrypt reads,
+  so every character counts. One set under an earlier rule still signs in.
+- **The development account's password works in development only.** It is published in
+  the repository. The appliance runs in production mode, where the account is not
+  created and that password does not sign in.
 - **Roles are enforced by the API (PL-016).** Every route declares its minimum
   role (VIEWER, MEMBER, APPROVER, ADMIN or OWNER). An API key acts only in the
   workspace it was minted in, at no more than the role its creator gave it and
@@ -253,8 +268,8 @@ or JSON (PL-031, PL-039):
   API and the members page. No one grants a role above their own, a workspace
   always keeps an OWNER, and a removed member's API keys stop at once. The users
   themselves come from your identity provider, SCIM or `create-owner`.
-- **Sign-ins are audited (PL-017).** Sign-ins, failed sign-ins and SCIM changes
-  reach the appliance owner's JSONL export. A failed audit write is logged as an
+- **Sign-ins are audited (PL-017).** Sign-ins, failed sign-ins, SCIM changes and,
+  from v1.15.1, password resets reach the appliance owner's JSONL export. A failed audit write is logged as an
   error, and `/health` reports the appliance as degraded.
 - **Provider credentials** are supplied by environment file and are never
   written to the ledger, the database, or any exported artifact.

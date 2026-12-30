@@ -96,6 +96,11 @@ class User(Base):
     is_appliance_owner: Mapped[bool] = mapped_column(
         default=False, server_default=text("false")
     )
+    # A session token carries this number as it was at sign-in, and is refused
+    # once they differ. A password reset adds one (migration 0037).
+    session_version: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0"), nullable=False
+    )
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.current_timestamp(),
@@ -1060,6 +1065,9 @@ AUDIT_ACTIONS: tuple[str, ...] = (
     # Text for an AI provider held rows of data, and was not sent (Sprint 11
     # Step 5, migration 0036). Its outcome is DENIED.
     "PROMPT_REFUSED",
+    # An account's password, replaced by `python -m app.cli reset-password`
+    # (v1.15.1, migration 0037). It has no actor: the host's operator ran it.
+    "PASSWORD_RESET",
 )
 
 #: Outcomes. `DENIED` is separate from `FAILURE` on purpose: a refused

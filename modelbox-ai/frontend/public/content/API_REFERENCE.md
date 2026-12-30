@@ -11,6 +11,7 @@ through the UI's own origin and publishes no other port (`UI_PORT` defaults to
 Every endpoint except registration/login and `/health` requires authentication. Two schemes are accepted:
 
 - **Session JWT** — `Authorization: Bearer <token>` (from `POST /auth/token`).
+  A reset of the account's password ends it, and it is then refused with `401`.
 - **API key** — `X-API-Key: mb_live_...` (from `POST /auth/api-keys`), for
   CI/CD pipelines and agents. A key acts as its creating user within its own
   workspace only, at the lower of its `role_cap` (default `VIEWER`; set at
@@ -74,7 +75,12 @@ Register a local account and personal workspace
 
 **Request body:** `RegisterRequest`
 
-**Responses:** `201` Successful Response, `422` Validation Error
+**Responses:** `201` Successful Response, `403` Sign-up is closed (as installed), `409` Email already registered, `422` Validation Error
+
+The password has 12 to 64 characters and takes at most 72 bytes as UTF-8. Any other is a
+`422` that says which limit it breaks.
+No route changes the password of an account that exists. The server's operator
+does, on the host: `docs/AVAILABILITY.md`, "Recover an account".
 
 ### `POST /api/v1/auth/token`
 

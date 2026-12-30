@@ -56,13 +56,18 @@ export default function AuthModal({ onClose }: { onClose: () => void }) {
       setAuth(token, email);
       onClose();
     } catch (err) {
-      const status =
-        err instanceof AxiosError ? err.response?.status : undefined;
-      setError(
-        status === 409
-          ? 'That email is already registered. Try signing in.'
-          : 'Registration failed. Check your details and try again.',
-      );
+      const { status, data } = (err instanceof AxiosError && err.response) || {};
+      if (status === 409) {
+        setError('That email is already registered. Try signing in.');
+      } else if (status === 403 && typeof data?.detail === 'string') {
+        // Sign-up is closed: no other details would be accepted, and the server
+        // says whom to ask.
+        setError(data.detail);
+      } else {
+        const problems: unknown = status === 422 ? data?.detail : null;
+        const refused = Array.isArray(problems) && problems.find((p) => p?.loc?.at(-1) === 'password');
+        setError(refused ? refused.msg : 'Registration failed. Check your details and try again.');
+      }
     } finally {
       setLoading(false);
     }
@@ -138,7 +143,8 @@ export default function AuthModal({ onClose }: { onClose: () => void }) {
             autoComplete="username"
           />
         </Field>
-        <Field label="Password">
+        {/* The server's rule, which it applies to a new password only. */}
+        <Field label="Password" description={isRegister ? '12 to 64 characters.' : undefined}>
           <Input
             type="password"
             value={password}

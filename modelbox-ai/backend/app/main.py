@@ -53,21 +53,21 @@ async def _seed_dev_user(config: Settings) -> None:
     from sqlalchemy import select
 
     from app.core.database import get_sessionmaker
-    from app.core.security import hash_password
+    from app.core.security import DEV_ACCOUNT, hash_password
     from app.models.metadata_store import User, Workspace, WorkspaceMember
 
     try:
         async with get_sessionmaker()() as session:
             existing = (
                 await session.execute(
-                    select(User).where(User.email == "dev@modelbox.ai")
+                    select(User).where(User.email == DEV_ACCOUNT[0])
                 )
             ).scalar_one_or_none()
             if existing is not None:
                 return
             user = User(
-                email="dev@modelbox.ai",
-                hashed_password=hash_password("password123"),
+                email=DEV_ACCOUNT[0],
+                hashed_password=hash_password(DEV_ACCOUNT[1]),
                 full_name="Dev User",
             )
             session.add(user)

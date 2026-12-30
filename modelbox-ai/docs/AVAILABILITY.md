@@ -1,7 +1,7 @@
 # Availability, backup and restore
 
 *The appliance's honest availability position (register G12). Written
-2026-09-02; restore last tested 2026-12-26. Every number here is either a measurement or a stated limitation —
+2026-09-02; restore last tested 2026-12-30. Every number here is either a measurement or a stated limitation —
 there are no targets in this document that nothing has been tested against.*
 
 **This is not a high-availability claim, and it is deliberately not written as
@@ -72,21 +72,21 @@ failure: a database restored at the wrong revision accepts connections, serves
 reads, and then fails the *next* deployment — so the damage surfaces days later
 and looks like a release problem.
 
-### Result, 2026-12-26, at v1.14.0
+### Result, 2026-12-30, for v1.15.1
 
-Schema head `0034_synthesis_job_provider`, the migrations v1.14.0 ships.
+Schema head `0037_password_reset`, the migrations v1.15.1 ships.
 
 ```
 1. starting a database
 2. migrating to head
-   at revision 0034_synthesis_job_provider
+   at revision 0037_password_reset
 3. writing a known row
 4. pg_dump
-   2430 lines, 88837 bytes
+   2431 lines, 89008 bytes
 5. destroying the database AND its volume
 6. restoring into a new database
    marker rows: 1 (want 1)
-   revision:    0034_synthesis_job_provider (want 0034_synthesis_job_provider)
+   revision:    0037_password_reset (want 0037_password_reset)
 RESTORE VERIFIED
 ```
 
@@ -96,8 +96,8 @@ Windows host. Exit code 0.
 **What this run covers:** the database, its schema and its data. It does not
 start the rest of the appliance on the restored database.
 
-The previous result, on 2026-09-02, was `RESTORE VERIFIED` at revision
-`0017_extend_roles`.
+Earlier results, each `RESTORE VERIFIED`: 2026-12-26 at revision
+`0034_synthesis_job_provider`, and 2026-09-02 at `0017_extend_roles`.
 
 ---
 
@@ -144,6 +144,52 @@ docker compose -f docker/docker-compose.appliance.yml exec -T postgres-db \
   psql -U modelbox -d modelbox_metadata -tAc \
   "SELECT version_num FROM alembic_version"
 ```
+
+### Recover an account
+
+From v1.15.1. For someone who has forgotten their password, the appliance's owner
+included:
+
+```bash
+docker compose --env-file .env -f docker/docker-compose.appliance.yml \
+  exec modelbox-backend python -m app.cli reset-password --email you@example.com
+```
+
+It asks for the new password twice and does not show it. The password must have
+12 to 64 characters, as at sign-up and in `create-owner`, and take at most 72 bytes:
+an accented letter takes 2 or more, and an emoji 4 or more. For a script, add `-T`
+after `exec` and pipe the password in: it is then read once, from standard input.
+It is never an argument or an environment variable, because both can be read by
+others and kept in a history.
+
+**If the account may be compromised, use `--revoke-api-keys`**: add it to the end of the
+command, and every API key of the account is revoked with the reset. Give the pipelines
+that used them new keys. Without it the keys keep working.
+
+**Who can run it: whoever controls the host.** That person can already read the
+database and `.env`, so the command gives them nothing new. There is no page and
+no API route for it, so nobody can do it over the network, whatever their role.
+
+**What it changes:**
+
+- The account's password. The old one stops working at once.
+- Its open sessions. Every one ends, in every browser, and the person signs in again.
+- Its API keys, only with `--revoke-api-keys`: every one, in every workspace. Without it
+  they keep working, so a forgotten password does not stop a pipeline. The command says
+  how many it revoked and how many still work.
+
+**What it records:** one audit event, `PASSWORD_RESET`, with the account, the time, and
+how many API keys were revoked and how many still work. It never holds the password or its hash. It names nobody as having done it,
+because the appliance cannot know who is at the host: keep your own record of that.
+The appliance owner reads it with sign-ins, at `GET /api/v1/audit/appliance-events`.
+If the event cannot be written, the password is not changed.
+
+**What it refuses, changing nothing:** an email with no account; an account that
+signs in through your identity provider, which has no password here; and an account
+that is deactivated.
+
+On v1.15.0 and earlier there is no such command. Upgrade first: no account has to
+sign in for that.
 
 ### Re-test after every migration
 

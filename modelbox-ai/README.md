@@ -60,13 +60,16 @@ docker compose --env-file .env -f docker/docker-compose.appliance.yml exec model
 
 **Step 2 is how anyone first signs in.** The appliance creates no account of
 its own and runs with self-registration off, so `create-owner` makes the first
-one: it prompts twice for the password (12 characters or more), never takes it
+one: it prompts twice for the password (12 to 64 characters), never takes it
 as an argument, and makes you OWNER of a new workspace. It refuses once any
 owner exists; from then on an owner adds people. For scripted installs,
 `--password-stdin` reads the password from standard input instead of the
 prompt, without the byte-order mark some shells put in front of it. Set
 `MODELBOX_ALLOW_REGISTRATION=true` in `.env` only if you want open
 self-registration on this appliance.
+
+**A forgotten password** is replaced on the host, with `reset-password` in the
+same container: `docs/AVAILABILITY.md`, "Recover an account".
 
 **Step 1 comes first.** The init script writes `.env` from `.env.example`
 with a generated 64-character hex value for `JWT_SECRET`, `ENCRYPTION_KEY`,
@@ -147,7 +150,8 @@ uvicorn app.main:app --reload
 The development account (`dev@modelbox.ai`, an OWNER of "Dev Workspace") is
 created at startup only when `ENVIRONMENT=development` **and**
 `MODELBOX_SEED_DEV_USER=true`. Its password is in this repository, so no other
-environment creates it, whatever the flag says.
+environment creates it, whatever the flag says, and in no other environment does
+that password sign in.
 
 **Frontend**
 
