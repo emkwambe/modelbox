@@ -16,10 +16,7 @@ import bcrypt
 from jose import JWTError, jwt
 
 from app.core.config import get_settings
-
-# bcrypt operates on the first 72 bytes of the password. A new one that takes
-# more is refused (`new_password_problem` in app.schemas.data_model).
-BCRYPT_MAX_BYTES = 72
+from app.schemas.data_model import PASSWORD_MAX_BYTES
 
 # The account that a development seed creates (app.main), published here.
 DEV_ACCOUNT = ("dev@modelbox.ai", "password123")
@@ -48,7 +45,9 @@ class TokenError(Exception):
 
 
 def _encode(password: str) -> bytes:
-    return password.encode("utf-8")[:BCRYPT_MAX_BYTES]
+    # bcrypt operates on the first 72 bytes. A new password that takes more is
+    # refused (`new_password_problem`); one set earlier is compared on these.
+    return password.encode("utf-8")[:PASSWORD_MAX_BYTES]
 
 
 def hash_password(password: str) -> str:

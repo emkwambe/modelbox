@@ -34,8 +34,6 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
-from app.core.security import BCRYPT_MAX_BYTES
-
 logger = logging.getLogger(__name__)
 
 
@@ -111,19 +109,18 @@ class Token(BaseModel):
 #: (`app.cli`). Signing in does not apply it, so one set under an earlier rule works.
 PASSWORD_MIN_LENGTH = 12
 PASSWORD_MAX_LENGTH = 64
+#: What bcrypt reads of a password (`app.core.security`). Every character has to count.
+PASSWORD_MAX_BYTES = 72
 
 
 def new_password_problem(password: str) -> str | None:
-    """Why ``password`` cannot be set, in a sentence for the person, or None.
-
-    The second limit makes every character count: bcrypt reads 72 bytes.
-    """
+    """Why ``password`` cannot be set, in a sentence for the person, or None."""
     if not PASSWORD_MIN_LENGTH <= len(password) <= PASSWORD_MAX_LENGTH:
         return f"The password must be {PASSWORD_MIN_LENGTH} to {PASSWORD_MAX_LENGTH} characters."
     size = len(password.encode("utf-8", "surrogatepass"))
-    if size > BCRYPT_MAX_BYTES:
+    if size > PASSWORD_MAX_BYTES:
         return (
-            f"The password is too long: it takes {size} bytes, and {BCRYPT_MAX_BYTES} is the most. "
+            f"The password is too long: it takes {size} bytes, and {PASSWORD_MAX_BYTES} is the most. "
             "An accented letter takes 2 or more, and an emoji 4 or more. Use fewer characters."
         )
     return None

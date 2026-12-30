@@ -14,7 +14,10 @@ export const FIXTURES = path.join(APP, 'backend', 'tests', 'fixtures');
 
 /** Call the API as whoever is signed in on ``page``; ``{ws}`` is their active workspace. */
 export async function api<T>(page: Page, method: string, url: string, body: object = {}): Promise<T> {
-  const session = await page.evaluate(() => JSON.parse(localStorage.getItem('modelbox-auth')!).state);
+  const signedIn = () => page.evaluate(() => JSON.parse(localStorage.getItem('modelbox-auth')!).state);
+  // The page learns the workspace after the sign-in dialog has closed.
+  if (url.includes('{ws}')) await expect.poll(async () => (await signedIn()).activeWorkspaceId).toBeTruthy();
+  const session = await signedIn();
   const response = await page.request.fetch(`/api/v1${url.replace('{ws}', session.activeWorkspaceId)}`, {
     method,
     headers: { Authorization: `Bearer ${session.token}` },
