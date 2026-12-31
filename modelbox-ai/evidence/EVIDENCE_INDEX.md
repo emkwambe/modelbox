@@ -64,10 +64,10 @@ EVIDENCE_FRONTEND_IMAGE=ghcr.io/emkwambe/modelbox-frontend@sha256:… \
 A tag in place of a digest is refused, because a tag can move. The run stops if a
 service is not running the image you named.
 
-The images published for v1.15.0 are:
+The images published for v1.15.1 are:
 
-* `ghcr.io/emkwambe/modelbox-backend@sha256:15ec018132b1abc5713b8229932041569bdbd8c0c7548a9b2b779331a664b111`
-* `ghcr.io/emkwambe/modelbox-frontend@sha256:7ac3d8990c03e8c9c66f9a785da4fc07c30d4ab2d215bde26aad52c55bab7a94`
+* `ghcr.io/emkwambe/modelbox-backend@sha256:4a626fd913b6d334865884e1dd4f10980e44a2165fd01a41f87d123d00395ba4`
+* `ghcr.io/emkwambe/modelbox-frontend@sha256:3fed959d26eba24cde3e37f680870605029b37d81119410b8f399ce4b9edd62d`
 
-This scenario passed on them in ModelBox's Verify Release run 52553520364. For the
+This scenario passed on them in ModelBox's Verify Release run 52797028837. For the
 images behind the copy you are reading, see [IMAGES.md](IMAGES.md).
