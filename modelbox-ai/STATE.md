@@ -1,6 +1,6 @@
 # ModelBox AI — state
 
-*Brought up to date 2026-12-30 on `release/v1.15.1`, from `main` at `aa72fde`. This file is rewritten at every stop, merge, deploy and
+*Brought up to date 2026-12-30 on `records/v1.15.1`, from `main` at `826803c`. This file is rewritten at every stop, merge, deploy and
 tag; a figure here is the output of a command run for it, not a copy from
 another document.*
 
@@ -8,8 +8,9 @@ another document.*
 
 | Ref | Commit | Notes |
 | :-- | :-- | :-- |
-| `main` | `aa72fde` | on the records for the released v1.15.0 (#64), on the v1.15.0 release preparation (#63), on the home page, opening a decision, and imports that keep no rows (#62), one sentence in the README on how ModelBox is developed (#61), on decisions and mapping approval on screen (#60), on the evidence pack, audited exports and the limits on every label (#59), on the decision export and the workshop agenda (#58), on a named setting and a named export gap (#57), on the egress ledger, the file viewer and Snowflake types (#56), on the records for the released v1.14.2 (#55), on the v1.14.2 patch (#54), on the records for the released v1.14.1 (#53), on the v1.14.1 patch (#52), on public documents brought up to date with v1.14.0 (#51), on the records for the released v1.14.0 (#50), on the v1.14.0 release preparation (#49), on claims, a tested rollback to v1.13.0 and the records for v1.14.0 (#48), on one dialect for linting and export (#47), on the polish fixes (#46), the provider each synthesis job used (#45), provider configuration (#44), the background worker (#43), mapping approval (#42), draft and final labels (#41), who may settle a decision (#40), a decision's domain owner (#39), the decision API (#38), the decision record (#37), the v1.13.0 release preparation (#36), what the semantic exports sum, and MetricFlow on imported schemas (#35), on claims, a tested rollback to v1.12.0 and the records for v1.13.0 (#34), on PII and aggregation-time suggestions (#33), on source-to-target mapping with proposals, and the collation gap (#32), on T-SQL `LIKE` character classes kept in PostgreSQL (#31), on the dbt export on imported schemas and seed data under every constraint (#30), on computed columns as PostgreSQL generated columns (#29), on type, identity and sequence mappings to PostgreSQL (#28), on STATE.md and OUTSTANDING_ISSUES.md for the released v1.12.0 (#27), on the v1.12.0 release preparation (#26), on claims, a tested rollback to v1.11.1 and the records for v1.12.0 (#25), the engagement journey, the Verify control and the drift panel (#24), two silent-loss fixes and workspace members (#23), the drift report (#22), dictionary fields, a classification scale and per-field verification (#21), exported DDL applied to PostgreSQL and the data dictionary rebuilt (#20), keys, constraints and the saved-model journey (#19), SQL Server import and original type text (#18), the offline DDL import for Oracle, PostgreSQL and Snowflake (#17), the PostgreSQL and Snowflake fixtures (#16), the Oracle and SQL Server fixtures (#15) and records and CI hygiene (#14) |
-| `v1.15.0` | `633d175` | the latest release; tagged 2026-12-29 10:28 -05:00; published by the gated release workflow (run 52552584840: gate, backend and frontend images all green); verified on the published images (run 52553520364, below) |
+| `main` | `826803c` | on the v1.15.1 release preparation (#65), on the records for the released v1.15.0 (#64), on the v1.15.0 release preparation (#63), on the home page, opening a decision, and imports that keep no rows (#62), one sentence in the README on how ModelBox is developed (#61), on decisions and mapping approval on screen (#60), on the evidence pack, audited exports and the limits on every label (#59), on the decision export and the workshop agenda (#58), on a named setting and a named export gap (#57), on the egress ledger, the file viewer and Snowflake types (#56), on the records for the released v1.14.2 (#55), on the v1.14.2 patch (#54), on the records for the released v1.14.1 (#53), on the v1.14.1 patch (#52), on public documents brought up to date with v1.14.0 (#51), on the records for the released v1.14.0 (#50), on the v1.14.0 release preparation (#49), on claims, a tested rollback to v1.13.0 and the records for v1.14.0 (#48), on one dialect for linting and export (#47), on the polish fixes (#46), the provider each synthesis job used (#45), provider configuration (#44), the background worker (#43), mapping approval (#42), draft and final labels (#41), who may settle a decision (#40), a decision's domain owner (#39), the decision API (#38), the decision record (#37), the v1.13.0 release preparation (#36), what the semantic exports sum, and MetricFlow on imported schemas (#35), on claims, a tested rollback to v1.12.0 and the records for v1.13.0 (#34), on PII and aggregation-time suggestions (#33), on source-to-target mapping with proposals, and the collation gap (#32), on T-SQL `LIKE` character classes kept in PostgreSQL (#31), on the dbt export on imported schemas and seed data under every constraint (#30), on computed columns as PostgreSQL generated columns (#29), on type, identity and sequence mappings to PostgreSQL (#28), on STATE.md and OUTSTANDING_ISSUES.md for the released v1.12.0 (#27), on the v1.12.0 release preparation (#26), on claims, a tested rollback to v1.11.1 and the records for v1.12.0 (#25), the engagement journey, the Verify control and the drift panel (#24), two silent-loss fixes and workspace members (#23), the drift report (#22), dictionary fields, a classification scale and per-field verification (#21), exported DDL applied to PostgreSQL and the data dictionary rebuilt (#20), keys, constraints and the saved-model journey (#19), SQL Server import and original type text (#18), the offline DDL import for Oracle, PostgreSQL and Snowflake (#17), the PostgreSQL and Snowflake fixtures (#16), the Oracle and SQL Server fixtures (#15) and records and CI hygiene (#14) |
+| `v1.15.1` | `826803c` | the latest release; tagged 2026-12-30 11:52 -05:00; published by the gated release workflow (run 52796181192: gate, backend and frontend images all green); verified on the published images (run 52797028837, below) |
+| `v1.15.0` | `633d175` | tagged 2026-12-29 10:28 -05:00, published by run 52552584840; superseded by v1.15.1, tag and images kept |
 | `v1.14.2` | `0f63b55` | tagged 2026-12-26 22:23 -05:00, published by run 52050225201; superseded by v1.15.0, tag and images kept |
 | `v1.14.1` | `37b33a3` | tagged 2026-12-26 15:59 -05:00, published by run 52007849043; superseded by v1.14.2, tag and images kept |
 | `v1.14.0` | `c682bde` | tagged 2026-12-26 09:23 -05:00, published by run 51960685182; superseded by v1.14.1, tag and images kept |
@@ -17,14 +18,21 @@ another document.*
 | `v1.12.0` | `d38d6ec` | tagged 2026-09-29 22:28 -04:00, published by run 36659993511; superseded by v1.13.0, tag and images kept |
 | `v1.11.1` | `e8d9ac1` | tagged 2026-09-29 (UTC), published by run 36516574170; superseded by v1.12.0, tag and images kept |
 | `v1.11.0` | `d5822f1` | tagged 2026-09-29 (UTC), published by run 36511971512; superseded by v1.11.1, tag and images kept |
-| `release/v1.15.1` | this branch | the v1.15.1 release preparation (below) |
+| `records/v1.15.1` | this branch | the records for the released v1.15.1 (below) |
+| `release/v1.15.1` | `7683040` | the v1.15.1 release preparation (#65, merged) |
 | `records/v1.15.0` | `4a58c4c` | the records for the released v1.15.0 (#64, merged) |
 | `release/v1.15.0` | `99b1305` | the v1.15.0 release preparation (#63, merged) |
 | `feat/sprint-11-step-4b` | `2ab0254` | the home page, the page that opens a decision, and plain answers when AI fails (#62, merged) |
 | `records/readme-development` | `4200295` | one sentence in the README on how ModelBox is developed (#61, merged) |
 | `feat/sprint-11-step-4a`, `feat/sprint-11-step-3`, `feat/sprint-11-step-2`, `fix/sprint-11-step-1b`, `fix/sprint-11-step-1`, `records/v1.14.2`, `fix/v1.14.2`, `records/v1.14.1`, `fix/v1.14.1`, `records/sales-readiness`, `release/v1.14.0-records`, `release/v1.14.0`, `release/v1.14.0-claims`, `sprint-10a/step-2-decision-ledger`, `sprint-10a/step-3-decision-api`, `sprint-10a/step-3b-domain-owner`, `sprint-10a/step-4-separation`, `sprint-10a/step-5-draft-labels`, `sprint-10a/step-6-mapping-approval`, `fix/worker-path`, `fix/provider-config`, `fix/job-provider`, `fix/polish`, `fix/export-dialect`, `scratch/rename-interactions`, `release/v1.13.0`, `sprint-9/step-5a1-money-measures`, `sprint-9/step-5a-claims-and-records`, `sprint-9/step-4-suggestions`, `sprint-9/step-3-mapping`, `sprint-9/step-2c-like-patterns`, `sprint-9/step-2b-dbt-export`, `sprint-9/step-1b-computed-columns`, `sprint-9/step-1a-type-mappings`, `sprint-9/step-0-state`, `release/v1.12.0`, `sprint-8/step-8a-claims-and-records`, `sprint-8/step-7-engagement-journey`, `sprint-8/step-6-members-and-fixes`, `sprint-8/step-5-drift-report`, `sprint-8/step-4b-dictionary-verification`, `sprint-8/step-4a-dictionary-export`, `sprint-8/step-3-journey`, `sprint-8/step-2b-sqlserver`, `sprint-8/step-2a-import-core`, `sprint-8/step-1-5-pg-snowflake-fixtures`, `sprint-8/step-1-export-fixtures`, `sprint-8/engagement-toolkit`, `sprint-7/secure-by-default`, `sprint-7/records`, `release/v1.11.0`, `fix/v1.11.1`, `sprint-7/close` | kept | the records cite their commits and runs |
 
-## In progress on this branch: the v1.15.1 release preparation
+## In progress on this branch: records for the released v1.15.1
+
+- **This file and OUTSTANDING_ISSUES.md** name v1.15.1 as the latest release.
+- **The release notes and the evidence index** give the published images' digests.
+- No change to the application.
+
+## The v1.15.1 release preparation (on `main`, #65)
 
 - **A forgotten password can be replaced on the server**, with `python -m app.cli
   reset-password` (`test_password_reset.py`, PL-042). It ends the account's open
@@ -39,7 +47,6 @@ another document.*
 - **One migration** since v1.15.0, 0037: `users.session_version`, and the audit action.
   The rollback test returns to v1.15.0. The restore test was run at 0037.
 - **Release checklist** checked for v1.15.1: no default model is deprecated.
-- Not tagged. The latest release is v1.15.0.
 
 ## Records for the released v1.15.0 (on `main`, #64)
 
@@ -674,17 +681,17 @@ Migration head: `0037_password_reset`.
 
 ## Versions
 
-- Latest tag on the remote: **`v1.15.0`**, at `633d175`.
-- Version stamp in the code: **1.15.1**, not released yet (`scripts/check_versions.py`: all version
+- Latest tag on the remote: **`v1.15.1`**, at `826803c`.
+- Version stamp in the code: **1.15.1** (`scripts/check_versions.py`: all version
   stamps agree).
 - Published images: `ghcr.io/emkwambe/modelbox-backend` and
-  `ghcr.io/emkwambe/modelbox-frontend`, `1.15.0` (also `1.15` and `latest`).
-  `1.14.2`, `1.14.1`, `1.14.0`, `1.13.0`, `1.12.0`, `1.11.1` and `1.11.0` remain published and are superseded.
+  `ghcr.io/emkwambe/modelbox-frontend`, `1.15.1` (also `1.15` and `latest`).
+  `1.15.0`, `1.14.2`, `1.14.1`, `1.14.0`, `1.13.0`, `1.12.0`, `1.11.1` and `1.11.0` remain published and are superseded.
 
 ## Status
 
 Not for deployment on a shared network before v1.11.0 (README, Status).
-v1.15.0 is the latest release, and the one to use. DeepSeek and Moonshot are not
+v1.15.1 is the latest release, and the one to use. DeepSeek and Moonshot are not
 in its router: to use either, add it with a model that provider offers (README
 "Adding a provider").
 
@@ -692,6 +699,14 @@ in its router: to use either, add it with a model that provider offers (README
 
 Sprint prompts, sprint plans and research documents moved out of this
 repository on 2026-09-28. Git history is unchanged.
+
+## What v1.15.1 ships
+
+The section above for #65: a password reset run on the server, one rule for a new
+password, Create account's own message when sign-up is closed, and the development
+account's published password accepted in development only. Upgrading runs migration
+0037 through the migrate service. Notes: `docs/RELEASE_NOTES_v1.15.1.md`. Index:
+`CHANGELOG.md`.
 
 ## What v1.15.0 ships
 
@@ -775,6 +790,19 @@ Notes: `docs/RELEASE_NOTES_v1.11.1.md`, `docs/RELEASE_NOTES_v1.11.0.md`
 `.github/workflows/verify-release.yml` runs the black-box suite against the
 images a release published, pulled on a runner that never built them, after
 every successful release and on demand.
+
+For v1.15.1 it ran on the release's completion (run 52797028837, on `main` at
+`826803c`, success). The images it ran have the digests release run 52796181192
+pushed:
+`modelbox-frontend@sha256:3fed959d26eba24cde3e37f680870605029b37d81119410b8f399ce4b9edd62d`
+and
+`modelbox-backend@sha256:4a626fd913b6d334865884e1dd4f10980e44a2165fd01a41f87d123d00395ba4`.
+Configuration A passed (1 test), B passed (16), the upgrade passed (1), the
+insecure profile had 11 passed and 5 expected failures, and C passed (5). The
+second job ran the evidence scenario on the same images by digest (44 checks
+passed) and recorded the demonstration on them; it keeps both with the run until
+2027-03-30. The rollback, its negative control and the journey are not part of this
+workflow; they ran on the release commit in CI run 52791000143.
 
 For v1.15.0 it ran on the release's completion (run 52553520364, on `main` at
 `633d175`, success). The images it ran have the digests release run 52552584840

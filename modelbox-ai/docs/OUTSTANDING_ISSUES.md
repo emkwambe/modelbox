@@ -1,8 +1,8 @@
 # Outstanding issues
 
-**As of 2026-12-29, on `main` at `633d175` (pull request #63).** The latest release
-is v1.15.0, tagged at that commit, published by the gated release run 52552584840
-and verified on the published images by Verify Release run 52553520364. "Releases
+**As of 2026-12-30, on `main` at `826803c` (pull request #65).** The latest release
+is v1.15.1, tagged at that commit, published by the gated release run 52796181192
+and verified on the published images by Verify Release run 52797028837. "Releases
 after v1.14.2" below means v1.15.0 and later. Companion to
 `BUILD_EVIDENCE_REVIEW.md`, which argues the evidence; this one is the list.
 The previous edition was written on 2026-09-03 on `sprint/6-product-experience`;

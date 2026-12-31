@@ -70,6 +70,19 @@ gives has 12 to 64 characters.
 If you still use the account `dev@modelbox.ai` on an appliance, give it a password of its
 own with `reset-password` after the upgrade. Its published one no longer signs in there.
 
+### The published images
+
+Both were published by the gated release workflow (run 52796181192) from the tagged
+commit, `826803c`, and are named here by digest, because a tag can move:
+
+```text
+ghcr.io/emkwambe/modelbox-backend@sha256:4a626fd913b6d334865884e1dd4f10980e44a2165fd01a41f87d123d00395ba4
+ghcr.io/emkwambe/modelbox-frontend@sha256:3fed959d26eba24cde3e37f680870605029b37d81119410b8f399ce4b9edd62d
+```
+
+Verify Release run 52797028837 pulled them on a machine that had not built them, ran
+the appliance's tests on them, and built the evidence pack from them.
+
 ## Rolling back to v1.15.0
 
 Tested in CI on every change (`tests/blackbox/test_rollback.py`): the database is
