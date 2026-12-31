@@ -258,6 +258,26 @@ settings in the provider's entry help with models that need them:
 OpenAI entry uses both. A provider that no task lists, in a region that is not on `MODELBOX_FALLTHROUGH_REGIONS`, is
 never used.
 
+## Known limitations
+
+**Four settings in `config/model_router.yaml` have no effect**, in v1.15.1 and
+earlier. No code reads them:
+
+- `default_fallback_enabled` does not turn fallback on or off.
+- `cost_optimization_mode` does not change routing, and `air_gapped` there does
+  not turn on air-gapped mode. Set `AIRGAPPED=true` in `.env` for that.
+- `airgapped_mode_env` does not change which variable turns on air-gapped mode.
+  It is always `AIRGAPPED`.
+- `enforce_zero_retention` asks nothing of a provider. Its own terms decide what
+  it keeps.
+
+**To keep a prompt from going on to a second cloud provider, set only one
+provider key.** Fallback tries only providers that are configured. The limit of
+this: a provider that names no key variable always counts as configured. As
+shipped that is `local_ollama`, a runtime on the appliance's own network, which
+the trainer tries after the cloud provider. More in the
+[Security FAQ](docs/SECURITY_FAQ.md#8-known-limitations).
+
 ## SQL dialects
 
 **Certified** — verified on every push by two independent dialect grammars, and
