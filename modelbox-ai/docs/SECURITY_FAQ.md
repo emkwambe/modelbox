@@ -359,12 +359,13 @@ claim as withdrawn.
 **Four settings in `config/model_router.yaml` have no effect.** No code reads them,
 in v1.15.1 and earlier, so changing one changes nothing:
 
-| Setting in the router file | What it suggests | What to use |
-| :-- | :-- | :-- |
-| `default_fallback_enabled` | Turning fallback to another provider on or off | Set only one provider key (below) |
-| `cost_optimization_mode` | A mode for every task, `air_gapped` among them | `AIRGAPPED=true` in `.env` for air-gapped mode |
-| `airgapped_mode_env` | Choosing which variable turns on air-gapped mode | The variable is always `AIRGAPPED` |
-| `enforce_zero_retention` | Asking providers to keep nothing | Nothing here: the provider's own terms decide (section 6) |
+- `default_fallback_enabled` does not turn fallback on or off.
+- `cost_optimization_mode` does not change routing, and `air_gapped` there does
+  not turn on air-gapped mode. Set `AIRGAPPED=true` in `.env` for that.
+- `airgapped_mode_env` does not change which variable turns on air-gapped mode.
+  It is always `AIRGAPPED`.
+- `enforce_zero_retention` asks nothing of a provider. Its own terms decide what
+  it keeps (section 6).
 
 **To keep a prompt from going on to a second cloud provider, set only one
 provider key.** Fallback tries only providers that are configured, and one that
