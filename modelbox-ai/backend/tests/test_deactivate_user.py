@@ -89,7 +89,8 @@ async def _events(session: AsyncSession, action: str) -> list[dict[str, Any]]:  
         rows = (await fresh.execute(text(
             "SELECT scope, actor_email, resource_id, detail FROM audit_event WHERE action = :a"), {"a": action}
         )).mappings().all()
-    return [{**r, "detail": r["detail"] if isinstance(r["detail"], dict) else json.loads(r["detail"])} for r in rows]
+    # SQLite gives the detail as text. PostgreSQL gives it decoded, and None for an event without one.
+    return [{**r, "detail": json.loads(r["detail"]) if isinstance(r["detail"], str) else r["detail"]} for r in rows]
 
 
 # --- What it ends, and what it does not bring back ------------------------------
