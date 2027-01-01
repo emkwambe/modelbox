@@ -592,6 +592,21 @@ jobs:
         if: ${{ !cancelled() }}
         run: docker compose -p modelbox-ai down -v --remove-orphans
 
+      - name: "Printed lines: the operator guide works as it is printed"
+        # docs/OPERATOR_GUIDE.md is read and its own lines are run: back up,
+        # restore, and restore a lost server. The lines v1.15.1 printed are run
+        # the same way and must fail (tests/blackbox/test_printed_guide.py).
+        if: ${{ !cancelled() }}
+        env:
+          BLACKBOX_PROFILE: hardened
+        run: |
+          $COMPOSE up -d
+          python -m pytest tests/blackbox -m printed -v --no-header -rA
+
+      - name: Stop the restored appliance
+        if: ${{ !cancelled() }}
+        run: docker compose -p modelbox-ai down -v --remove-orphans
+
       - name: "Insecure profile: each check covering a reintroduced weakness fails"
         # Strict expected failures (conftest): a weakened check that passes, or
         # that fails other than on its own check, turns this step red.
@@ -891,13 +906,21 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v7
+        with:
+          # The release scope is read against a tag, which needs the history.
+          fetch-depth: 0
 
       - name: Set up Python 3.11
         uses: actions/setup-python@v7
         with:
           python-version: "3.11"
 
+      - name: "Release scope: the product's own files are the last release's"
+        if: ${{ !cancelled() }}
+        run: python modelbox-ai/scripts/check_release_scope.py
+
       - name: Assert every version stamp agrees
+        if: ${{ !cancelled() }}
         # These disagreed four ways before v1.6.0 — package.json 1.2.0,
         # /health 1.2.0, compose tags v1.3.0, release notes v1.5.0.
         run: python modelbox-ai/scripts/check_versions.py

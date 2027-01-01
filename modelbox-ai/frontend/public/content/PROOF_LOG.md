@@ -2035,6 +2035,48 @@ outlives a reset, or if a password is found in a log, an output or the audit tra
 
 ---
 
+## PL-043 — A backup restores the appliance, by the commands the operator guide prints
+
+**Claim** (2026-12-31, for releases after v1.15.1): "The operator guide's backup and
+restore commands are tested as printed. A restored appliance has every record the backup
+held, people sign in and work on it, and a backup that is cut off is refused before
+anything is removed."
+
+**Evidence** (`tests/blackbox/test_printed_guide.py`, which reads
+`docs/OPERATOR_GUIDE.md` and runs its own lines on a running appliance):
+
+| Property | Test |
+| :-- | :-- |
+| Every command in the guide runs as printed, and none is left unrun | `test_the_operator_guide_works_as_printed` |
+| After a change, a restore brings back every table: the same rows, by count and by digest | the same test |
+| Two people sign in. One's new mapping is refused to its author, approved by the other, and exported | the same test |
+| The application's database account has the privileges it had, and cannot change or delete a row of any of the six ledgers | the same test |
+| A lost server, with no volume and no `.env`, is restored from the backup | the same test |
+| A backup that is cut off, changed, made with another key or from a later release reaches no command that removes anything | `test_a_restore_is_refused_before_anything_is_removed` |
+| Checking a backup changes nothing | `test_checking_a_backup_changes_nothing` |
+| A backup that does not finish leaves no folder | `test_a_backup_that_does_not_finish_leaves_nothing` |
+| A command that fails in the middle of a block is reported, and a block that cannot be accounted for is refused | `test_a_failure_in_the_middle_of_a_block_is_reported`, `test_a_block_the_runner_cannot_account_for_is_refused` |
+| The checks find what they look for | negative control `test_negative_control_the_commands_v1_15_1_printed_do_not_work` |
+
+**Honest limits:**
+
+* **Nothing schedules a backup or copies it off the server.** The operator does both.
+* **The database in the test is small.** The time to back up and restore grows with the
+  data, and is not measured.
+* **Tested on Linux only**, with Docker and its Compose plugin.
+* **A restore replaces the whole database.** One workspace or one model cannot be
+  restored alone, and what was recorded since the backup is lost.
+* **The backup folder holds the appliance's secrets, unencrypted.** Only file permissions
+  protect it.
+* **It does not hold model weights**, or synthesis jobs still waiting to run.
+
+**Verified:** 2026-12-31 · **Version:** after 1.15.1
+**Expires:** if a command in the guide is not run by the test, if a restored table differs
+from the one backed up, or if a refused restore changes anything.
+**Usable in:** security review, operator documentation.
+
+---
+
 ## Claims explicitly NOT yet provable
 
 Recorded so nobody reaches for them early. Each becomes an entry when its test

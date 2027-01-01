@@ -76,8 +76,8 @@ with a generated 64-character hex value for `JWT_SECRET`, `ENCRYPTION_KEY`,
 `POSTGRES_PASSWORD` and `MODELBOX_APP_DB_PASSWORD`, and prints only their
 names. It never overwrites an existing `.env`: a new `ENCRYPTION_KEY` would make
 every stored connection secret unreadable, and a new `POSTGRES_PASSWORD` would
-lock the appliance out of its own database. Keep `.env` with your backups (see
-`docs/AVAILABILITY.md`). When upgrading, `--add-missing` (`-AddMissing` in
+lock the appliance out of its own database. `scripts/backup.sh` keeps a copy of
+`.env` in each backup (see `docs/OPERATOR_GUIDE.md`). When upgrading, `--add-missing` (`-AddMissing` in
 PowerShell) adds only the secrets an existing `.env` lacks, and never changes
 one already there.
 

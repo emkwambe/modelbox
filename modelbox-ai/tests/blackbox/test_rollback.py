@@ -129,10 +129,10 @@ def _signed_off_decision(client: httpx.Client, world: World, owner: dict[str, st
     return path
 
 
-def _approved_mapping(client: httpx.Client, owner: dict[str, str], model: str) -> str:
-    """The model mapped to itself, every column, and approved under the exception."""
+def _mapped(client: httpx.Client, owner: dict[str, str], model: str, *, title: str = "HR to itself") -> str:
+    """The model mapped to itself, every column, and not yet approved."""
     made = _ok(client.post(f"/api/v1/model/{model}/mappings", headers=owner,
-                           json={"source_model_id": model, "title": "HR to itself"}), "creating a mapping", 201)
+                           json={"source_model_id": model, "title": title}), "creating a mapping", 201)
     path = f"/api/v1/mappings/{made['document']['document_id']}"
     entities = _ok(client.get(f"/api/v1/model/{model}", headers=owner), "reading the model", 200)["entities"]
     picks = [{"entity": e["entity_name"], "column": c["name"]} for e in entities for c in e["columns"]]
@@ -140,6 +140,12 @@ def _approved_mapping(client: httpx.Client, owner: dict[str, str], model: str) -
     for pick in picks:
         _ok(client.post(f"{path}/entries", headers=owner, json={"target": pick, "kind": "mapped", "sources": [pick]}),
             f"mapping {pick['entity']}.{pick['column']}", 201)
+    return path
+
+
+def _approved_mapping(client: httpx.Client, owner: dict[str, str], model: str) -> str:
+    """The same mapping, approved under the exception."""
+    path = _mapped(client, owner, model)
     approved = _ok(client.post(f"{path}/approve", headers=owner, json={"single_operator_exception": True}),
                    "approving the mapping", 200)
     assert approved["document"]["status"] == "approved", "fixture sanity: the mapping is approved"

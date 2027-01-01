@@ -1,7 +1,7 @@
 # Availability, backup and restore
 
 *The appliance's honest availability position (register G12). Written
-2026-09-02; restore last tested 2026-12-30. Every number here is either a measurement or a stated limitation —
+2026-09-02; restore last tested 2026-12-31. Every number here is either a measurement or a stated limitation —
 there are no targets in this document that nothing has been tested against.*
 
 **This is not a high-availability claim, and it is deliberately not written as
@@ -37,7 +37,7 @@ against.**
 | | |
 | :-- | :-- |
 | **Architecture** | Single node. No HA, no failover, no replica |
-| **RPO** — data you can lose | **Your backup interval.** The appliance takes no backups of its own; the operator schedules `pg_dump`. At the recommended nightly cadence, up to 24 hours |
+| **RPO** — data you can lose | **Your backup interval.** The appliance takes no backups of its own; the operator schedules them. At the recommended nightly cadence, up to 24 hours |
 | **RTO** — time to be running again | **Minutes, bounded by the restore and by your ability to obtain the images.** The verified restore below completes in well under a minute on a laptop against a small database; the honest constraint is image availability in an air-gapped estate, not the database |
 | **Failure modes not covered** | Host loss with no off-host backup. Volume corruption with no backup. A hardware failure during a synthesis job loses that job |
 
@@ -96,6 +96,11 @@ Windows host. Exit code 0.
 **What this run covers:** the database, its schema and its data. It does not
 start the rest of the appliance on the restored database.
 
+**What covers the rest:** `tests/blackbox/test_printed_guide.py` follows the operator
+guide on a running appliance. It backs up, restores, and compares every table; then two
+people sign in, and one approves the other's new mapping and exports it. It does the same
+for a lost server, with the database's volume and `.env` both gone (PL-043).
+
 Earlier results, each `RESTORE VERIFIED`: 2026-12-26 at revision
 `0034_synthesis_job_provider`, and 2026-09-02 at `0017_extend_roles`.
 
@@ -103,47 +108,23 @@ Earlier results, each `RESTORE VERIFIED`: 2026-12-26 at revision
 
 ## Operator runbook
 
-### Back up
+### Back up and restore
 
-```bash
-docker compose -f docker/docker-compose.appliance.yml exec -T postgres-db \
-  pg_dump -U modelbox -d modelbox_metadata > modelbox-$(date +%F).sql
-```
+**The procedure is in `docs/OPERATOR_GUIDE.md`.** Its commands are run as they are
+printed, on a running appliance, for every change to the product (PL-043).
 
-Nightly is the recommended cadence. **Store it off the host** — a backup on the
+**If you backed up with the commands this page printed up to v1.15.1, check those
+backups.** The backup command left out `--env-file .env`, so it stops before it reads the
+database and leaves an empty file. The restore commands named a volume that does not
+exist, `modelbox_pgdata`, so they do not replace the database. Look at the size of each
+backup file: one of 0 bytes holds nothing. Make a new backup with the guide. The guide and
+its two scripts come with releases after v1.15.1.
+
+Nightly is the recommended cadence. **Store every backup off the host**: one on the
 volume you are protecting against is not a backup.
 
-Three things the dump does *not* contain:
-
-- **`.env`, and `ENCRYPTION_KEY` above all.** Connection secrets are encrypted
-  with it. A database restored without the original key gives you every row and
-  no usable warehouse connection. Back up `.env` with the dump.
-- **Ollama model weights**, in air-gapped installs. They are re-pullable on a
-  connected host and are not re-pullable on the host that most needs them.
-- **The `modelbox_app` database role.** Roles belong to the Postgres cluster,
-  not the database, so a dump restored into a fresh volume has none, and the
-  dump's `GRANT ... TO modelbox_app` lines report errors during the restore.
-  That is expected: the `modelbox-migrate` service recreates the role and its
-  grants on the next start, before the backend connects.
-
-### Restore
-
-```bash
-docker compose --env-file .env -f docker/docker-compose.appliance.yml down
-docker volume rm modelbox_pgdata
-docker compose --env-file .env -f docker/docker-compose.appliance.yml up -d postgres-db
-docker compose --env-file .env -f docker/docker-compose.appliance.yml exec -T postgres-db \
-  psql -U modelbox -d modelbox_metadata < modelbox-2026-09-02.sql
-docker compose --env-file .env -f docker/docker-compose.appliance.yml up -d
-```
-
-Then verify the revision matches the release you are running:
-
-```bash
-docker compose -f docker/docker-compose.appliance.yml exec -T postgres-db \
-  psql -U modelbox -d modelbox_metadata -tAc \
-  "SELECT version_num FROM alembic_version"
-```
+A backup does not hold Ollama's model weights. In an air-gapped install, keep your own
+copy: they cannot be downloaded again on the host that most needs them.
 
 ### Recover an account
 
