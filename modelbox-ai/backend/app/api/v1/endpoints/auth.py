@@ -20,6 +20,7 @@ from app.api.v1.dependencies import (
     CurrentUserDep,
     SessionDep,
     forbid_api_key_principal,
+    registration_allowed,
     require_body_workspace_role,
     require_listed_workspaces,
     require_membership,
@@ -68,6 +69,7 @@ async def login_for_access_token(
 
     if (
         user is None
+        or not user.is_active
         or not user.hashed_password
         or not verify_password(form_data.password, user.hashed_password)
         or published_password_refused(form_data.username, form_data.password, config)
@@ -93,11 +95,6 @@ async def login_for_access_token(
         actor_email=user.email,
     )
     return Token(access_token=create_access_token(str(user.user_id), session_version=user.session_version))
-
-
-def registration_allowed(config: Settings) -> bool:
-    """Open self-registration: everywhere but production, or when enabled there."""
-    return config.environment != "production" or config.allow_registration
 
 
 @router.post(

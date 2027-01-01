@@ -1069,6 +1069,8 @@ AUDIT_ACTIONS: tuple[str, ...] = (
     # (v1.15.1, migration 0037). It has no actor: the host's operator ran it.
     "PASSWORD_RESET",
     "USER_CREATED",  # An account made by `python -m app.cli create-user` (v1.15.2, migration 0038).
+    "USER_DEACTIVATED",  # Closed by `python -m app.cli deactivate-user` (v1.15.2, migration 0039).
+    "USER_REACTIVATED",  # Opened again by `reactivate-user` (v1.15.2, migration 0039).
 )
 
 #: Outcomes. `DENIED` is separate from `FAILURE` on purpose: a refused

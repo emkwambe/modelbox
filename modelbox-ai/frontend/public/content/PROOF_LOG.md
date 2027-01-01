@@ -2052,7 +2052,7 @@ anything is removed."
 | Two people sign in. One's new mapping is refused to its author, approved by the other, and exported | the same test |
 | The application's database account has the privileges it had, and cannot change or delete a row of any of the six ledgers | the same test |
 | A lost server, with no volume and no `.env`, is restored from the backup | the same test |
-| When someone leaves, the guide's command ends their password, their open session and their API key, each of which worked before it | the same test |
+| When someone leaves, the guide's command ends their password, their open session and their API key, each of which worked before it, and a request for AI leaves no attempt in the egress ledger | the same test |
 | A backup that is cut off, changed, made with another key or from a later release reaches no command that removes anything | `test_a_restore_is_refused_before_anything_is_removed` |
 | Checking a backup changes nothing | `test_checking_a_backup_changes_nothing` |
 | A backup that does not finish leaves no folder | `test_a_backup_that_does_not_finish_leaves_nothing` |
@@ -2146,6 +2146,51 @@ and a real key):
 **Verified:** 2027-01-01 · **Version:** after 1.15.1
 **Expires:** if a member change made with a key has an event that does not name it.
 **Usable in:** security review.
+
+---
+
+## PL-046 — An account is deactivated on the server, and nothing of it works after that
+
+**Claim** (2027-01-01, for releases after v1.15.1): "Whoever controls the server can
+deactivate an account with one command. The person can then not sign in, their open sessions
+have ended, their API keys are revoked, and a request of theirs for AI reaches no provider.
+One command reactivates the account, without the old sessions and keys. Each is in the
+audit trail, or is not done."
+
+**Evidence** (`backend/tests/test_deactivate_user.py`, which runs the real commands and uses
+the account through the real routes; the AI provider is a fake that records each call):
+
+| Property | Test |
+| :-- | :-- |
+| The password, an open session and an API key each work before, and are refused after | `test_a_deactivated_account_has_no_way_in` |
+| A draft asked for with the session or the key calls the provider before, and does not after | `test_a_deactivated_person_triggers_no_provider_call` |
+| Reactivating brings back the password and the role, and neither the session nor the key | `test_reactivating_brings_back_the_password_and_neither_session_nor_key` |
+| A change that cannot be recorded is not made | `test_a_change_that_cannot_be_recorded_is_not_made` |
+| It says which workspaces are left with no active owner | `test_it_names_what_is_left_without_an_owner` |
+| No API route writes either event | `test_no_route_makes_either_event` |
+| SCIM ends and brings back the same | `test_scim_ends_and_brings_back_the_same` |
+| A person who signs in through an identity provider is refused once deactivated, and can come back | `test_an_identity_providers_person_can_come_back` |
+| Where sign-up is closed, a person in no workspace is given none, and is told whom to ask | `test_a_person_in_no_workspace_is_told_whom_to_ask` |
+
+On the running appliance, `test_the_operator_guide_works_as_printed` runs the guide's own
+lines for both, and checks the same ways in and the egress ledger.
+
+**Honest limits:**
+
+* **A draft asked for before the account was deactivated may still run.** It is already in
+  the queue, and the egress ledger records it.
+* **The name of who ran it is what was typed.** The appliance cannot know who is at the
+  server.
+* **Removing a person from a workspace does not deactivate their account.** They can still
+  sign in, and see no workspace they are not in.
+* **Reactivating brings back the roles the person had.** Someone has to check them.
+* **An identity provider's own token that has not expired works again once the account is
+  reactivated.** It is refused while the account is deactivated.
+
+**Verified:** 2027-01-01 · **Version:** after 1.15.1
+**Expires:** if a deactivated account can sign in, use a key or reach a provider, or if
+either command changes an account without its event.
+**Usable in:** security review, operator documentation.
 
 ---
 

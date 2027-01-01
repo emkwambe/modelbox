@@ -44,6 +44,7 @@ from sqlalchemy import delete, select
 
 from app.api.v1.dependencies import SessionDep
 from app.core.config import get_settings
+from app.core.security import end_password_sessions
 from app.models.metadata_store import ApiKey, User
 from app.services import audit_log
 
@@ -214,6 +215,7 @@ async def _deactivate(session: SessionDep, user: User) -> None:
     reactivated the account. Revoking makes the removal a removal.
     """
     user.is_active = False
+    end_password_sessions(user)
     await session.execute(delete(ApiKey).where(ApiKey.user_id == user.user_id))
     await session.flush()
     await audit_log.record(

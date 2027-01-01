@@ -7,7 +7,8 @@ the reader to set. What must hold, and is asserted from outside:
 * a second person is given an account, by a command that asks for their password
   at a terminal and does not show it;
 * when someone leaves, their password, their open session and their API key stop
-  working;
+  working, and nothing they ask for reaches an AI provider; when they come back,
+  the password works and the other two do not;
 * a backup is made, something changes afterwards, and the restore brings back
   every table exactly: the same rows, by count and by digest;
 * both people sign in, and a new mapping by one is approved by the other, whose
@@ -221,27 +222,49 @@ def _add_an_account(guide: Guide, terminal: Terminal, email: str = "approver@bla
 
 
 def _someone_leaves(client: httpx.Client, world: World, guide: Guide, terminal: Terminal) -> None:
-    """Their password, their open session and their API key each work, and then none does."""
+    """Every way in works, and a request for AI reaches a provider call; then none does. And back.
+
+    No provider is configured here. The tutor still tries the appliance's own local
+    runtime, which is not running, so each request leaves attempts in the ledger.
+    """
     leaver = _add_an_account(guide, terminal, "leaver@blackbox.test", "ADMIN")
     session = bearer(token(client, leaver.email, leaver.password))
     made = client.post("/api/v1/auth/api-keys", headers=session,
-                       json={"name": "a leaver's key", "workspace_id": world.workspace_a})
+                       json={"name": "a leaver's key", "workspace_id": world.workspace_a, "role_cap": "MEMBER"})
     assert made.status_code == 201, f"setup: the leaver's key got HTTP {made.status_code}: {made.text[:300]}"
     key = {"X-API-Key": remember_secret(made.json()["api_key"])}
+    lesson = client.post("/api/v1/trainer/assignments", headers=session, json={
+        "title": "T", "description": "D", "workspace_id": world.workspace_a, "expected_invariants": {}})
+    assert lesson.status_code == 201, f"setup: an assignment got HTTP {lesson.status_code}: {lesson.text[:300]}"
 
-    def refused() -> dict[str, int]:
+    def ways_in() -> dict[str, int]:
         return {"password": login(client, leaver.email, leaver.password).status_code,
                 "session": client.get("/api/v1/auth/me", headers=session).status_code,
                 "API key": client.get("/api/v1/auth/me", headers=key).status_code}
 
-    assert refused() == {"password": 200, "session": 200, "API key": 200}, f"setup: each works first: {refused()}"
-    printed = _follow(guide, terminal, "When someone leaves", LEAVER=leaver.email)
-    check("API keys of this account that still work: 0." in printed, f"what it printed: {printed[-400:]}")
-    check(refused() == {"password": 401, "session": 401, "API key": 401}, f"after the guide's command: {refused()}")
+    def ask_the_tutor(held: dict[str, str]) -> tuple[int, int]:
+        """What it answers, and how many attempts on a provider it left."""
+        count = "SELECT count(*) FROM egress_audit WHERE event = 'ATTEMPT';"
+        earlier = int(sql_ok(count))
+        answer = client.post("/api/v1/trainer/socratic/step", headers=held, timeout=180, json={
+            "assignment_id": lesson.json()["assignment_id"], "conversation_history": []})
+        return answer.status_code, int(sql_ok(count)) - earlier
 
-    removed = client.delete(f"/api/v1/workspaces/{world.workspace_a}/members/{leaver.user_id}",
-                            headers=bearer(token(client, world.owner.email, world.owner.password)))
-    check(removed.status_code == 204, f"removing the leaver from the workspace: HTTP {removed.status_code}")
+    assert ways_in() == {"password": 200, "session": 200, "API key": 200}, f"setup: each works first: {ways_in()}"
+    status, attempts = ask_the_tutor(session)
+    assert (status, attempts > 0) == (503, True), f"setup: the tutor tries a provider: HTTP {status}, {attempts}"
+
+    printed = _follow(guide, terminal, "When someone leaves", LEAVER=leaver.email, DEACTIVATED_BY="The guide's reader")
+    check("API keys of this account revoked: 1." in printed, f"what it printed: {printed[-400:]}")
+    check(ways_in() == {"password": 401, "session": 401, "API key": 401}, f"once deactivated: {ways_in()}")
+    asked = {"session": ask_the_tutor(session), "API key": ask_the_tutor(key)}
+    check(asked == {"session": (401, 0), "API key": (401, 0)}, f"asking for AI once deactivated: {asked}")
+
+    _follow(guide, terminal, "When someone comes back", RETURNING=leaver.email, REACTIVATED_BY="The guide's reader")
+    check(ways_in() == {"password": 200, "session": 401, "API key": 401}, f"once reactivated: {ways_in()}")
+    events = sql_ok("SELECT string_agg(action, ' ' ORDER BY occurred_at) FROM audit_event WHERE resource_id = :'id' "
+                    "AND action IN ('USER_DEACTIVATED', 'USER_REACTIVATED');", variables={"id": leaver.user_id})
+    check(events == "USER_DEACTIVATED USER_REACTIVATED", f"the audit trail holds {events!r}")
 
 
 def _is_as_it_was(client: httpx.Client, people: tuple[Account, ...], before: dict[str, str], privileges: str) -> None:

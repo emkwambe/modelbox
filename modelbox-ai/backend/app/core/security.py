@@ -10,13 +10,16 @@ from __future__ import annotations
 import datetime
 import hashlib
 import secrets
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import bcrypt
 from jose import JWTError, jwt
 
 from app.core.config import get_settings
 from app.schemas.data_model import PASSWORD_MAX_BYTES
+
+if TYPE_CHECKING:
+    from app.models.metadata_store import User
 
 # The account that a development seed creates (app.main), published here.
 DEV_ACCOUNT = ("dev@modelbox.ai", "password123")
@@ -65,6 +68,16 @@ def verify_password(password: str, hashed: str) -> bool:
 
 #: The claim that holds ``users.session_version`` as it was at sign-in.
 _SESSION_CLAIM = "session_version"
+
+
+def end_password_sessions(user: User) -> None:
+    """End every session this appliance opened for the account, for good.
+
+    An account with no password has only its identity provider's tokens. They
+    carry no version, so adding one would refuse every later one as well.
+    """
+    if user.hashed_password is not None:
+        user.session_version += 1
 
 
 def session_is_current(claims: dict[str, Any], current: int) -> bool:
