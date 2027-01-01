@@ -265,17 +265,17 @@ earlier. No code reads them:
 
 - `default_fallback_enabled` does not turn fallback on or off.
 - `cost_optimization_mode` does not change routing, and `air_gapped` there does
-  not turn on air-gapped mode. Set `AIRGAPPED=true` in `.env` for that.
+  not turn on air-gapped mode. Air-gapped behaviour is read from the environment
+  (`.env`), not from this file.
 - `airgapped_mode_env` does not change which variable turns on air-gapped mode.
-  It is always `AIRGAPPED`.
 - `enforce_zero_retention` asks nothing of a provider. Its own terms decide what
   it keeps.
 
 **To keep a prompt from going on to a second cloud provider, set only one
 provider key.** Fallback tries only providers that are configured. The limit of
 this: a provider that names no key variable always counts as configured. As
-shipped that is `local_ollama`, a runtime on the appliance's own network, which
-the trainer tries after the cloud provider. More in the
+shipped that is `local_ollama`, a local runtime that counts as configured because
+it names no key variable. The trainer tries it after the cloud provider. More in the
 [Security FAQ](docs/SECURITY_FAQ.md#8-known-limitations).
 
 ## SQL dialects

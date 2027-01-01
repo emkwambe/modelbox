@@ -361,9 +361,9 @@ in v1.15.1 and earlier, so changing one changes nothing:
 
 - `default_fallback_enabled` does not turn fallback on or off.
 - `cost_optimization_mode` does not change routing, and `air_gapped` there does
-  not turn on air-gapped mode. Set `AIRGAPPED=true` in `.env` for that.
+  not turn on air-gapped mode. Air-gapped behaviour is read from the environment
+  (`.env`), not from this file.
 - `airgapped_mode_env` does not change which variable turns on air-gapped mode.
-  It is always `AIRGAPPED`.
 - `enforce_zero_retention` asks nothing of a provider. Its own terms decide what
   it keeps (section 6).
 
@@ -372,8 +372,7 @@ provider key.** Fallback tries only providers that are configured, and one that
 names a key variable is configured only when that variable is set (PL-036).
 
 **The limit of that workaround:** a provider that names no key variable always
-counts as configured. As shipped, that is `local_ollama`, a runtime on the
-appliance's own network. The trainer tries it after the cloud provider, and any
-task whose chain lists it can use it. The same holds for a provider you add
-without `api_key_env`. `GET /health` lists the configured providers of each task,
-under `providers.tasks`, in the order they are tried.
+counts as configured. As shipped, that is `local_ollama`, a local runtime that
+counts as configured because it names no key variable. The trainer tries it after
+the cloud provider, and any task whose chain lists it can use it. The same holds
+for a provider you add without `api_key_env`.
