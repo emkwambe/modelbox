@@ -1,10 +1,11 @@
 """Rollback to the previous release: downgrade, then run its published images.
 
 The CI job starts this release's appliance (hardened) and runs this alone.
-Two migrations came after it. 0037 adds a column on ``users``, which its downgrade
+Three migrations came after it. 0037 adds a column on ``users``, which its downgrade
 drops, and the audit action ``PASSWORD_RESET``; 0038 adds the action
-``USER_CREATED``. Both actions stay admitted with every event. The test gives the database what a person would have made, and what a
-rollback must not touch:
+``USER_CREATED``, and 0039 ``USER_DEACTIVATED`` and ``USER_REACTIVATED``. Every action stays
+admitted with every event. The test gives the database what a person would have
+made, and what a rollback must not touch:
 
 * a blocking decision on an imported model, proposed, decided, cited evidence
   for, given a domain owner and signed off under a single-operator exception,
@@ -12,8 +13,9 @@ rollback must not touch:
   audit event;
 * a request to draft a model, refused because its text holds a row, which
   writes another;
-* an account whose password an operator reset, and one that an operator created,
-  which each write one that the previous release does not write;
+* an account whose password an operator reset, one that an operator created, and
+  one deactivated, reactivated and deactivated again, which each write events that
+  the previous release does not write;
 * a source-to-target mapping with every target column mapped, approved under
   the same exception;
 * a finished synthesis job that names its provider and the other it contacted.
@@ -75,13 +77,14 @@ _KEPT_TABLES = ("decisions", "decision_elements", *_LEDGERS, "mapping_documents"
 #: The audit actions that the test causes.
 _AUDITED = ("DECISION_OPENED", "DECISION_PROPOSED", "DECISION_RECORDED", "DECISION_CHANGED", "DECISION_SIGNED_OFF",
             "SEPARATION_EXCEPTION_RECORDED", "RECORDS_EXPORTED", "PROMPT_REFUSED", "PASSWORD_RESET",
-            "USER_CREATED")
+            "USER_CREATED", "USER_DEACTIVATED", "USER_REACTIVATED")
 #: Two of them that the owner reads in the workspace's trail. PASSWORD_RESET,
 #: which the previous release never writes, is in the appliance's.
 _READ_IN_THE_WORKSPACE = ("RECORDS_EXPORTED", "PROMPT_REFUSED")
 
 #: An account that the previous release has no command to make.
 _CREATED = "created-on-the-server@blackbox.test"
+_LEFT = "deactivated-on-the-server@blackbox.test"
 
 _JOB = """
 INSERT INTO synthesis_jobs (job_id, workspace_id, user_id, status, prompt, paradigm, result_model_id, provider,
@@ -186,10 +189,16 @@ def roll_back(client: httpx.Client, world: World, *, downgrade_options: tuple[st
                     "--email", world.viewer.email, input_text=new_password + "\n")
     assert reset.returncode == 0, f"setup: reset-password: {reset.stderr[-400:]}"
     mapping = _approved_mapping(client, owner, hr)
-    created = compose("exec", "-T", "modelbox-backend", "python", "-m", "app.cli", "create-user", "--email",
-                      _CREATED, "--role", "MEMBER", "--created-by", "The rollback test", "--workspace",
-                      world.workspace_a, input_text=new_password + "\n")
-    assert created.returncode == 0, f"setup: create-user: {created.stderr[-400:]}"
+    for email in (_CREATED, _LEFT):
+        created = compose("exec", "-T", "modelbox-backend", "python", "-m", "app.cli", "create-user", "--email",
+                          email, "--role", "MEMBER", "--created-by", "The rollback test", "--workspace",
+                          world.workspace_a, input_text=new_password + "\n")
+        assert created.returncode == 0, f"setup: create-user: {created.stderr[-400:]}"
+    for done in ("deactivated", "reactivated", "deactivated"):
+        command = f"{done.removesuffix('d')}-user"
+        changed = compose("exec", "-T", "modelbox-backend", "python", "-m", "app.cli", command, "--email", _LEFT,
+                          f"--{done}-by", "The rollback test")
+        assert changed.returncode == 0, f"setup: {command}: {changed.stderr[-400:]}"
     job = str(uuid.uuid4())
     sql_ok(_JOB, variables={"job": job, "ws": world.workspace_a, "user": world.owner.user_id, "model": hr})
 
@@ -256,11 +265,15 @@ def roll_back(client: httpx.Client, world: World, *, downgrade_options: tuple[st
     check(read == [world.viewer.user_id], f"v{PREVIOUS} reads the PASSWORD_RESET events as {read}")
     check(login(client, _CREATED, new_password).status_code == 200,
           f"v{PREVIOUS} does not sign in the account that was created on the server")
+    # That release gives a deactivated account a token, and then refuses every use of it.
+    left = login(client, _LEFT, new_password)
+    used = client.get("/api/v1/auth/me", headers=bearer(left.json().get("access_token", ""))).status_code
+    check(used == 401, f"v{PREVIOUS} lets a deactivated account in: HTTP {used}")
     creations = client.get("/api/v1/audit/events", headers=owner,
                            params={"workspace_id": world.workspace_a, "action": "USER_CREATED"})
     check(creations.status_code == 200, f"v{PREVIOUS} reading the audit trail: HTTP {creations.status_code}")
     read = [e["detail"]["account"] for e in creations.json()["events"]]
-    check(read == [_CREATED], f"v{PREVIOUS} reads the USER_CREATED events as {read}")
+    check(sorted(read) == [_CREATED, _LEFT], f"v{PREVIOUS} reads the USER_CREATED events as {read}")
     for action in _READ_IN_THE_WORKSPACE:
         read_audit = client.get("/api/v1/audit/events", headers=owner,
                                 params={"workspace_id": world.workspace_a, "action": action})

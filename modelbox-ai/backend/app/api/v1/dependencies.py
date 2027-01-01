@@ -22,6 +22,7 @@ from fastapi.security import (
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import Settings, get_settings
 from app.core.database import get_db_session, get_streaming_db_session
 from app.core.security import (
     TokenError,
@@ -244,13 +245,20 @@ async def require_membership(
     return member
 
 
+def registration_allowed(config: Settings) -> bool:
+    """Open self-registration: everywhere but production, or when enabled there."""
+    return config.environment != "production" or config.allow_registration
+
+
 async def resolve_user_workspace(
     session: AsyncSession, user: User, workspace_id: uuid.UUID | None
 ) -> uuid.UUID:
     """Resolve the workspace for a write op, enforcing/creating membership.
 
     If ``workspace_id`` is given, membership is required. Otherwise the user's
-    first workspace is used, or a personal one is created (as OWNER).
+    first workspace is used, or a personal one is created (as OWNER) where
+    people may register themselves. Where they may not, an owner or admin
+    decides who works in a workspace, and it is refused (403).
     """
     if workspace_id is not None:
         await require_membership(session, user.user_id, workspace_id)
@@ -265,6 +273,11 @@ async def resolve_user_workspace(
     ).scalar_one_or_none()
     if existing is not None:
         return existing.workspace_id
+    if not registration_allowed(get_settings()):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not in any workspace. Ask an owner or admin of one to add you.",
+        )
 
     workspace = Workspace(name=f"{user.email}'s Workspace")
     session.add(workspace)
@@ -566,7 +579,7 @@ def require_body_workspace_role(min_role: str):
     """The workspace named by the body's optional ``workspace_id``.
 
     Omitted means the key's workspace for an API key; otherwise the caller's
-    first workspace, or a new personal one where they are OWNER
+    first workspace, or a new personal one where sign-up is open
     (:func:`resolve_user_workspace`). The role is checked on whichever
     workspace results, so the default cannot bypass it.
     """

@@ -89,16 +89,18 @@ MODELS = "modelbox-ai/backend/app/models/metadata_store.py"
 
 
 def _without_the_allowed_line() -> tuple[str, str]:
-    """This repository's file as it was before its one allowed line, and that line."""
+    """This repository's file as it was before its allowed lines, and those lines."""
     source = (REPO / MODELS).read_text(encoding="utf-8")
-    [line] = [text for text in source.splitlines(keepends=True) if text.startswith('    "USER_CREATED",')]
-    return source.replace(line, ""), line
+    added = ('    "USER_CREATED",', '    "USER_DEACTIVATED",', '    "USER_REACTIVATED",')
+    lines = "".join(text for text in source.splitlines(keepends=True) if text.startswith(added))
+    assert source.count(lines) == 1 and lines.count("\n") == 3, "precondition: three lines, together"
+    return source.replace(lines, ""), lines
 
 
 @pytest.mark.parametrize(("change", "code"), [
     ("the allowed line", 0), ("another line", 1), ("the allowed line and another", 1),
     ("the allowed line in place of one", 1)])
-def test_one_line_is_allowed_in_the_models_and_nothing_else(repo: Path, change: str, code: int) -> None:
+def test_three_lines_are_allowed_in_the_models_and_nothing_else(repo: Path, change: str, code: int) -> None:
     before, line = _without_the_allowed_line()
     path = repo / MODELS
     path.parent.mkdir(parents=True)

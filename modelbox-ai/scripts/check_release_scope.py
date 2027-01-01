@@ -47,17 +47,26 @@ ALLOWED: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"modelbox-ai/frontend/public/content/[A-Z_]+\.md"),
      "a document the app serves, a copy of the one in docs/"),
     (re.compile(r"modelbox-ai/backend/app/cli\.py"),
-     "the operator's commands, run on the server: create-user"),
+     "the operator's commands, run on the server: create-user, deactivate-user, reactivate-user and "
+     "list-accounts-to-review"),
+    (re.compile(r"modelbox-ai/backend/app/(api/v1/endpoints/(auth|scim)|core/security)\.py"),
+     "a deactivated account does not sign in, and its sessions do not come back"),
+    (re.compile(r"modelbox-ai/backend/app/api/v1/dependencies\.py"),
+     "where sign-up is closed, a request makes nobody a workspace of their own"),
     (re.compile(r"modelbox-ai/backend/app/api/v1/endpoints/members\.py"),
      "the audit event of a member change names the API key that made it"),
     (re.compile(r"modelbox-ai/backend/alembic/versions/0038_user_created_action\.py"),
      "admits the audit action of create-user"),
+    (re.compile(r"modelbox-ai/backend/alembic/versions/0039_user_deactivated_actions\.py"),
+     "admits the audit actions of deactivate-user and reactivate-user"),
 )
 
 #: A file in which only these lines may be added, and none removed.
 ALLOWED_LINES = {
     "modelbox-ai/backend/app/models/metadata_store.py": [
         '    "USER_CREATED",  # An account made by `python -m app.cli create-user` (v1.15.2, migration 0038).',
+        '    "USER_DEACTIVATED",  # Closed by `python -m app.cli deactivate-user` (v1.15.2, migration 0039).',
+        '    "USER_REACTIVATED",  # Opened again by `reactivate-user` (v1.15.2, migration 0039).',
     ],
 }
 

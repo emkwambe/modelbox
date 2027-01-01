@@ -76,36 +76,106 @@ written, the account is not created.
 
 ## When someone leaves
 
-**Close their account here as well as removing them on the Members page.** Removing someone
-from a workspace ends their access to what it holds, but their account can still sign in.
+**Deactivate their account here.** Removing someone on the Members page ends their access to
+that workspace, but leaves their account open.
 
-Change the email to theirs.
+Change the two values to yours: the person's email and your own name.
 
 <!-- set: LEAVER -->
 ```bash
 LEAVER=leaver@example.com
 ```
 
+<!-- set: DEACTIVATED_BY -->
 ```bash
-od -An -tx1 -N32 /dev/urandom | tr -d ' \n' | \
-  docker compose --env-file .env -f docker/docker-compose.appliance.yml \
-  exec -T modelbox-backend python -m app.cli reset-password \
-  --email "$LEAVER" --revoke-api-keys
+DEACTIVATED_BY="Your name"
 ```
 
-This replaces their password with a random one that is not shown or kept, ends every
-session they have open, and revokes every API key of theirs. The last line it prints must
-say that no API key still works: `API keys of this account that still work: 0.` What they
-made and what is recorded about them stay.
+```bash
+docker compose --env-file .env -f docker/docker-compose.appliance.yml \
+  exec modelbox-backend python -m app.cli deactivate-user \
+  --email "$LEAVER" --deactivated-by "$DEACTIVATED_BY"
+```
 
-Then an owner or admin removes them from every workspace, on the Members page.
+They can no longer sign in. Every session they had open ends, and every API key of theirs
+is revoked. A draft they asked for just before may still finish. Their account, their
+workspaces and roles, what they made and what is recorded about them stay.
 
-**If they sign in through your identity provider,** the command refuses, because they have
-no password here. Disable them at the identity provider, and remove them from every
-workspace: their API keys then reach nothing in it.
+**If they sign in through your identity provider, run the same command.** It refuses their
+sign-ins here, also while the provider still accepts them, and revokes their API keys.
+Disabling them at the provider does not revoke the keys they made here, and neither does
+removing them from every workspace. If you use SCIM, your provider can do here what the
+command does.
 
-If they come back, `reset-password` gives the account a password again
-(`docs/AVAILABILITY.md`, "Recover an account").
+If a workspace is left with no active owner, or the person was the appliance's owner, the
+command says so.
+
+**What it records:** one audit event, `USER_DEACTIVATED`, with the account, the time, how many
+API keys were revoked and the name you gave, which is not checked. The appliance's owner reads
+it with sign-ins, at `GET /api/v1/audit/appliance-events`. If the event cannot be written,
+nothing is changed.
+
+## When someone comes back
+
+Change the two values to yours.
+
+<!-- set: RETURNING -->
+```bash
+RETURNING=leaver@example.com
+```
+
+<!-- set: REACTIVATED_BY -->
+```bash
+REACTIVATED_BY="Your name"
+```
+
+```bash
+docker compose --env-file .env -f docker/docker-compose.appliance.yml \
+  exec modelbox-backend python -m app.cli reactivate-user \
+  --email "$RETURNING" --reactivated-by "$REACTIVATED_BY"
+```
+
+Their password works again, with the workspaces and roles they had: check those on the
+Members page. Their old sessions and API keys do not come back. If the password may be known
+to someone else, replace it with `reset-password` (`docs/AVAILABILITY.md`, "Recover an
+account"). It records `USER_REACTIVATED` in the same way.
+
+## Look for accounts to close
+
+**Do this once after upgrading from v1.15.1 or earlier,** and whenever you check who has
+access. Removing someone on the Members page leaves their account open, and this finds
+those that were never closed.
+
+```bash
+docker compose --env-file .env -f docker/docker-compose.appliance.yml \
+  exec modelbox-backend python -m app.cli list-accounts-to-review
+```
+
+It changes nothing. It lists each active account that shares no workspace with another
+active account:
+
+<!-- example: what it prints for one account -->
+```text
+Active accounts in no shared workspace: 1.
+
+leaver@example.com
+  Workspaces: leaver@example.com's Workspace (OWNER, other members: 0)
+  Account made: 2026-11-03 08:15 UTC
+  Last sign-in: 2026-12-18 16:40 UTC
+  API keys that still work: 1, last used 2026-12-19 02:00 UTC
+```
+
+**Deactivate each one that should be gone,** as in "When someone leaves". Being listed does
+not mean that an account should be closed: someone who has not been added to a workspace yet
+is listed, and so is an owner who works alone.
+
+- A workspace that sign-up, or someone's first request, made for one person counts as their
+  own, also when others are in it.
+- A key that still works is one that has not expired or been revoked.
+- For someone who signs in through your identity provider, the last sign-in is not recorded
+  here. Ask the provider.
+- Someone who has left but is still in a shared workspace is not listed: look on the Members
+  page.
 
 ## Back up
 

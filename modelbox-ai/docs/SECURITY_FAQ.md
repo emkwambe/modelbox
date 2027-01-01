@@ -277,6 +277,13 @@ or JSON (PL-031, PL-039):
   password and a role. The audit trail records the account, its role, the time and the
   name the operator gave. That name is not checked, because the appliance cannot know
   who is at the host. The command does not make an OWNER.
+- **When someone leaves, their account is deactivated on the server (PL-046)**, after
+  v1.15.1, or through SCIM. They cannot sign in, their open sessions end and their API
+  keys are revoked, also if they sign in through an identity provider. Removing them from
+  a workspace ends their access to it, and does not deactivate the account. One command
+  lists the active accounts that share no workspace with another.
+- **Where sign-up is closed, nobody is given a workspace of their own (PL-046)**, after
+  v1.15.1. Someone in no workspace is told to ask an owner or admin.
 - **The audit event of a member change names the API key that made it, if one did
   (PL-045)**, beside the person the key belongs to, after v1.15.1. Earlier events do not
   say whether a key was used.

@@ -22,7 +22,7 @@ from tests.test_init_env import _interpreter
 
 ROOT = Path(__file__).resolve().parents[2]
 KEY = "5e" * 32
-REVISION = "0038_user_created_action"
+REVISION = "0039_user_deactivated_actions"
 DUMP = (
     "-- PostgreSQL database dump\n\n"
     "COPY public.alembic_version (version_num) FROM stdin;\n"

@@ -36,6 +36,26 @@ identity provider (`docs/OPERATOR_GUIDE.md`, "Add an account").
   recorded as stated and not checked: the appliance cannot know who is at the host.
   No API key can run this, and the event says that it was run on the server.
 
+**deactivate-user** closes an account when someone leaves, and **reactivate-user**
+opens it again (`docs/OPERATOR_GUIDE.md`, "When someone leaves").
+
+* Deactivating blocks sign-in, ends every open session and revokes every API key.
+  The account, its memberships and what it made stay.
+* Reactivating brings back neither a session nor a key. A password works as before.
+* `USER_DEACTIVATED` and `USER_REACTIVATED` are committed with the change, or neither
+  is. Who ran it is recorded as stated and not checked, as for `create-user`.
+* An account that signs in through an identity provider is closed in the same way.
+
+**list-accounts-to-review** prints each active account that is in no workspace it
+shares with another active account, and changes nothing (`docs/OPERATOR_GUIDE.md`,
+"Look for accounts to close"). Up to v1.15.1, removing someone from their last
+workspace left such an account.
+
+* A workspace made for one account by sign-up, or by its first request, counts as
+  that account's own, also once someone else is in it.
+* It says when the person last signed in, and how many of their API keys still work.
+  A sign-in through an identity provider is not recorded after the first.
+
 **reset-password** replaces the forgotten password of an account that exists.
 No API route and no page does this: whoever controls the host does, here
 (`docs/AVAILABILITY.md`, "Recover an account").
@@ -53,15 +73,17 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import datetime
 import getpass
 import sys
+import uuid
 from collections.abc import Callable, Sequence
 
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import hash_password
+from app.core.security import end_password_sessions, hash_password
 from app.models.metadata_store import (
     ApiKey,
     AuditEvent,
@@ -134,11 +156,11 @@ CREATABLE_ROLES = ("VIEWER", "MEMBER", "APPROVER", "ADMIN")
 _EMAIL_MAX, _STATED_NAME_MAX = 255, 120
 
 
-def _stated_name(created_by: str) -> str:
-    name = created_by.strip()
+def _stated_name(given: str, option: str = "--created-by", doing: str = "creating") -> str:
+    name = given.strip()
     if not name or len(name) > _STATED_NAME_MAX or not name.isprintable():
         raise CreateOwnerRefused(
-            f"--created-by must name who is creating the account, in 1 to {_STATED_NAME_MAX} characters. "
+            f"{option} must name who is {doing} the account, in 1 to {_STATED_NAME_MAX} characters. "
             "Nothing was changed.")
     return name
 
@@ -214,9 +236,10 @@ async def create_user(
 
 
 async def appliance_owner_exists(session: AsyncSession) -> bool:
-    """True if any account already holds the appliance-owner flag."""
+    """True if an active account holds the appliance-owner flag."""
     row = (
-        await session.execute(select(User).where(User.is_appliance_owner.is_(True)).limit(1))
+        await session.execute(
+            select(User).where(User.is_appliance_owner.is_(True), User.is_active.is_(True)).limit(1))
     ).scalar_one_or_none()
     return row is not None
 
@@ -252,13 +275,169 @@ async def designate_appliance_owner(session: AsyncSession, email: str) -> User:
     return user
 
 
-async def resettable_account(session: AsyncSession, email: str) -> User:
-    """The account a new password would open, locked until the transaction ends, or refuse."""
+async def _account_of(session: AsyncSession, email: str) -> User:
+    """The account, locked until the transaction ends, or refuse."""
     user = (
         await session.execute(select(User).where(User.email == email).with_for_update())
     ).scalar_one_or_none()
     if user is None:
         raise CreateOwnerRefused(f"No account for {email}. Nothing was changed.")
+    return user
+
+
+async def _left_without_an_owner(session: AsyncSession, user: User) -> list[str]:
+    """The workspaces this account owns in which no other owner is active."""
+    rows = (await session.execute(
+        select(Workspace.workspace_id, Workspace.name, WorkspaceMember.user_id)
+        .join(WorkspaceMember, WorkspaceMember.workspace_id == Workspace.workspace_id)
+        .join(User, User.user_id == WorkspaceMember.user_id)
+        .where(WorkspaceMember.role == "OWNER", or_(User.is_active.is_(True), User.user_id == user.user_id))
+        .order_by(Workspace.name)
+    )).all()
+    owners: dict[tuple[str, str], set[str]] = {}
+    for workspace_id, name, user_id in rows:
+        owners.setdefault((str(workspace_id), name), set()).add(str(user_id))
+    return [name for (_, name), who in owners.items() if who == {str(user.user_id)}]
+
+
+def _account_event(action: str, user: User, command: str, by: str, said: str, **more: object) -> AuditEvent:
+    """Appliance scope, as SCIM's is: an account may be in several workspaces, or in none."""
+    return AuditEvent(
+        action=action, outcome="SUCCESS", scope="appliance", resource_type="user", resource_id=str(user.user_id),
+        detail={"account": user.email, "via": command, "credential": "server_command",
+                by: said, f"{by}_checked": False, **more})
+
+
+async def deactivate_user(session: AsyncSession, email: str, deactivated_by: str) -> tuple[User, int, list[str]]:
+    """Close an account, or refuse. Returns it, how many API keys were revoked,
+    and the workspaces left with no active owner.
+
+    The event is committed with the change, or neither is, as for `create_user`.
+    """
+    said = _stated_name(deactivated_by, "--deactivated-by", "deactivating")
+    user = await _account_of(session, email)
+    if not user.is_active:
+        raise CreateOwnerRefused(f"{email} is already deactivated. Nothing was changed.")
+    alone = await _left_without_an_owner(session, user)
+    user.is_active = False
+    end_password_sessions(user)
+    gone = delete(ApiKey).where(ApiKey.user_id == user.user_id).returning(ApiKey.api_key_id)
+    revoked = len((await session.execute(gone)).all())
+    session.add(_account_event("USER_DEACTIVATED", user, "deactivate-user", "deactivated_by", said,
+                               api_keys_revoked=revoked))
+    await session.commit()
+    return user, revoked, alone
+
+
+async def reactivate_user(session: AsyncSession, email: str, reactivated_by: str) -> User:
+    """Open a deactivated account again, or refuse. No session or API key comes back."""
+    said = _stated_name(reactivated_by, "--reactivated-by", "reactivating")
+    user = await _account_of(session, email)
+    if user.is_active:
+        raise CreateOwnerRefused(f"{email} is not deactivated. Nothing was changed.")
+    user.is_active = True
+    session.add(_account_event("USER_REACTIVATED", user, "reactivate-user", "reactivated_by", said))
+    await session.commit()
+    return user
+
+
+async def _run_activation(args: argparse.Namespace, session_factory: Callable[[], AsyncSession]) -> int:
+    """`deactivate-user` and `reactivate-user`."""
+    try:
+        async with session_factory() as session:
+            if args.command == "reactivate-user":
+                user = await reactivate_user(session, args.email, args.reactivated_by)
+                print(f"Reactivated {user.email}. Its workspaces and roles are as they were. Its API keys stay revoked.")
+                return 0
+            user, revoked, alone = await deactivate_user(session, args.email, args.deactivated_by)
+    except SQLAlchemyError as exc:
+        # Its message can quote the statement's values, so only its type is shown.
+        print(f"{args.command} failed: the database did not accept the change ({type(exc).__name__}).",
+              file=sys.stderr)
+        return 1
+    print(f"Deactivated {user.email}. It cannot sign in, and every open session has ended.")
+    print(f"API keys of this account revoked: {revoked}.")
+    if alone:
+        print(f"Workspaces left with no active owner: {', '.join(alone)}.")
+    if user.is_appliance_owner:
+        print("This was the appliance owner. Name another with designate-appliance-owner.")
+    return 0
+
+
+def _shown(text: str) -> str:
+    """Text that someone else chose, without what a terminal would act on."""
+    return "".join(c if c.isprintable() else "?" for c in text)
+
+
+def _utc(when: datetime.datetime) -> str:
+    if when.tzinfo is not None:  # SQLite returns naive datetimes, in UTC
+        when = when.astimezone(datetime.timezone.utc)
+    return f"{when:%Y-%m-%d %H:%M} UTC"
+
+
+def _made_for_one(workspace: str) -> bool:
+    """Whether sign-up, or an account's first request, made the workspace: both name it
+    after the account's email, and nothing renames a workspace."""
+    return "@" in workspace and workspace.endswith("'s Workspace")
+
+
+async def accounts_to_review(session: AsyncSession) -> list[list[str]]:
+    """Each active account in no workspace that it shares, as the lines to print."""
+    members: dict[uuid.UUID, tuple[str, dict[uuid.UUID, str]]] = {}
+    for workspace_id, name, user_id, role in (await session.execute(
+        select(Workspace.workspace_id, Workspace.name, WorkspaceMember.user_id, WorkspaceMember.role)
+        .join(WorkspaceMember, WorkspaceMember.workspace_id == Workspace.workspace_id)
+        .join(User, User.user_id == WorkspaceMember.user_id)
+        .where(User.is_active.is_(True))
+        .order_by(Workspace.name, Workspace.workspace_id)
+    )).all():
+        members.setdefault(workspace_id, (name, {}))[1][user_id] = role
+    signed_in = {user_id: when for user_id, when in (await session.execute(
+        select(AuditEvent.actor_user_id, func.max(AuditEvent.occurred_at))
+        .where(AuditEvent.action == "AUTH_LOGIN").group_by(AuditEvent.actor_user_id)
+    )).all()}
+    keys = {user_id: (count, used) for user_id, count, used in (await session.execute(
+        select(ApiKey.user_id, func.count(), func.max(ApiKey.last_used_at))
+        .where(or_(ApiKey.expires_at.is_(None), ApiKey.expires_at > func.current_timestamp()))
+        .group_by(ApiKey.user_id)
+    )).all()}
+
+    found = []
+    for user in (await session.execute(
+            select(User).where(User.is_active.is_(True)).order_by(User.email))).scalars():
+        theirs = [(name, who) for name, who in members.values() if user.user_id in who]
+        if any(len(who) > 1 and not _made_for_one(name) for name, who in theirs):
+            continue
+        places = "; ".join(f"{_shown(name)} ({who[user.user_id]}, other members: {len(who) - 1})"
+                           for name, who in theirs)
+        when = signed_in.get(user.user_id)
+        last = _utc(when) if when else "none recorded"
+        if user.hashed_password is None:
+            last = "not recorded here: they sign in through an identity provider"
+        count, used = keys.get(user.user_id, (0, None))
+        found.append([
+            _shown(user.email) + (" (the appliance's owner)" if user.is_appliance_owner else ""),
+            f"  Workspaces: {places or 'none'}",
+            f"  Account made: {_utc(user.created_at)}",
+            f"  Last sign-in: {last}",
+            f"  API keys that still work: {count}" + (f", last used {_utc(used)}" if used else ""),
+        ])
+    return found
+
+
+async def _run_review(session_factory: Callable[[], AsyncSession]) -> int:
+    """`list-accounts-to-review`."""
+    async with session_factory() as session:
+        found = await accounts_to_review(session)
+    print(f"Active accounts in no shared workspace: {len(found)}.")
+    for account in found:
+        print("\n" + "\n".join(account))
+    return 0
+
+
+async def resettable_account(session: AsyncSession, email: str) -> User:
+    """The account a new password would open, locked until the transaction ends, or refuse."""
+    user = await _account_of(session, email)
     if user.hashed_password is None:
         raise CreateOwnerRefused(
             f"{email} signs in through an identity provider and has no password here. Nothing was changed."
@@ -409,6 +588,19 @@ def _parser() -> argparse.ArgumentParser:
     )
     create.add_argument(
         "--workspace", help="The workspace's name or id. Needed only if there is more than one.")
+    for name, done, what in (
+        ("deactivate-user", "deactivated", "Close an account: no sign-in, no open session, no API key."),
+        ("reactivate-user", "reactivated", "Open a deactivated account again, without its old sessions and keys."),
+    ):
+        change = commands.add_parser(name, help=what)
+        change.add_argument("--email", required=True)
+        change.add_argument(
+            f"--{done}-by", required=True,
+            help="Who is doing it. Recorded in the audit trail as stated, and not checked.")
+    commands.add_parser(
+        "list-accounts-to-review",
+        help="Print each active account that shares no workspace with another. Changes nothing.",
+    )
     reset = commands.add_parser(
         "reset-password",
         help="Replace an account's password, read from standard input or asked for twice, "
@@ -435,6 +627,10 @@ async def run(argv: Sequence[str] | None, session_factory: Callable[[], AsyncSes
             return await _run_reset(args.email, args.revoke_api_keys, session_factory)
         if args.command == "create-user":
             return await _run_create_user(args, session_factory)
+        if args.command in ("deactivate-user", "reactivate-user"):
+            return await _run_activation(args, session_factory)
+        if args.command == "list-accounts-to-review":
+            return await _run_review(session_factory)
         async with session_factory() as session:
             if args.command == "designate-appliance-owner":
                 user = await designate_appliance_owner(session, args.email)
