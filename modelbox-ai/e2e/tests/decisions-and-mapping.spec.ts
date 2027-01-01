@@ -111,12 +111,16 @@ test('a decision signed off by a second person, and a mapping approved, lapsed a
   let target = '';
   let mapping = '';
 
-  await test.step('the owner adds an approver, who signs in', async () => {
+  await test.step('the owner removes a member, and adds them back as an approver, who signs in', async () => {
     await owner.goto('/settings/members');
+    const role = owner.getByLabel(`Role of ${APPROVER}`);
+    await expect(role).toHaveValue('MEMBER');
+    await owner.getByRole('listitem').filter({ has: role }).getByRole('button', { name: 'Remove' }).click();
+    await expect(role).toHaveCount(0);
     await owner.getByLabel('Email of the user to add').fill(APPROVER);
     await owner.getByLabel('Role for the new member').selectOption('APPROVER');
     await owner.getByRole('button', { name: 'Add member' }).click();
-    await expect(owner.getByLabel(`Role of ${APPROVER}`)).toHaveValue('APPROVER');
+    await expect(role).toHaveValue('APPROVER');
     await signIn(approver, APPROVER);
     await expect(approver.getByLabel('Active workspace')).toContainText('APPROVER');
     source = await importModel(owner, 'Shop', SOURCE);
