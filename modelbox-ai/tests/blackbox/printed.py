@@ -18,6 +18,9 @@ be added to a guide without being run.
 **A command that fails is reported even in the middle of a block**, where the
 shell goes on to the next one: an ERR trap records each, with its status. A
 block reads nothing from standard input, and a pipe fails if any part of it does.
+
+**A command that asks a question is run at a terminal**, if the test gives answers:
+each is typed when its question has appeared, and one that is never asked fails.
 """
 
 from __future__ import annotations
@@ -28,6 +31,7 @@ import shlex
 import shutil
 import subprocess
 import threading
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Self
@@ -124,6 +128,44 @@ def find_bash() -> str | None:
     return None
 
 
+def _open_terminal(output: Path, answers: Sequence[tuple[str, str]]) -> tuple[str, Callable[[], list[str]]]:
+    """A terminal that types each answer when its question appears, and keeps
+    what is shown in ``output``. Returns its name, and what to call at the end,
+    which returns the questions that never came."""
+    import pty  # not on Windows
+
+    ours, theirs = pty.openpty()
+    waiting = list(answers)
+
+    def serve() -> None:
+        shown = b""
+        with output.open("wb") as kept:
+            while True:
+                try:
+                    read = os.read(ours, 4096)
+                except OSError:  # the other side has closed
+                    return
+                if not read:
+                    return
+                kept.write(read)
+                kept.flush()
+                shown += read
+                if waiting and waiting[0][0].encode() in shown:
+                    shown = b""
+                    os.write(ours, waiting.pop(0)[1].encode() + b"\n")
+
+    reader = threading.Thread(target=serve, daemon=True)
+    reader.start()
+
+    def finish() -> list[str]:
+        os.close(theirs)
+        reader.join(timeout=10)
+        os.close(ours)
+        return [question for question, _ in waiting]
+
+    return os.ttyname(theirs), finish
+
+
 class Terminal:
     """One shell that stays open, so a variable or a `cd` holds for later blocks."""
 
@@ -149,8 +191,9 @@ class Terminal:
         self._shell.stdin.write(line + "\n")
         self._shell.stdin.flush()
 
-    def run(self, block: Block, value: str | None = None) -> Result:
-        """Run one block. ``value`` replaces what a ``set`` block assigns."""
+    def run(self, block: Block, value: str | None = None, answers: Sequence[tuple[str, str]] = ()) -> Result:
+        """Run one block. ``value`` replaces what a ``set`` block assigns, and
+        ``answers`` are typed, each after the question it goes with."""
         if block.example is not None:
             raise GuideError(f"{block} is an example, and is not run")
         if value is not None and block.sets is None:
@@ -163,11 +206,18 @@ class Terminal:
         command = f"source {self._path(script)}"
         killer = threading.Timer(self._timeout, self._shell.kill)
         killer.start()
+        unasked: list[str] = []
         try:
-            self._send(f"{command} < /dev/null > {self._path(output)} 2>&1")
+            if answers:
+                name, finish = _open_terminal(output, answers)
+                self._send(f"{command} < {name} > {name} 2>&1")
+            else:
+                self._send(f"{command} < /dev/null > {self._path(output)} 2>&1")
             self._send("echo finished")
             assert self._shell.stdout is not None
             finished = self._shell.stdout.readline().strip() == "finished"
+            if answers:
+                unasked = finish()
         finally:
             killer.cancel()
         printed = output.read_text(encoding="utf-8", errors="replace") if output.exists() else ""
@@ -178,6 +228,7 @@ class Terminal:
         failures = [Failure(int(status), what) for status, what in records if not what.startswith(command)]
         if records and not failures:
             failures = [Failure(int(records[0][0]), "the block could not be read")]
+        failures += [Failure(-1, f"never asked: {question!r}") for question in unasked]
         return Result(block, printed, failures)
 
     def close(self) -> None:
@@ -211,15 +262,20 @@ class Guide:
             raise GuideError(f"the guide has no command under {heading!r}")
         return found
 
-    def follow(self, terminal: Terminal, heading: str, values: dict[str, str] | None = None) -> list[Result]:
-        """Run every block of a section, in order, whether or not one fails."""
+    def follow(self, terminal: Terminal, heading: str, values: dict[str, str] | None = None,
+               answers: Sequence[tuple[str, str]] = ()) -> list[Result]:
+        """Run every block of a section, in order, whether or not one fails.
+        ``answers`` go to the section's one command that is not a value to set."""
         blocks, given = self.section(heading), dict(values or {})
         unknown = sorted(set(given) - {b.sets for b in blocks if b.sets})
         if unknown:
             raise GuideError(f"{heading!r} does not ask the reader to set {', '.join(unknown)}")
+        if answers and len([b for b in blocks if b.sets is None]) != 1:
+            raise GuideError(f"{heading!r} has more than one command, so it is not clear which one asks")
         results = []
         for block in blocks:
-            results.append(terminal.run(block, given.get(block.sets) if block.sets else None))
+            results.append(terminal.run(block, given.get(block.sets)) if block.sets
+                           else terminal.run(block, answers=answers))
             self._run.add(block.line)
         return results
 

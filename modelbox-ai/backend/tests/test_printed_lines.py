@@ -8,6 +8,7 @@ The guides themselves run against a live appliance, in `tests/blackbox`.
 from __future__ import annotations
 
 import importlib.util
+import os
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -85,6 +86,21 @@ def test_a_block_that_ends_the_shell_is_reported(tmp_path: Path) -> None:
 def test_a_block_that_waits_for_an_answer_gets_none(tmp_path: Path) -> None:
     [result] = _follow(tmp_path, "# Do it\n\n```bash\nread -r answer\n```\n")
     assert len(result.failures) == 1
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no pseudo-terminal; CI runs this on Linux")
+def test_a_command_that_asks_is_answered_at_a_terminal(tmp_path: Path) -> None:
+    text = ("# Do it\n\n```bash\ntest -t 0 && test -t 1\nread -r -s -p 'Name: ' one\nread -r -s -p 'Again: ' two\n"
+            "echo \"$one and $two\"\n```\n")
+    [result] = _follow(tmp_path, text, answers=[("Name: ", "first"), ("Again: ", "second")])
+    assert result.failures == []
+    assert result.output.endswith("first and second\n")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no pseudo-terminal; CI runs this on Linux")
+def test_an_answer_to_a_question_that_never_comes_fails(tmp_path: Path) -> None:
+    [result] = _follow(tmp_path, "# Do it\n\n```bash\necho nothing to ask\n```\n", answers=[("Name: ", "first")])
+    assert [f.command for f in result.failures] == ["never asked: 'Name: '"]
 
 
 def test_a_reader_sets_a_value_and_nothing_else(tmp_path: Path) -> None:

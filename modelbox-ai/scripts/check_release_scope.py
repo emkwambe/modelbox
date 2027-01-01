@@ -46,7 +46,20 @@ PROTECTED = (
 ALLOWED: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"modelbox-ai/frontend/public/content/[A-Z_]+\.md"),
      "a document the app serves, a copy of the one in docs/"),
+    (re.compile(r"modelbox-ai/backend/app/cli\.py"),
+     "the operator's commands, run on the server: create-user"),
+    (re.compile(r"modelbox-ai/backend/app/api/v1/endpoints/members\.py"),
+     "the audit event of a member change names the API key that made it"),
+    (re.compile(r"modelbox-ai/backend/alembic/versions/0038_user_created_action\.py"),
+     "admits the audit action of create-user"),
 )
+
+#: A file in which only these lines may be added, and none removed.
+ALLOWED_LINES = {
+    "modelbox-ai/backend/app/models/metadata_store.py": [
+        '    "USER_CREATED",  # An account made by `python -m app.cli create-user` (v1.15.2, migration 0038).',
+    ],
+}
 
 
 class CannotCompare(Exception):
@@ -71,8 +84,20 @@ def missing_parts(repo: Path, base: str) -> list[str]:
     return [part for part in PROTECTED if not _git(repo, "ls-tree", "--name-only", base, "--", part.rstrip("/"))]
 
 
-def out_of_scope(paths: list[str]) -> list[str]:
-    return [p for p in paths if p.startswith(PROTECTED) and not any(rule.fullmatch(p) for rule, _ in ALLOWED)]
+def _only_allowed_lines(repo: Path, base: str, path: str) -> bool:
+    """Whether the allowed lines are the whole difference, which is then an addition."""
+    if path not in ALLOWED_LINES:
+        return False
+    diff = _git(repo, "diff", "--unified=0", "--no-color", "--no-ext-diff", base, "HEAD", "--", path).splitlines()
+    # After the first hunk's header, every line but a header is an added or a removed one.
+    first = next((i for i, line in enumerate(diff) if line.startswith("@@")), len(diff))
+    changed = [line for line in diff[first:] if not line.startswith("@@")]
+    return changed == [f"+{line}" for line in ALLOWED_LINES[path]]
+
+
+def out_of_scope(repo: Path, base: str, paths: list[str]) -> list[str]:
+    return [p for p in paths if p.startswith(PROTECTED) and not any(rule.fullmatch(p) for rule, _ in ALLOWED)
+            and not _only_allowed_lines(repo, base, p)]
 
 
 def main() -> int:
@@ -85,13 +110,13 @@ def main() -> int:
         repo = Path(_git(args.repo, "rev-parse", "--show-toplevel").strip())
         missing = missing_parts(repo, args.base)
         paths = changed_paths(repo, args.base)
+        found = [] if missing else out_of_scope(repo, args.base, paths)
     except CannotCompare as exc:
         print(f"RELEASE SCOPE: cannot compare with {args.base}: {exc}", file=sys.stderr)
         return 2
     if missing:
         print(f"RELEASE SCOPE: {args.base} has no {', '.join(missing)}", file=sys.stderr)
         return 2
-    found = out_of_scope(paths)
     if found:
         print(f"RELEASE SCOPE: {len(found)} protected file(s) differ from {args.base}:", file=sys.stderr)
         for path in found:

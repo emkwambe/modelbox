@@ -1125,8 +1125,8 @@ in with real credentials):
 
 **Honest limits:**
 
-* **The members API adds existing users only.** Users come from OIDC, SCIM or
-  `create-owner`.
+* **The members API adds existing users only.** Users come from OIDC, SCIM,
+  `create-owner` or, after v1.15.1, `create-user` (PL-044).
 * **One organisation per appliance**, as in PL-016.
 
 **Verified:** 2026-09-29 · **Sprint:** 8 · **Version:** unreleased
@@ -2074,6 +2074,77 @@ anything is removed."
 **Expires:** if a command in the guide is not run by the test, if a restored table differs
 from the one backed up, or if a refused restore changes anything.
 **Usable in:** security review, operator documentation.
+
+---
+
+## PL-044 — An account is created on the server, with a role, and the audit trail records it
+
+**Claim** (2027-01-01, for releases after v1.15.1): "Whoever controls the server can create
+an account with a password and a role, with one command in the backend container. The
+account and its audit event are written together, or neither is. The event records the role
+and the name the operator gave, and says that the name was not checked. The password is
+never recorded."
+
+**Evidence** (`backend/tests/test_create_user.py`, which runs the real command and signs
+in through the real route):
+
+| Property | Test |
+| :-- | :-- |
+| The account signs in with the role it was given: VIEWER, MEMBER, APPROVER or ADMIN | `test_the_account_signs_in_with_the_role_it_was_given` |
+| One audit event, with the account, the role, the workspace, the time and the stated name, marked as not checked | `test_it_is_one_audit_event_with_the_role_and_who_is_said_to_have_run_it` |
+| The workspace's owner reads it | `test_the_workspaces_owner_reads_it` |
+| No API route creates the event, so no API key can | `test_no_route_makes_the_event_so_no_api_key_can` |
+| If it cannot be recorded, the account is not created | `test_an_account_that_cannot_be_recorded_is_not_made` |
+| It refuses an OWNER, an unknown role, a blank name, a bad address, an email already in use and a password outside the rule, and changes nothing | `test_what_it_refuses_changes_nothing` |
+| With more than one workspace it changes nothing until one is named | `test_with_two_workspaces_it_asks_which_and_takes_a_name_or_an_id` |
+| The password is not an argument, is asked for twice at a terminal, and is in no log, output, table or audit event | `test_the_password_is_never_an_argument`, `test_a_person_is_asked_twice`, `test_the_password_is_in_no_log_output_or_table` |
+| Sign-up is as it was | `test_self_registration_is_as_it_was` |
+| The checks find what they look for | negative control `test_negative_control_a_password_left_in_each_place_is_found` |
+
+On the running appliance, `test_config_b.py::test_b12_an_operator_creates_an_account_and_the_password_appears_nowhere`
+does the same with `docker compose exec`. `test_the_operator_guide_works_as_printed` runs
+the guide's own lines at a terminal, and the person they create then approves a mapping.
+
+**Honest limits:**
+
+* **The name of who ran it is what was typed.** The appliance cannot know who is at the
+  server.
+* **The operator chooses the first password, and the person cannot change it in the
+  product.** An operator replaces it, with `reset-password` (PL-042).
+* **Whoever controls the server can create any number of accounts**, and separation of
+  duties compares people by account. Model sign-off is not subject to separation of
+  duties, and a single-operator exception exists.
+
+**Verified:** 2027-01-01 · **Version:** after 1.15.1
+**Expires:** if an account can be created by this command without its event, if an API
+route can do it, or if the password is found in a log, an output or the audit trail.
+**Usable in:** security review, operator documentation.
+
+---
+
+## PL-045 — The audit event of a member change names the API key that made it, if one did
+
+**Claim** (2027-01-01, for releases after v1.15.1): "When a member is added, given another
+role or removed, the audit event names the person whose sign-in or API key made the
+change. If it was a key, the event also names the key."
+
+**Evidence** (`backend/tests/test_members.py`, through the real routes with a real session
+and a real key):
+
+| Property | Test |
+| :-- | :-- |
+| A person makes an owner: the event names both people, the role before and after, and that a person was signed in | `test_making_an_owner_records_who_did_it_and_to_whom` |
+| A key adds an owner, makes one and removes a member: each event names the key, by id and name, and the person it belongs to. A second key of the same person is not the one named | `test_a_member_change_made_by_an_api_key_records_which_key` |
+
+**Honest limits:**
+
+* **Events written by v1.15.1 and earlier do not say** whether a key was used, and are not
+  changed.
+* **A key acts for its owner.** The event does not say who held the key.
+
+**Verified:** 2027-01-01 · **Version:** after 1.15.1
+**Expires:** if a member change made with a key has an event that does not name it.
+**Usable in:** security review.
 
 ---
 

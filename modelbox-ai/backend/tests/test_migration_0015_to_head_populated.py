@@ -45,6 +45,9 @@ same. Its column, ``users.session_version``, is absent at 0036 and 0 for every
 account after the upgrade; a downgrade drops it and leaves the rest of each
 account as it was; upgrading again brings it back at 0.
 
+0038 (an account made on the server): its audit action, USER_CREATED, is held
+to the same.
+
 After it: every model and ledger row is still there, ``scope`` was backfilled
 from ``workspace_id``, the key was backfilled to ``VIEWER``, no existing user
 became the appliance owner, and both ledgers refuse rewrites.
@@ -417,7 +420,7 @@ async def test_0025_converts_the_seeded_gold_models_with_nothing_to_list(upgrade
 
 async def test_the_database_reached_head(upgraded) -> None:
     rows = await _fetch(upgraded["dsn"], "SELECT version_num FROM alembic_version")
-    assert rows == [{"version_num": "0037_password_reset"}]
+    assert rows == [{"version_num": "0038_user_created_action"}]
 
 
 async def test_0034_keeps_every_earlier_job_and_names_no_provider(upgraded) -> None:
@@ -602,7 +605,7 @@ async def _check_0033(dsn: str) -> None:
         await insert("voted")
 
 
-# --- 0035, 0036 and 0037: an audit action each --------------------------------------
+# --- 0035 to 0038: an audit action each ---------------------------------------------
 
 _AUDITED = ("INSERT INTO audit_event (audit_id, action, outcome, scope, workspace_id) "
             "VALUES (:a, :action, 'SUCCESS', 'workspace', :w)")
@@ -610,7 +613,7 @@ _AUDITED = ("INSERT INTO audit_event (audit_id, action, outcome, scope, workspac
 
 @pytest.mark.parametrize(("earlier", "action"), [
     ("0034_synthesis_job_provider", "RECORDS_EXPORTED"), ("0035_records_exported_action", "PROMPT_REFUSED"),
-    ("0036_prompt_refused_action", "PASSWORD_RESET")])
+    ("0036_prompt_refused_action", "PASSWORD_RESET"), ("0037_password_reset", "USER_CREATED")])
 def test_a_migration_admits_its_audit_action_and_a_downgrade_keeps_it(server: str, earlier: str, action: str) -> None:
     """The action is refused at the migration before and accepted after the
     upgrade. A downgrade with such a row present keeps the row and the wider

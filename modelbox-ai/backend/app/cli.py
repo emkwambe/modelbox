@@ -25,6 +25,17 @@ some workspace, refuses if an appliance owner already exists, and records
 appliance-scope audit events, and a grant of that right must itself be in the
 audit log.
 
+**create-user** makes an account that signs in with a password, in one workspace,
+with the role it is given. It is how a second person gets in where there is no
+identity provider (`docs/OPERATOR_GUIDE.md`, "Add an account").
+
+* The role is VIEWER, MEMBER, APPROVER or ADMIN. An OWNER is made by another owner,
+  on the Members page.
+* The password is read as for a reset, and the same rule applies to it.
+* `USER_CREATED` is committed with the account, or neither is. `--created-by` is
+  recorded as stated and not checked: the appliance cannot know who is at the host.
+  No API key can run this, and the event says that it was run on the server.
+
 **reset-password** replaces the forgotten password of an account that exists.
 No API route and no page does this: whoever controls the host does, here
 (`docs/AVAILABILITY.md`, "Recover an account").
@@ -116,6 +127,90 @@ async def create_owner(
         detail={"role": "OWNER", "via": "create-owner", "appliance_owner": True},
     )
     return user
+
+
+#: What `create-user` may give. An OWNER is made by another owner, in the product.
+CREATABLE_ROLES = ("VIEWER", "MEMBER", "APPROVER", "ADMIN")
+_EMAIL_MAX, _STATED_NAME_MAX = 255, 120
+
+
+def _stated_name(created_by: str) -> str:
+    name = created_by.strip()
+    if not name or len(name) > _STATED_NAME_MAX or not name.isprintable():
+        raise CreateOwnerRefused(
+            f"--created-by must name who is creating the account, in 1 to {_STATED_NAME_MAX} characters. "
+            "Nothing was changed.")
+    return name
+
+
+async def _workspace_for(session: AsyncSession, wanted: str | None) -> Workspace:
+    """The workspace named by its name or id, or the only one there is, or refuse."""
+    every = list((await session.execute(select(Workspace).order_by(Workspace.name, Workspace.workspace_id))).scalars())
+    found = every if wanted is None else [w for w in every if wanted in (w.name, str(w.workspace_id))]
+    if len(found) == 1:
+        return found[0]
+    why = (f"No workspace is called {wanted!r}." if not found
+           else "Name one workspace with --workspace, by its name or its id."
+           if wanted is None else f"More than one workspace is called {wanted!r}: use its id.")
+    choices = "".join(f"\n  {w.name}  ({w.workspace_id})" for w in every)
+    raise CreateOwnerRefused(f"{why} Nothing was changed. The workspaces are:{choices}")
+
+
+async def check_new_user(
+    session: AsyncSession, email: str, role: str, created_by: str, workspace: str | None
+) -> tuple[str, str, Workspace]:
+    """The email, the stated name and the workspace of an account that can be made, or refuse."""
+    if not await owner_exists(session):
+        raise CreateOwnerRefused("This appliance has no owner yet. Run create-owner first. Nothing was changed.")
+    if role == "OWNER":
+        raise CreateOwnerRefused(
+            "This does not make an OWNER. Create the account with another role; an owner can then change it "
+            "on the Members page. Nothing was changed.")
+    if role not in CREATABLE_ROLES:
+        raise CreateOwnerRefused(f"{role!r} is not a role. Use {', '.join(CREATABLE_ROLES)}. Nothing was changed.")
+    name = _stated_name(created_by)
+    address = email.strip()
+    local, _, domain = address.rpartition("@")
+    if not (local and domain) or len(address) > _EMAIL_MAX or not address.isprintable() or " " in address:
+        raise CreateOwnerRefused(f"{email!r} is not an email address. Nothing was changed.")
+    taken = (
+        await session.execute(select(User.email).where(func.lower(User.email) == address.lower()).limit(1))
+    ).scalar_one_or_none()
+    if taken is not None:
+        raise CreateOwnerRefused(
+            f"{taken} already has an account. An owner or admin adds it to a workspace on the Members page. "
+            "Nothing was changed.")
+    return address, name, await _workspace_for(session, workspace)
+
+
+async def create_user(
+    session: AsyncSession, email: str, password: str, *, role: str, created_by: str, workspace: str | None = None
+) -> tuple[User, Workspace]:
+    """Create an account with a password in one workspace, or refuse.
+
+    The audit event is added here and not through `audit_log.record`, which never
+    fails the action: an account that cannot be recorded must not be made.
+    """
+    check_new_password(password)
+    address, name, home = await check_new_user(session, email, role, created_by, workspace)
+    user = User(email=address, hashed_password=hash_password(password))
+    session.add(user)
+    await session.flush()
+    session.add(WorkspaceMember(workspace_id=home.workspace_id, user_id=user.user_id, role=role))
+    session.add(
+        AuditEvent(
+            action="USER_CREATED",
+            outcome="SUCCESS",
+            scope="workspace",
+            workspace_id=home.workspace_id,
+            resource_type="user",
+            resource_id=str(user.user_id),
+            detail={"account": user.email, "role": role, "workspace": home.name, "via": "create-user",
+                    "credential": "server_command", "created_by": name, "created_by_checked": False},
+        )
+    )
+    await session.commit()
+    return user, home
 
 
 async def appliance_owner_exists(session: AsyncSession) -> bool:
@@ -214,19 +309,41 @@ async def reset_password(
     return revoked, keys
 
 
+def _password_for(ask: str) -> str:
+    """The password, asked for twice at a terminal, or read once from standard input."""
+    try:
+        password = read_password(not sys.stdin.isatty(), getpass.getpass, ask)
+        password.encode("utf-8")
+    except UnicodeError:
+        # `from None`: the error quotes what it could not read.
+        raise CreateOwnerRefused("The password is not UTF-8 text. Nothing was changed.") from None
+    return password
+
+
+async def _run_create_user(args: argparse.Namespace, session_factory: Callable[[], AsyncSession]) -> int:
+    """`create-user`. Everything but the password is checked before anyone types one."""
+    async with session_factory() as session:
+        email, _, _ = await check_new_user(session, args.email, args.role, args.created_by, args.workspace)
+    password = _password_for(f"Password for {email}: ")
+    try:
+        async with session_factory() as session:
+            user, home = await create_user(session, email, password, role=args.role,
+                                           created_by=args.created_by, workspace=args.workspace)
+    except SQLAlchemyError as exc:
+        # Its message can quote the statement's values, so only its type is shown.
+        print(f"create-user failed: the database did not accept the change ({type(exc).__name__}).",
+              file=sys.stderr)
+        return 1
+    print(f"Created {user.email} as {args.role} in workspace {home.name!r}.")
+    return 0
+
+
 async def _run_reset(email: str, revoke_api_keys: bool, session_factory: Callable[[], AsyncSession]) -> int:
     """`reset-password`. The account is checked before anyone types a password,
     in a session of its own, so that no lock is held while they do."""
     async with session_factory() as session:
         await resettable_account(session, email)
-    try:
-        password = read_password(
-            not sys.stdin.isatty(), getpass.getpass, f"New password for {email}: "
-        )
-        password.encode("utf-8")
-    except UnicodeError:
-        # `from None`: the error quotes what it could not read.
-        raise CreateOwnerRefused("The password is not UTF-8 text. Nothing was changed.") from None
+    password = _password_for(f"New password for {email}: ")
     try:
         async with session_factory() as session:
             revoked, keys = await reset_password(session, email, password, revoke_api_keys=revoke_api_keys)
@@ -279,6 +396,19 @@ def _parser() -> argparse.ArgumentParser:
         help="Upgraded installs: make an existing workspace OWNER the appliance owner.",
     )
     designate.add_argument("--email", required=True)
+    create = commands.add_parser(
+        "create-user",
+        help="Create an account with a password, read from standard input or asked for twice, "
+             "in one workspace.",
+    )
+    create.add_argument("--email", required=True)
+    create.add_argument("--role", required=True, help=", ".join(CREATABLE_ROLES))
+    create.add_argument(
+        "--created-by", required=True,
+        help="Who is creating the account. Recorded in the audit trail as stated, and not checked.",
+    )
+    create.add_argument(
+        "--workspace", help="The workspace's name or id. Needed only if there is more than one.")
     reset = commands.add_parser(
         "reset-password",
         help="Replace an account's password, read from standard input or asked for twice, "
@@ -303,6 +433,8 @@ async def run(argv: Sequence[str] | None, session_factory: Callable[[], AsyncSes
     try:
         if args.command == "reset-password":
             return await _run_reset(args.email, args.revoke_api_keys, session_factory)
+        if args.command == "create-user":
+            return await _run_create_user(args, session_factory)
         async with session_factory() as session:
             if args.command == "designate-appliance-owner":
                 user = await designate_appliance_owner(session, args.email)

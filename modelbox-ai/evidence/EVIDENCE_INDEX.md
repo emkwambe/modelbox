@@ -30,8 +30,9 @@ published ones by their digest, or ones built from a checkout.
 * **Through the API,** not the screens, so that each step can be rerun exactly.
 * **Two people**, with an account each. The one who writes the mapping and
   proposes the decision is the workspace's owner, so what is refused is refused
-  to its highest role. ModelBox has no page that creates accounts, so the second
-  account was written to the database, and then added to the workspace.
+  to its highest role. ModelBox has no page that creates accounts. After v1.15.1 the
+  second account is made on the server, with `create-user`. For v1.15.1 and earlier it
+  was written to the database, and then added to the workspace.
 * **The schemas are small**, three tables each, and simpler than a real core
   system. PL-018 names the larger public schemas the import is tested on.
 * **"Genuine export" in an import report is about the dialect, not the file.** It

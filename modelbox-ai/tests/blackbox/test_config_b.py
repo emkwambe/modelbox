@@ -292,6 +292,45 @@ def _reset(email: str, password: str) -> subprocess.CompletedProcess[str]:
                    "--email", email, input_text=password + "\n")
 
 
+def test_b12_an_operator_creates_an_account_and_the_password_appears_nowhere(
+    client: httpx.Client, world: World
+) -> None:
+    """The world has two workspaces, so the command must be told which.
+
+    Configuration cannot weaken this. The in-process controls are in
+    `test_create_user.py`.
+    """
+    email, password = f"second-{uuid.uuid4().hex[:8]}@blackbox.test", remember_secret("bb-" + uuid.uuid4().hex)
+    command = ("exec", "-T", "modelbox-backend", "python", "-m", "app.cli", "create-user", "--email", email,
+               "--role", "APPROVER", "--created-by", "Black-box operator")
+    unsaid = compose(*command, input_text=password + "\n")
+    check(unsaid.returncode == 1 and world.workspace_a in unsaid.stderr and world.workspace_b in unsaid.stderr,
+          f"with two workspaces and none named: exit {unsaid.returncode}, {unsaid.stderr[-400:]}")
+    check(login(client, email, password).status_code == 401, "a refused command made an account")
+
+    made = compose(*command, "--workspace", world.workspace_a, input_text=password + "\n")
+    check(made.returncode == 0, f"create-user: exit {made.returncode}, {made.stderr[-400:]}")
+    mine = client.get("/api/v1/workspaces", headers=bearer(token(client, email, password))).json()
+    check([w["workspace_id"] for w in mine] == [world.workspace_a], f"the new account's workspaces: {mine}")
+
+    owner = bearer(token(client, world.owner.email, world.owner.password))
+    export = client.get("/api/v1/audit/export", headers=owner, params={"workspace_id": world.workspace_a})
+    events = [row["detail"] for row in map(json.loads, export.text.splitlines())
+              if row["action"] == "USER_CREATED" and row["detail"]["account"] == email]
+    check([(e["role"], e["created_by"], e["created_by_checked"]) for e in events]
+          == [("APPROVER", "Black-box operator", False)], f"the audit trail's events for it: {events}")
+
+    logs = compose("logs", "--no-color")
+    dump = compose("exec", "-T", "postgres-db", "pg_dump", "-U", "modelbox", "-d", "modelbox_metadata", "--data-only")
+    places = {"the command's output": made.stdout + made.stderr + unsaid.stdout + unsaid.stderr,
+              "the logs": logs.stdout + logs.stderr, "the database": dump.stdout, "the audit export": export.text}
+    for place, trace in (("the command's output", email), ("the logs", "/auth/token"), ("the database", email),
+                         ("the audit export", email)):
+        assert trace in places[place], f"fixture sanity: {place} holds no trace of this test"
+    found = [place for place, held in places.items() if password in held]
+    check(found == [], f"the password is in {found}")
+
+
 def test_b11_an_operator_resets_a_password_and_it_appears_nowhere(client: httpx.Client, world: World) -> None:
     """On an account of its own, because it ends the account's sessions.
 

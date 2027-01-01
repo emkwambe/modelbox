@@ -1,7 +1,7 @@
 # Operator guide
 
-For the person who runs ModelBox AI on a server. It covers backing up and restoring.
-What the appliance can and cannot promise about recovery is in `docs/AVAILABILITY.md`;
+For the person who runs ModelBox AI on a server. It covers adding accounts, backing up
+and restoring. What the appliance can and cannot promise about recovery is in `docs/AVAILABILITY.md`;
 installing it is in the README.
 
 **The commands on this page are tested as they are printed.** An automated test reads
@@ -25,6 +25,54 @@ MODELBOX_DIR=/opt/modelbox/modelbox-ai
 ```bash
 cd "$MODELBOX_DIR"
 ```
+
+## Add an account
+
+Everyone who uses the appliance needs an account of their own. When someone approves a
+mapping, ModelBox compares their account with the accounts of those who wrote it, so two
+people must never share one.
+
+Where no identity provider creates accounts for you, create them here. Change the three
+values to yours: the person's email, their role (`VIEWER`, `MEMBER`, `APPROVER` or
+`ADMIN`), and your own name.
+
+<!-- set: EMAIL -->
+```bash
+EMAIL=colleague@example.com
+```
+
+<!-- set: ROLE -->
+```bash
+ROLE=APPROVER
+```
+
+<!-- set: CREATED_BY -->
+```bash
+CREATED_BY="Your name"
+```
+
+```bash
+docker compose --env-file .env -f docker/docker-compose.appliance.yml \
+  exec modelbox-backend python -m app.cli create-user \
+  --email "$EMAIL" --role "$ROLE" --created-by "$CREATED_BY"
+```
+
+It asks for a password twice and does not show it: 12 to 64 characters, and at most 72
+bytes, as in every other place that sets one. Give it to the person privately. They cannot
+change it in the product: you replace it here, with `reset-password`
+(`docs/AVAILABILITY.md`, "Recover an account").
+
+If the appliance has more than one workspace, the command changes nothing and lists them.
+Run it again with `--workspace` and the name or id of one.
+
+**It does not create an OWNER.** Create the account with another role; an owner can then
+change it on the Members page.
+
+**What it records:** one audit event, `USER_CREATED`, in the workspace's audit trail, with
+the account, its role, the time and the name you gave. **The name is recorded as you typed
+it and is not checked**, because the appliance cannot know who is at the server: keep your
+own record of who can sign in there. The password is not recorded. If the event cannot be
+written, the account is not created.
 
 ## Back up
 

@@ -375,8 +375,8 @@ def world(client: httpx.Client) -> World:
     an operator would repair an install, are only the rows no API creates:
     workspace B and its first OWNER (there is no create-workspace endpoint,
     and a workspace's first OWNER cannot be added by a member of it), the
-    viewer's user row (users come from OIDC, SCIM or create-owner, none of
-    which gives this suite a password login), and the two models. Every check
+    viewer's user row (`create-user` is what some checks are about, so this does
+    not rest on it), and the two models. Every check
     then runs over HTTP.
     """
     owner = make_appliance_owner(client)

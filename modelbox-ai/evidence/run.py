@@ -5,10 +5,8 @@ Standard library only: urllib for the API, through the one published port, and
 owner, add the second person's account, and read the running configuration and
 the ledger's row count.
 
-The two people are invented. The first is made by ``create-owner``. ModelBox has
-no page that creates an account, because accounts come from an identity
-provider, SCIM or ``create-owner``; so the second is written to the database,
-and then joins the workspace through the members API as an APPROVER.
+The two people are invented. The first is made by ``create-owner`` and the second
+by ``create-user``, as an APPROVER of the first one's workspace.
 
 No password, token or key is printed or written: every artifact is searched for
 each of them at the end, and finding one is a failure.
@@ -36,13 +34,6 @@ from scenario import AI_OFF, SERVICES, EvidenceError, Reply, images_page, run_sc
 ROOT = Path(__file__).resolve().parents[1]
 PROVIDER_KEYS = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "MISTRAL_API_KEY", "INTERNAL_VLLM_KEY")
 PEOPLE = {"modeler": "modeler@evidence.example", "approver": "approver@evidence.example"}
-
-_HASH = ("import sys; from app.core.security import hash_password; "
-         "print(hash_password(sys.stdin.readline().strip()))")
-_ADD_USER = """
-INSERT INTO users (user_id, email, hashed_password, is_active, created_at)
-VALUES (:'id', :'email', :'hash', true, now());
-"""
 
 
 def multipart(form: dict[str, str], file: Path) -> tuple[bytes, str]:
@@ -169,12 +160,8 @@ class Console:
         self.workspace_id = workspace["workspace_id"]
 
         password = self._password()
-        self._sql(_ADD_USER, id=str(uuid.uuid4()), email=PEOPLE["approver"],
-                  hash=self._backend("-c", _HASH, given=password))
-        joined = self.request("POST", f"/api/v1/workspaces/{self.workspace_id}/members", "modeler",
-                              body={"email": PEOPLE["approver"], "role": "APPROVER"})
-        if joined.status != 201:
-            raise EvidenceError(f"setup: the approver could not join: HTTP {joined.status}")
+        self._backend("-m", "app.cli", "create-user", "--email", PEOPLE["approver"], "--role", "APPROVER",
+                      "--created-by", "The evidence run", given=password)
         self._sign_in("approver", password)
 
     # --- what the running appliance is -----------------------------------------

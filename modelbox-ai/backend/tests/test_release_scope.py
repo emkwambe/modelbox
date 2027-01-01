@@ -85,6 +85,39 @@ def test_one_changed_line_in_the_product_is_named(repo: Path, name: str) -> None
     assert done.stderr.splitlines()[1:] == [f"  {name}"]
 
 
+MODELS = "modelbox-ai/backend/app/models/metadata_store.py"
+
+
+def _without_the_allowed_line() -> tuple[str, str]:
+    """This repository's file as it was before its one allowed line, and that line."""
+    source = (REPO / MODELS).read_text(encoding="utf-8")
+    [line] = [text for text in source.splitlines(keepends=True) if text.startswith('    "USER_CREATED",')]
+    return source.replace(line, ""), line
+
+
+@pytest.mark.parametrize(("change", "code"), [
+    ("the allowed line", 0), ("another line", 1), ("the allowed line and another", 1),
+    ("the allowed line in place of one", 1)])
+def test_one_line_is_allowed_in_the_models_and_nothing_else(repo: Path, change: str, code: int) -> None:
+    before, line = _without_the_allowed_line()
+    path = repo / MODELS
+    path.parent.mkdir(parents=True)
+    path.write_text(before, encoding="utf-8", newline="\n")
+    _commit(repo)
+    _git(repo, "tag", "v0.0.3")
+    last = '    "PASSWORD_RESET",\n'
+    after = {"the allowed line": before.replace(last, last + line),
+             "another line": before.replace(last, last + '    "SOMETHING_ELSE",\n'),
+             "the allowed line and another": before.replace(last, last + line) + "# one line\n",
+             "the allowed line in place of one": before.replace(last, line)}[change]
+    assert after != before, "precondition: the file changes"
+    path.write_text(after, encoding="utf-8", newline="\n")
+    _commit(repo)
+    done = _scope(repo, base="v0.0.3")
+    assert done.returncode == code, done.stdout + done.stderr
+    assert code == 0 or done.stderr.splitlines()[1:] == [f"  {MODELS}"]
+
+
 def test_a_new_a_removed_and_a_moved_file_are_named(repo: Path) -> None:
     services = "modelbox-ai/backend/app/services"
     (repo / services / "new_rules.py").write_text("RULES = ()\n", encoding="utf-8")
