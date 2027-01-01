@@ -82,6 +82,9 @@ The core engine relies on a unified adapter abstraction powered by **LiteLLM / C
 version: "1.0"  
 settings:  
   default\_fallback\_enabled: true  
+  \# Known limitation, v1.15.1 and earlier: default\_fallback\_enabled has no effect, and nor does cost\_optimization\_mode  
+  \# in this file. No code reads them. To keep a prompt from a second cloud provider, set only one provider key; a provider  
+  \# with no key variable, such as local\_ollama, still counts as configured. See "Known limitations" in modelbox-ai/docs/SECURITY\_FAQ.md.  
   cost\_optimization\_mode: "balanced" \# performance | balanced | cost\_optimized | air\_gapped
 
 providers:  

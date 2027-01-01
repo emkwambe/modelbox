@@ -112,7 +112,10 @@ text (PL-008).
 
 ## 2. Where does it go?
 
-To whichever provider the router resolves for that task, and to nowhere else.
+First to the provider the router puts first for that task, among those that are
+configured. If the request fails there, the same prompt can go to the next
+configured provider, as described below and in
+[Known limitations](#8-known-limitations).
 Routing is declared in `config/model_router.yaml`, which you can read and change
 before first start.
 
@@ -348,3 +351,28 @@ cd backend
 The Proof Log entry for each claim names its tests, its expiry condition, and
 what it may not be used to say. If a test named there no longer exists, treat the
 claim as withdrawn.
+
+---
+
+## 8. Known limitations
+
+**Four settings in `config/model_router.yaml` have no effect.** No code reads them,
+in v1.15.1 and earlier, so changing one changes nothing:
+
+- `default_fallback_enabled` does not turn fallback on or off.
+- `cost_optimization_mode` does not change routing, and `air_gapped` there does
+  not turn on air-gapped mode. Air-gapped behaviour is read from the environment
+  (`.env`), not from this file.
+- `airgapped_mode_env` does not change which variable turns on air-gapped mode.
+- `enforce_zero_retention` asks nothing of a provider. Its own terms decide what
+  it keeps (section 6).
+
+**To keep a prompt from going on to a second cloud provider, set only one
+provider key.** Fallback tries only providers that are configured, and one that
+names a key variable is configured only when that variable is set (PL-036).
+
+**The limit of that workaround:** a provider that names no key variable always
+counts as configured. As shipped, that is `local_ollama`, a local runtime that
+counts as configured because it names no key variable. The trainer tries it after
+the cloud provider, and any task whose chain lists it can use it. The same holds
+for a provider you add without `api_key_env`.
