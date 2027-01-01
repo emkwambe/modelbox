@@ -46,6 +46,12 @@ modelbox-ai/
 └── docker/           Dockerfiles + docker-compose.appliance.yml
 ```
 
+## Install on a server
+
+Releases after v1.15.1 come with an install kit: one archive, with no source code in it,
+that runs the published images by digest. `docs/OPERATOR_GUIDE.md` installs it, turns on
+HTTPS, upgrades it and removes it.
+
 ## Quick start (Docker appliance)
 
 ```bash

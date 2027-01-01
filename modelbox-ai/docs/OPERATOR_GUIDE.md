@@ -1,25 +1,176 @@
 # Operator guide
 
-For the person who runs ModelBox AI on a server. It covers adding accounts, closing them,
-backing up and restoring. What the appliance can and cannot promise about recovery is in `docs/AVAILABILITY.md`;
-installing it is in the README.
+For the person who runs ModelBox AI on a server. It covers installing it from the install
+kit, HTTPS, accounts, backing up and restoring, upgrading, and removing it. What the
+appliance can and cannot promise about recovery is in `docs/AVAILABILITY.md`.
 
 **The commands on this page are tested as they are printed.** An automated test reads
-this file and runs each block below, in order, on a running appliance (Proof Log
-PL-043). Where a line holds a value that is yours to change, the text above it says so.
+this file and runs each block below on a running appliance that was installed from the kit
+(Proof Log PL-043 and PL-047). Where a line holds a value that is yours to change, the text
+above it says so.
 
-## Before you start
+You need a Linux server with Docker and its Compose plugin, and a user who may run
+`docker`. Run the commands of a section in one terminal.
 
-You need a Linux server with Docker and its Compose plugin, a user who may run
-`docker`, and the appliance already installed and started.
+## Check and unpack the kit
 
-Run the commands in one terminal, from the appliance's own folder: the one that holds
-`docker`, `config` and `.env`. Each time you open a terminal, begin here. Change the
+The kit is one archive, `modelbox-` and the version, with a file beside it that ends in
+`.sha256`. It holds no source code, and nothing is built on your server.
+
+Change the three values to yours: the folder you put the two files in, the archive's name
+without `.tar.gz`, and the folder to install into, which must exist.
+
+<!-- set: KIT_FOLDER -->
+```bash
+KIT_FOLDER=/tmp/modelbox-kit
+```
+
+<!-- set: KIT -->
+```bash
+KIT=modelbox-1.15.2
+```
+
+<!-- set: INSTALL_TO -->
+```bash
+INSTALL_TO=/opt/modelbox
+```
+
+```bash
+cd "$KIT_FOLDER" && sha256sum --check "$KIT.tar.gz.sha256" && tar -xzf "$KIT.tar.gz" -C "$INSTALL_TO"
+```
+
+```bash
+cd "$INSTALL_TO/$KIT" && sha256sum --check --quiet SHA256SUMS && cat IMAGES
+```
+
+The last line prints the two ModelBox images, each named by its digest. Compare them with
+the digests in the release notes. **If any line reports an error, stop:** the kit is not
+complete, or was changed. These checks find a changed file. They do not prove who made the
+kit.
+
+## Install
+
+Begin in the folder you unpacked. These lines write `.env` with new secrets, download the
+images and start the appliance:
+
+```bash
+sh scripts/init-env.sh
+docker compose --env-file .env -f docker/docker-compose.appliance.yml pull
+docker compose --env-file .env -f docker/docker-compose.appliance.yml up -d
+```
+
+Docker downloads each image by its digest, and refuses one that does not match. See that
+each service is up:
+
+```bash
+docker compose --env-file .env -f docker/docker-compose.appliance.yml ps
+```
+
+The web page is at `http://127.0.0.1:13000`, on the server itself and nowhere else. To
+change the port, set `UI_PORT` in `.env`. To open the page from other computers, turn on
+HTTPS, below.
+
+**No AI provider is set up.** Each AI feature says so, and tries none. Importing a schema,
+checking it, mapping and exporting need no provider.
+
+**Never set `LOCAL_OLLAMA_KEY`.** This setup offers no local model. The kit's
+`config/model_router.yaml` names that variable so that, while it has no value, ModelBox
+does not try a local model server.
+
+## Create the first owner
+
+Change the email to yours.
+
+<!-- set: OWNER -->
+```bash
+OWNER=owner@example.com
+```
+
+```bash
+docker compose --env-file .env -f docker/docker-compose.appliance.yml \
+  exec modelbox-backend python -m app.cli create-owner --email "$OWNER"
+```
+
+It asks for a password twice and does not show it: 12 to 64 characters. It works once: when
+the appliance has an owner, add other people as in "Add an account".
+
+## Turn on HTTPS
+
+The kit can serve HTTPS with a certificate from your own authority. You need the
+certificate and its key as two PEM files, the key without a passphrase. If the authority
+gave you intermediate certificates, they go in the certificate's file, after it.
+
+Change the two paths to yours.
+
+<!-- set: CERTIFICATE -->
+```bash
+CERTIFICATE=/etc/ssl/modelbox/certificate.pem
+```
+
+<!-- set: CERTIFICATE_KEY -->
+```bash
+CERTIFICATE_KEY=/etc/ssl/modelbox/key.pem
+```
+
+```bash
+install -d -m 700 tls
+install -m 600 "$CERTIFICATE" tls/certificate.pem
+install -m 600 "$CERTIFICATE_KEY" tls/key.pem
+```
+
+Check them. This starts nothing that stays running:
+
+```bash
+docker compose --env-file .env -f docker/docker-compose.appliance.yml --profile tls \
+  run --rm --no-deps modelbox-tls caddy validate --config /etc/caddy/Caddyfile
+```
+
+**Go on only if it ends with `Valid configuration`.** If not, its last line says what is
+wrong: a file that is missing, or a key that does not belong to the certificate.
+
+```bash
+grep -q '^COMPOSE_PROFILES=.*tls' .env || printf '\nCOMPOSE_PROFILES=tls\n' >> .env
+docker compose --env-file .env -f docker/docker-compose.appliance.yml up -d
+docker compose --env-file .env -f docker/docker-compose.appliance.yml restart modelbox-tls
+```
+
+The appliance now answers on port 443, at the name in your certificate. To use another
+port, set `HTTPS_PORT` in `.env`. No certificate is requested from anyone, and nobody is
+asked about the status of yours.
+
+**When you renew the certificate, run this section again.** Nothing here warns you before it
+expires.
+
+**To use a proxy of your own instead,** leave this section out and let the proxy, on the
+same server, do the following:
+
+- Serve HTTPS, and send every path, unchanged, to `http://127.0.0.1:13000`, or your
+  `UI_PORT`.
+- Pass on the `Authorization` and `X-API-Key` headers, and keep them out of its logs.
+- Accept uploads of 10 MB, the largest file that can be imported, and a little more for
+  the form around it.
+- Wait at least 5 minutes for an answer: an AI request can take minutes.
+
+## Apply a change to the settings
+
+After you change `.env` or `config/model_router.yaml`:
+
+```bash
+docker compose --env-file .env -f docker/docker-compose.appliance.yml up -d
+docker compose --env-file .env -f docker/docker-compose.appliance.yml restart modelbox-backend modelbox-worker
+```
+
+After the server itself restarts, the appliance starts with Docker.
+
+## Open the appliance's folder
+
+Every section below begins in the appliance's own folder: the one that holds `docker`,
+`config` and `.env`. Each time you open a terminal, run these two lines first. Change the
 path to yours.
 
 <!-- set: MODELBOX_DIR -->
 ```bash
-MODELBOX_DIR=/opt/modelbox/modelbox-ai
+MODELBOX_DIR=/opt/modelbox/modelbox-1.15.2
 ```
 
 ```bash
@@ -140,6 +291,8 @@ Members page. Their old sessions and API keys do not come back. If the password 
 to someone else, replace it with `reset-password` (`docs/AVAILABILITY.md`, "Recover an
 account"). It records `USER_REACTIVATED` in the same way.
 
+Someone who signs in through your identity provider can sign in that way again.
+
 ## Look for accounts to close
 
 **Do this once after upgrading from v1.15.1 or earlier,** and whenever you check who has
@@ -212,8 +365,8 @@ server.
 scheduler, and have it tell you when the command exits with an error. What you can lose
 is what was recorded since the last good backup.
 
-**Not in the backup:** model weights downloaded for local inference, and synthesis jobs
-still waiting to run.
+**Not in the backup:** the certificate and key you gave it for HTTPS, model weights
+downloaded for local inference, and synthesis jobs still waiting to run.
 
 ## Restore
 
@@ -262,9 +415,10 @@ Your router file is left as it is. If it differs from the backup's, the check sa
 
 ## Restore on a new server
 
-Use this when the server is lost. Install the same release on the new server as the one
-the backup was made on, but do not create a `.env` and do not start it: the keys come from
-the backup. Copy the backup there, and begin with "Before you start", above.
+Use this when the server is lost. On the new server, follow "Check and unpack the kit" with
+the kit of the release the backup was made on. Do not go on to "Install": the keys come from
+the backup, so do not create a `.env`. Copy the backup there, and begin in the folder you
+unpacked.
 
 Name the backup. Change the path to yours.
 
@@ -280,3 +434,163 @@ install -m 600 "$BACKUP/env" .env
 install -m 644 "$BACKUP/model_router.yaml" config/model_router.yaml
 sh scripts/restore.sh "$BACKUP" --replace-database
 ```
+
+If HTTPS was on, run "Turn on HTTPS" again. Until then its service cannot start, and the
+page answers on the server itself only.
+
+## Upgrade to a new release
+
+Read the release notes first. Nobody can use the appliance while it upgrades.
+
+Follow "Check and unpack the kit" with the new kit. It makes a new folder beside the old
+one. Do not go on to "Install". Begin in the new folder.
+
+Change the two paths to yours: the folder the appliance runs from now, and the folder you
+keep backups in.
+
+<!-- set: OLD_DIR -->
+```bash
+OLD_DIR=/opt/modelbox/modelbox-ai
+```
+
+<!-- set: BACKUPS -->
+```bash
+BACKUPS=/var/backups/modelbox
+```
+
+Bring your settings, and your certificate if you gave one:
+
+```bash
+install -m 600 "$OLD_DIR/.env" .env
+sh scripts/init-env.sh --add-missing
+if [ -d "$OLD_DIR/tls" ]; then cp -Rp "$OLD_DIR/tls" .; fi
+```
+
+**If you changed `config/model_router.yaml` in the old folder, make the same changes in the
+new one now.** Keep the new file's line that names `LOCAL_OLLAMA_KEY`.
+
+Back up, download the new images, and start the new release on the same database:
+
+```bash
+sh scripts/backup.sh "$BACKUPS"
+```
+
+**Go on only if it printed `Backup written to`.**
+
+```bash
+docker compose --env-file .env -f docker/docker-compose.appliance.yml pull
+docker compose --env-file .env -f docker/docker-compose.appliance.yml up -d
+```
+
+Look at the appliance with `ps`, as in "Install", and sign in. Keep the old folder and its
+images until you are sure of the new release: going back needs both.
+
+**From v1.15.1 or earlier,** two things change:
+
+- The page was open to other computers over plain HTTP. It now answers on the server itself
+  only, until you turn on HTTPS.
+- Look for accounts to close, as in the section of that name.
+
+**If you run a local model in the appliance** (the `airgap` profile), do not upgrade with
+the kit: it has no local model server.
+
+## Go back to the release before
+
+This takes the v1.15.2 database back to what v1.15.1 reads, and starts v1.15.1 from its own
+folder. What people made since the upgrade stays. Back up first.
+
+Begin in the new folder. Change the path to the old one.
+
+<!-- set: OLD_DIR -->
+```bash
+OLD_DIR=/opt/modelbox/modelbox-ai
+```
+
+```bash
+docker compose --env-file .env -f docker/docker-compose.appliance.yml stop modelbox-ui modelbox-backend modelbox-worker
+docker compose --env-file .env -f docker/docker-compose.appliance.yml \
+  run --rm --no-deps modelbox-migrate python -m alembic downgrade 0037_password_reset
+```
+
+**Go on only if that reported no error.**
+
+```bash
+docker compose --env-file .env -f docker/docker-compose.appliance.yml --profile tls down
+cd "$OLD_DIR"
+docker compose --env-file .env -f docker/docker-compose.appliance.yml up -d
+```
+
+If the old folder is not from a kit, HTTPS from the kit stops, and the page is open to other
+computers over plain HTTP again.
+
+## Collect diagnostics
+
+When you ask for help, this writes one text file about the appliance. Nothing is sent: read
+the file, then decide whom to give it to. Change the path to yours. The file must not exist
+yet.
+
+<!-- set: REPORT -->
+```bash
+REPORT=/tmp/modelbox-report.txt
+```
+
+```bash
+sh scripts/diagnostics.sh "$REPORT"
+```
+
+It holds the versions of the server's system, Docker and ModelBox, the images and the state
+of each container, health, the database's migration and how many rows each table has, free
+disk and memory, and the name of each setting in `.env`, with whether it has a value. It
+never holds the value.
+
+If you are asked for the logs too:
+
+```bash
+sh scripts/diagnostics.sh "$REPORT-with-logs" --with-logs
+```
+
+This adds the last 500 lines of each service's log. Every value in `.env` that is a secret,
+email addresses, API keys and session tokens are removed. **Names of tables and columns, and
+other text people entered, can remain.** Read it before you give it to anyone.
+
+## Remove ModelBox
+
+**This deletes every record, and nothing brings them back but a backup.** First make a
+backup, as above, and export from the product what people need to read without ModelBox.
+
+Run "Open the appliance's folder" first. This deletes the containers, the database and the
+images. An image that something else on the server uses is kept.
+
+```bash
+docker compose --env-file .env -f docker/docker-compose.appliance.yml --profile tls \
+  down --volumes --rmi all --remove-orphans
+```
+
+See what is left. Each of these should print nothing below its heading:
+
+```bash
+docker ps -a --filter label=com.docker.compose.project=modelbox-ai
+docker volume ls --filter label=com.docker.compose.project=modelbox-ai
+docker network ls --filter label=com.docker.compose.project=modelbox-ai
+docker image ls --digests --format 'table {{.Repository}}\t{{.Digest}}' | grep -iE 'repository|modelbox'
+```
+
+If you upgraded, something of an earlier release can be listed. Remove it by its name, with
+`docker rm`, `docker volume rm` or `docker image rm`.
+
+**The next line deletes the appliance's folder, with `.env` and its keys.** The stored
+connection secrets cannot be read without them, so be sure that a backup holds them or that
+nobody needs them.
+
+```bash
+cd / && rm -r -- "${MODELBOX_DIR:?}"
+```
+
+**What remains is yours to delete:**
+
+- your backups, and every copy of them on other machines. Each holds `.env` and the whole
+  database;
+- the kit's archive, the folder of an earlier release, and diagnostics reports;
+- files people exported or downloaded;
+- the original certificate and key, and the proxy, firewall and name settings you made;
+- logs, if Docker sends them to another system.

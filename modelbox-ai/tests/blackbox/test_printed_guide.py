@@ -1,9 +1,15 @@
-"""The operator guide, followed by its own printed lines on a running appliance.
+"""The operator guide, followed by its own printed lines, from the install kit to its removal.
 
 `docs/OPERATOR_GUIDE.md` is read and its blocks are run as printed
 (`printed.py`); the only thing a test supplies is a value that the guide asks
-the reader to set. What must hold, and is asserted from outside:
+the reader to set. The tests run in order, on one appliance, in the Install Kit
+job: the kit is made from images in a registry, and the images are then removed
+from the machine. What must hold, and is asserted from outside:
 
+* the kit installs: each container runs the image that the kit names by digest. A
+  changed archive, a changed file and a changed digest are each refused;
+* as installed, no AI provider is configured, each AI feature says so, and no call
+  is attempted. Without the line that the kit adds to the router file, one is;
 * a second person is given an account, by a command that asks for their password
   at a terminal and does not show it;
 * when someone leaves, their password, their open session and their API key stop
@@ -21,6 +27,14 @@ the reader to set. What must hold, and is asserted from outside:
   change a ledger;
 * a backup that is cut off is refused with everything still in place;
 * a lost server, with no volume and no `.env`, is restored from the backup;
+* over HTTPS, with a certificate from a test authority, another container signs in,
+  imports and exports. It cannot reach the plain port, and a client that does not
+  trust the authority is refused. A missing file or a wrong key starts nothing;
+* a diagnostics file holds no secret that was planted in `.env` or in the logs, nor
+  a piece of one, with and without the logs;
+* removal leaves what the guide says and nothing else, and another project runs on;
+* an appliance of the previous release, from its source and its published images, is
+  upgraded with the kit and then taken back, with every record it had;
 * and no command in the guide was left unrun.
 
 **Negative control:** the two sections as v1.15.1 printed them, run the same way,
@@ -39,14 +53,18 @@ import json
 import os
 import shutil
 import subprocess
+import tarfile
 import time
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
 
+import conftest
 import httpx
 import pytest
 from conftest import (
+    APPLIANCE,
+    BASE_COMPOSE,
     ENV_FILE,
     ROOT,
     Account,
@@ -56,18 +74,29 @@ from conftest import (
     compose,
     import_fixture,
     login,
+    make_appliance_owner,
     psql,
+    read_env,
     remember_secret,
     sql_ok,
     token,
     wait_for_health,
 )
 from printed import Guide, Result, Terminal
-from test_rollback import _approved_mapping, _mapped, _rows, _signed_off_decision
+from test_rollback import (
+    _KEPT_TABLES,
+    _approved_mapping,
+    _mapped,
+    _rows,
+    _signed_off_decision,
+)
 
 GUIDE = ROOT / "docs" / "OPERATOR_GUIDE.md"
 V1_15_1 = Path(__file__).resolve().parent / "fixtures" / "backup_restore_v1.15.1.md"
-ROUTER = ROOT / "config" / "model_router.yaml"
+ROUTER = APPLIANCE / "config" / "model_router.yaml"
+#: Where the kit is, with the file that holds its digest.
+KIT = Path(os.environ.get("BLACKBOX_KIT", "no-kit-was-named"))
+PREVIOUS, PREVIOUS_HEAD = "1.15.1", "0037_password_reset"
 LEDGERS = ("audit_event", "egress_audit", "mapping_decisions", "decision_events", "decision_evidence",
            "separation_exceptions")
 
@@ -80,6 +109,22 @@ def _only_where_it_may_destroy() -> None:
         pytest.fail("this removes the appliance's database and .env: set BLACKBOX_MAY_DESTROY to allow it")
 
 
+@pytest.fixture(scope="session")
+def guide() -> Guide:
+    """One for every test, so that the last can say what none of them ran."""
+    return Guide(GUIDE)
+
+
+#: What an earlier test made and a later one uses.
+_MADE: dict[str, Account] = {}
+
+
+@pytest.fixture(scope="session")
+def appliance_owner() -> Account:
+    assert "owner" in _MADE, "setup: the kit was not installed, so the guide has made no owner"
+    return _MADE["owner"]
+
+
 @pytest.fixture()
 def terminal(tmp_path: Path) -> Iterator[Terminal]:
     """A new terminal, in the user's home as any is, not in the appliance's folder."""
@@ -87,6 +132,12 @@ def terminal(tmp_path: Path) -> Iterator[Terminal]:
     scratch.mkdir()
     with Terminal(Path.home(), scratch) as opened:
         yield opened
+
+
+#: The section that every other one begins with.
+FOLDER = "Open the appliance's folder"
+#: What the kit says never to set.
+LOCAL_MODEL = {"LOCAL_OLLAMA_KEY": "blackbox"}
 
 
 def _report(results: list[Result]) -> str:
@@ -126,15 +177,154 @@ def _ledgers_hold() -> None:
                   f"the application's account was not refused {statement!r}: {refused.stderr[-300:]}")
 
 
+def _docker(*args: str, given: str | None = None, cwd: Path | None = None) -> str:
+    done = subprocess.run(["docker", *args], input=given, cwd=cwd, capture_output=True, text=True, check=False,
+                          timeout=900)
+    assert done.returncode == 0, f"docker {' '.join(args[:3])}: {done.stderr[-800:]}"
+    return done.stdout.strip()
+
+
+def _unpack(guide: Guide, terminal: Terminal, folder: Path = KIT) -> list[Result]:
+    return guide.follow(terminal, "Check and unpack the kit",
+                        {"KIT_FOLDER": str(folder), "KIT": APPLIANCE.name, "INSTALL_TO": str(APPLIANCE.parent)})
+
+
+def _images() -> dict[str, str]:
+    """The image of each of the appliance's containers, as its configuration names it."""
+    form = '{{index .Config.Labels "com.docker.compose.service"}} {{.Config.Image}}'
+    names = _docker("ps", "-aq", "--filter", "label=com.docker.compose.project=modelbox-ai").split()
+    return dict(line.split(" ", 1) for line in _docker("inspect", "--format", form, *names).splitlines())
+
+
+def _named() -> dict[str, str]:
+    """The two images that the kit names, each by its digest."""
+    return dict(line.split() for line in (APPLIANCE / "IMAGES").read_text(encoding="utf-8").splitlines())
+
+
+def test_the_kit_installs_as_printed(guide: Guide, terminal: Terminal, tmp_path: Path) -> None:
+    archive = f"{APPLIANCE.name}.tar.gz"
+    assert (KIT / archive).is_file(), f"setup: no kit at {KIT / archive}"
+    assert not APPLIANCE.exists(), f"setup: {APPLIANCE} is there already"
+    APPLIANCE.parent.mkdir(parents=True, exist_ok=True)
+    before = _docker("image", "ls", "--digests", "--format", "{{.Repository}} {{.Digest}}")
+    assert "modelbox" not in before, f"setup: the machine holds the images already, so nothing would be pulled: {before}"
+
+    # --- An archive that was changed on the way --------------------------------------
+    changed = tmp_path / "changed"
+    shutil.copytree(KIT, changed)
+    with (changed / archive).open("ab") as more:
+        more.write(b"x")
+    results = _unpack(guide, terminal, changed)
+    check("FAILED" in results[-2].output and not APPLIANCE.exists(), f"a changed archive: {results[-2].output}")
+
+    # --- The kit, and a file of it that was changed -----------------------------------
+    results = _unpack(guide, terminal)
+    check(not _report(results), f"unpacking the kit does not work as printed:\n{_report(results)}")
+    for image in _named().values():
+        check(image in results[-1].output and "@sha256:" in image, f"what it printed: {results[-1].output}")
+    compose_file = BASE_COMPOSE.read_text(encoding="utf-8")
+    BASE_COMPOSE.write_text(compose_file + "\n", encoding="utf-8")
+    checked = terminal.run(guide.section("Check and unpack the kit")[-1])
+    check(bool(checked.failures) and "docker-compose.appliance.yml: FAILED" in checked.output,
+          f"a changed file: {checked.output}")
+
+    # --- A digest that no image has ------------------------------------------------------
+    digest = _named()["modelbox-backend"].split("@sha256:")[1]
+    other = ("0" if digest[0] != "0" else "1") + digest[1:]
+    BASE_COMPOSE.write_text(compose_file.replace(digest, other), encoding="utf-8")
+    ENV_FILE.write_text("JWT_SECRET=x\nENCRYPTION_KEY=x\nPOSTGRES_PASSWORD=x\nMODELBOX_APP_DB_PASSWORD=x\n",
+                          encoding="utf-8")
+    refused = compose("pull", "modelbox-backend")
+    check(refused.returncode != 0, "an image was pulled by a digest that is not its own")
+    BASE_COMPOSE.write_text(compose_file, encoding="utf-8")
+    ENV_FILE.unlink()
+
+    # --- Install ----------------------------------------------------------------------------
+    _follow(guide, terminal, "Install")
+    wait_for_health()
+    kit, running = _named(), _images()
+    backend, frontend = kit["modelbox-backend"], kit["modelbox-frontend"]
+    ours = {name: image for name, image in running.items() if name.startswith("modelbox-")}
+    check(ours == {"modelbox-ui": frontend, "modelbox-backend": backend, "modelbox-worker": backend,
+                   "modelbox-migrate": backend}, f"the containers run {ours}, and the kit names {kit}")
+    check(set(running) - set(ours) == {"postgres-db", "redis-cache"}
+          and all("@sha256:" in running[n] for n in ("postgres-db", "redis-cache")), f"what runs: {running}")
+    check("build:" not in compose_file, "the kit's compose file builds something")
+    _follow(guide, terminal, "Apply a change to the settings")
+    wait_for_health()
+
+    # --- The first owner --------------------------------------------------------------------
+    email, password = "owner@blackbox.test", remember_secret("bb-" + uuid.uuid4().hex)
+    results = guide.follow(terminal, "Create the first owner", {"OWNER": email},
+                           answers=[("Password for the new owner: ", password), ("Repeat the password: ", password)])
+    shown = "".join(r.output for r in results)
+    check(not _report(results) and f"Created owner {email}" in shown, f"making the owner:\n{_report(results)}{shown}")
+    check(password not in shown, "the password was shown at the terminal")
+    _MADE["owner"] = Account(email, password, sql_ok("SELECT user_id FROM users WHERE email = :'e';",
+                                                     variables={"e": email}))
+
+
+def _attempts() -> int:
+    return int(sql_ok("SELECT count(*) FROM egress_audit;"))
+
+
+def _asks_for_ai(client: httpx.Client, held: dict[str, str], workspace: str) -> dict[str, str]:
+    """What each AI feature answers: the tutor, a draft in the request, and a draft as a job."""
+    lesson = client.post("/api/v1/trainer/assignments", headers=held, json={
+        "title": "T", "description": "D", "workspace_id": workspace, "expected_invariants": {}})
+    assert lesson.status_code == 201, f"setup: an assignment: HTTP {lesson.status_code}: {lesson.text[:300]}"
+    tutor = client.post("/api/v1/trainer/socratic/step", headers=held, timeout=180, json={
+        "assignment_id": lesson.json()["assignment_id"], "conversation_history": []})
+    wanted = {"workspace_id": workspace, "content": "Track employees and the departments they work in."}
+    draft = client.post("/api/v1/model/synthesize", headers=held, timeout=180, json=wanted)
+    job = client.post("/api/v1/jobs/synthesize", headers=held, json=wanted)
+    assert job.status_code == 202, f"setup: a drafting job: HTTP {job.status_code}: {job.text[:300]}"
+    deadline, state = time.time() + 120, {}
+    while time.time() < deadline and state.get("status") not in ("FAILED", "COMPLETED"):
+        time.sleep(1)
+        state = client.get(f"/api/v1/jobs/{job.json()['job_id']}", headers=held).json()
+    return {"the tutor": f"{tutor.status_code} {tutor.text}", "a draft": f"{draft.status_code} {draft.text}",
+            "a drafting job": json.dumps(state)}
+
+
+def test_the_default_setup_has_no_provider_and_calls_none(client: httpx.Client, world: World) -> None:
+    """The kit as it was installed, with no key: nothing was edited since."""
+    owner = bearer(token(client, world.owner.email, world.owner.password))
+    tasks = wait_for_health()["providers"]["tasks"]
+    found = {task: entry["providers"] for task, entry in tasks.items() if entry["ready"] or entry["providers"]}
+    check(len(tasks) >= 4 and found == {}, f"configured providers, of {len(tasks)} tasks: {found}")
+    answers = _asks_for_ai(client, owner, world.workspace_a)
+    for feature, answer in answers.items():
+        check("No AI provider is configured" in answer, f"{feature} answers: {answer[:600]}")
+    check(_attempts() == 0, f"the egress ledger holds {_attempts()} rows, and nothing was to be attempted")
+
+    # --- Negative control, and the limit that the register states: without the kit's line ---
+    router = ROUTER.read_bytes()
+    line = b'    api_key_env: "LOCAL_OLLAMA_KEY"\n'
+    assert router.count(line) == 1, "fixture sanity: the kit's router file holds the line once"
+    try:
+        # Written in place: the container has this file, not its name, mounted.
+        ROUTER.write_bytes(router.replace(line, b""))
+        assert compose("restart", "modelbox-backend", "modelbox-worker").returncode == 0
+        wait_for_health()
+        tutor = _asks_for_ai(client, owner, world.workspace_a)["the tutor"]
+        assert "No AI provider is configured" not in tutor and _attempts() > 0, f"{tutor[:600]}, {_attempts()} attempts"
+        assert "limiting requests" in tutor, f"the register says what the tutor answers, and it is now: {tutor[:600]}"
+    finally:
+        ROUTER.write_bytes(router)
+        assert compose("restart", "modelbox-backend", "modelbox-worker").returncode == 0
+    wait_for_health()
+
+
 def test_negative_control_the_commands_v1_15_1_printed_do_not_work(client: httpx.Client, terminal: Terminal) -> None:
     """They stop at a missing setting and at a volume that does not exist."""
-    guide, before = Guide(V1_15_1), set(ROOT.glob("modelbox-*.sql"))
-    _follow(Guide(GUIDE), terminal, "Before you start", MODELBOX_DIR=str(ROOT))
+    guide, before = Guide(V1_15_1), set(APPLIANCE.glob("modelbox-*.sql"))
+    _follow(Guide(GUIDE), terminal, FOLDER, MODELBOX_DIR=str(APPLIANCE))
     try:
         [backed_up] = guide.follow(terminal, "Back up")
         assert backed_up.failures, "the printed backup command works after all"
         assert "is missing a value" in backed_up.output, backed_up.output[-800:]
-        [written] = set(ROOT.glob("modelbox-*.sql")) - before
+        [written] = set(APPLIANCE.glob("modelbox-*.sql")) - before
         assert written.stat().st_size == 0, "the backup it leaves is an empty file"
 
         restored = guide.follow(terminal, "Restore")
@@ -143,16 +333,15 @@ def test_negative_control_the_commands_v1_15_1_printed_do_not_work(client: httpx
         assert "no such volume" in restored[0].output.lower(), restored[0].output[-800:]
         assert "is missing a value" in restored[1].output, restored[1].output[-800:]
     finally:
-        for left in set(ROOT.glob("modelbox-*.sql")) - before:
+        for left in set(APPLIANCE.glob("modelbox-*.sql")) - before:
             left.unlink()
         started = compose("up", "-d")
     assert started.returncode == 0, started.stderr[-800:]
     wait_for_health()
 
 
-def test_the_operator_guide_works_as_printed(client: httpx.Client, world: World, terminal: Terminal,
+def test_the_operator_guide_works_as_printed(client: httpx.Client, world: World, guide: Guide, terminal: Terminal,
                                              tmp_path: Path) -> None:
-    guide = Guide(GUIDE)
     backups = tmp_path / "backups"
     owner = bearer(token(client, world.owner.email, world.owner.password))
 
@@ -163,8 +352,8 @@ def test_the_operator_guide_works_as_printed(client: httpx.Client, world: World,
 
     # --- A second person, in an appliance with one workspace, as it is installed ---
     sql_ok("DELETE FROM workspaces WHERE workspace_id = :'b';", variables={"b": world.workspace_b})
-    _follow(guide, terminal, "Before you start", MODELBOX_DIR=str(ROOT))
-    second = _add_an_account(guide, terminal)
+    _follow(guide, terminal, FOLDER, MODELBOX_DIR=str(APPLIANCE))
+    second = _MADE["second"] = _add_an_account(guide, terminal)
     _someone_leaves(client, world, guide, terminal)
     _an_identity_providers_person_leaves(client, world, guide, terminal, tmp_path)
     _someone_removed_earlier_is_found(client, world, guide, terminal, second)
@@ -211,8 +400,6 @@ def test_the_operator_guide_works_as_printed(client: httpx.Client, world: World,
         ROUTER.write_bytes(router)
     _is_as_it_was(client, people, before, privileges)
     _two_people_work(client, people, hr)
-
-    check(guide.not_run() == [], f"commands in the guide that nothing ran: {[str(b) for b in guide.not_run()]}")
 
 
 def _add_an_account(guide: Guide, terminal: Terminal, email: str = "approver@blackbox.test",
@@ -294,7 +481,7 @@ def _an_identity_providers_person_leaves(client: httpx.Client, world: World, gui
     def answers(*held: dict[str, str]) -> list[int]:
         return [client.get("/api/v1/auth/me", headers=h).status_code for h in held]
 
-    with _configured(JWT_ALGORITHM="RS256", JWT_PUBLIC_KEY=f'"{public}"', JWT_ISSUER=issuer, JWT_AUDIENCE=audience,
+    with _configured(**LOCAL_MODEL, JWT_ALGORITHM="RS256", JWT_PUBLIC_KEY=f'"{public}"', JWT_ISSUER=issuer, JWT_AUDIENCE=audience,
                      OIDC_ALLOWED_ISSUERS=f"'[\"{issuer}\"]'"):
         token_held = signed_in(30)
         me = client.get("/api/v1/auth/me", headers=token_held)
@@ -354,8 +541,9 @@ def _someone_removed_earlier_is_found(client: httpx.Client, world: World, guide:
 def _someone_leaves(client: httpx.Client, world: World, guide: Guide, terminal: Terminal) -> None:
     """Every way in works, and a request for AI reaches a provider call; then none does. And back.
 
-    No provider is configured here. The tutor still tries the appliance's own local
-    runtime, which is not running, so each request leaves attempts in the ledger.
+    The kit configures no provider. Given the variable that it says never to set, the
+    tutor tries a local runtime, which is not there, so a request leaves attempts in the
+    ledger: without that, "no attempt" would say nothing about the account.
     """
     leaver = _add_an_account(guide, terminal, "leaver@blackbox.test", "ADMIN")
     session = bearer(token(client, leaver.email, leaver.password))
@@ -367,14 +555,16 @@ def _someone_leaves(client: httpx.Client, world: World, guide: Guide, terminal: 
                 "API key": client.get("/api/v1/auth/me", headers=key).status_code}
 
     assert ways_in() == {"password": 200, "session": 200, "API key": 200}, f"setup: each works first: {ways_in()}"
-    status, attempts = _ask_the_tutor(client, session, assignment)
-    assert (status, attempts > 0) == (503, True), f"setup: the tutor tries a provider: HTTP {status}, {attempts}"
+    with _configured(**LOCAL_MODEL):
+        status, attempts = _ask_the_tutor(client, session, assignment)
+        assert (status, attempts > 0) == (503, True), f"setup: the tutor tries a provider: HTTP {status}, {attempts}"
 
-    printed = _follow(guide, terminal, "When someone leaves", LEAVER=leaver.email, DEACTIVATED_BY="The guide's reader")
-    check("API keys of this account revoked: 1." in printed, f"what it printed: {printed[-400:]}")
-    check(ways_in() == {"password": 401, "session": 401, "API key": 401}, f"once deactivated: {ways_in()}")
-    asked = {"session": _ask_the_tutor(client, session, assignment), "API key": _ask_the_tutor(client, key, assignment)}
-    check(asked == {"session": (401, 0), "API key": (401, 0)}, f"asking for AI once deactivated: {asked}")
+        printed = _follow(guide, terminal, "When someone leaves", LEAVER=leaver.email,
+                          DEACTIVATED_BY="The guide's reader")
+        check("API keys of this account revoked: 1." in printed, f"what it printed: {printed[-400:]}")
+        check(ways_in() == {"password": 401, "session": 401, "API key": 401}, f"once deactivated: {ways_in()}")
+        asked = {name: _ask_the_tutor(client, held, assignment) for name, held in (("session", session), ("API key", key))}
+        check(asked == {"session": (401, 0), "API key": (401, 0)}, f"asking for AI once deactivated: {asked}")
 
     _follow(guide, terminal, "When someone comes back", RETURNING=leaver.email, REACTIVATED_BY="The guide's reader")
     check(ways_in() == {"password": 200, "session": 401, "API key": 401}, f"once reactivated: {ways_in()}")
@@ -406,3 +596,253 @@ def _two_people_work(client: httpx.Client, people: tuple[Account, Account], mode
     exported = client.get(f"{path}/export", headers=approver, params={"format": "csv"})
     check(exported.status_code == 200 and "EMPLOYEE_ID" in exported.text,
           f"exporting the approved mapping: HTTP {exported.status_code}")
+
+
+# --- HTTPS -------------------------------------------------------------------------------
+
+HOST = "modelbox.blackbox.test"
+
+
+def _openssl(*args: str) -> None:
+    subprocess.run(["openssl", *args], capture_output=True, check=True, timeout=60)
+
+
+def _authority(folder: Path) -> Path:
+    _openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=Blackbox authority",
+             "-keyout", str(folder / "authority.key"), "-out", str(folder / "authority.pem"))
+    return folder / "authority.pem"
+
+
+def _certificate(folder: Path, name: str) -> tuple[Path, Path]:
+    """A certificate for HOST from the test authority, and its key."""
+    key, request, made = folder / f"{name}.key", folder / f"{name}.csr", folder / f"{name}.pem"
+    (folder / "names").write_text(f"subjectAltName=DNS:{HOST}\n", encoding="utf-8")
+    _openssl("req", "-newkey", "rsa:2048", "-nodes", "-subj", f"/CN={HOST}", "-keyout", str(key), "-out", str(request))
+    _openssl("x509", "-req", "-in", str(request), "-days", "2", "-CA", str(folder / "authority.pem"),
+             "-CAkey", str(folder / "authority.key"), "-CAcreateserial", "-extfile", str(folder / "names"),
+             "-out", str(made))
+    return made, key
+
+
+def _from_another_computer(authority: Path, person: Account, workspace: str) -> dict[str, str]:
+    """What `another_computer.py` finds, run in a container outside the appliance's network."""
+    script = Path(__file__).with_name("another_computer.py")
+    asked = {"host": HOST, "plain_port": int(read_env().get("UI_PORT", "3000")), "email": person.email,
+             "password": person.password, "workspace": workspace,
+             "ddl": (ROOT / "backend/tests/fixtures/ddl/oracle/hr.sql").read_text(encoding="utf-8")}
+    return json.loads(_docker(
+        "run", "--rm", "-i", "--add-host", f"{HOST}:host-gateway", "-v", f"{script}:/another_computer.py:ro",
+        "-v", f"{authority}:/authority.pem:ro", _named()["modelbox-backend"], "python", "/another_computer.py",
+        given=json.dumps(asked)))
+
+
+def test_https_works_as_printed(client: httpx.Client, world: World, guide: Guide, terminal: Terminal,
+                                tmp_path: Path) -> None:
+    heading = "Turn on HTTPS"
+    authority = _authority(tmp_path)
+    (first, first_key), (second, second_key) = _certificate(tmp_path, "first"), _certificate(tmp_path, "second")
+    _follow(guide, terminal, FOLDER, MODELBOX_DIR=str(APPLIANCE))
+
+    # --- A file that is missing, and a key of another certificate: each is said, and nothing starts ---
+    blocks = guide.section(heading)
+    assert [b.sets for b in blocks] == ["CERTIFICATE", "CERTIFICATE_KEY", None, None, None], "the section's blocks"
+    assert "caddy validate" in blocks[3].text, "fixture sanity: the fourth block checks the files"
+    for certificate, key, says in ((tmp_path / "none.pem", first_key, "/certs/certificate.pem: no such file"),
+                                   (first, second_key, "private key does not match public key")):
+        terminal.run(blocks[0], str(certificate))
+        terminal.run(blocks[1], str(key))
+        terminal.run(blocks[2])
+        refused = terminal.run(blocks[3])
+        check(bool(refused.failures) and says in refused.output, f"{says!r} is not in: {refused.output[-800:]}")
+        check("Valid configuration" not in refused.output, "what the guide says to look for was printed")
+    check("modelbox-tls" not in _images(), "the HTTPS service runs, and its files were refused")
+
+    # --- As printed, and then again with a renewed certificate ---------------------------------
+    served = set()
+    for certificate, key in ((first, first_key), (second, second_key)):
+        _follow(guide, terminal, heading, CERTIFICATE=str(certificate), CERTIFICATE_KEY=str(key))
+        wait_for_health()
+        found = _from_another_computer(authority, world.owner, world.workspace_a)
+        check(found["signed in"] == "200" and found["imported"] == "201 7 tables" and found["exported"] == "200 True",
+              f"over HTTPS, from another container: {found}")
+        check(found["plain port"] == "ConnectionRefusedError",
+              f"the plain port, from another container: {found['plain port']}")
+        check("CERTIFICATE_VERIFY_FAILED" in found["not trusting the authority"],
+              f"a client that does not trust the authority: {found['not trusting the authority']}")
+        served.add(found["certificate"])
+    check(len(served) == 2, "the renewed certificate is not the one that is served")
+    check(ENV_FILE.read_text(encoding="utf-8").count("COMPOSE_PROFILES=tls") == 1, "the profile was added twice")
+
+
+# --- Diagnostics -----------------------------------------------------------------------------
+
+
+def _pieces(values: set[str]) -> set[str]:
+    return {v[i:i + 8] for v in values for i in range(len(v) - 7)}
+
+
+def test_diagnostics_hold_no_secret(client: httpx.Client, world: World, guide: Guide, terminal: Terminal,
+                                    tmp_path: Path) -> None:
+    def made(before: str = "", after: str = "") -> str:
+        return remember_secret(before + uuid.uuid4().hex + after)
+
+    settings = {"INTERNAL_VLLM_KEY": made("sk-"), "ADDED_LATER_WEBHOOK": made("https://hooks.test/")}
+    session = token(client, world.owner.email, world.owner.password)
+    key, _ = _key_and_assignment(client, bearer(session), world.workspace_a)
+    typed, email = made(), made(after=f"@{uuid.uuid4().hex}.test")
+    generated = {read_env()[n] for n in ("JWT_SECRET", "ENCRYPTION_KEY", "POSTGRES_PASSWORD",
+                                         "MODELBOX_APP_DB_PASSWORD")}
+    planted = {*settings.values(), *generated, session, key["X-API-Key"], typed, email}
+    lines = [*(f"a line that holds {value} and goes on" for value in planted),
+             *(f"cut short: {value[5:21]}..." for value in {*settings.values(), *generated}),
+             f"postgresql+asyncpg://modelbox_app:{read_env()['MODELBOX_APP_DB_PASSWORD']}@postgres-db:5432/x",
+             f'{{"password": "{typed}"}} for {email}', "the table PLANTED_TABLE_NAME"]
+    report = tmp_path / "report.txt"
+    with_logs = Path(f"{report}-with-logs")
+    with _configured(**settings):
+        wrote = compose("exec", "-T", "modelbox-backend", "sh", "-c", "cat > /proc/1/fd/1",
+                        input_text="\n".join(lines) + "\n")
+        assert wrote.returncode == 0, f"setup: writing to the log: {wrote.stderr[-300:]}"
+        raw = compose("logs", "--no-color", "--tail", "500").stdout
+        missing = len([v for v in planted if v not in raw])
+        assert missing == 0, f"setup: {missing} planted values are not in the logs, so finding none proves nothing"
+        assert all(v in ENV_FILE.read_text(encoding="utf-8") for v in settings.values()), "setup: nor in .env"
+
+        _follow(guide, terminal, FOLDER, MODELBOX_DIR=str(APPLIANCE))
+        _follow(guide, terminal, "Collect diagnostics", REPORT=str(report))
+        again = guide.follow(terminal, "Collect diagnostics", {"REPORT": str(report)})
+    check("already exists" in again[1].output, f"a file that is there was written over: {again[1].output}")
+
+    short, long = report.read_text(encoding="utf-8"), with_logs.read_text(encoding="utf-8")
+    for name, text in (("without", short), ("with", long)):
+        left = [piece for piece in _pieces(planted) if piece in text]
+        check(left == [], f"{len(left)} pieces of planted values are in the file {name} logs")
+    check("PLANTED_TABLE_NAME" in long and "a line that holds <removed>" in long, "the logs are not in the file")
+    check("PLANTED_TABLE_NAME" not in short, "the logs are in a file that was made without them")
+    version = wait_for_health()["version"]
+    for line in (f"version: {version}", "status: ok", "migration: 00", "\nusers: ", "INTERNAL_VLLM_KEY: has a value\n",
+                 "MISTRAL_API_KEY: empty\n", "ADDED_LATER_WEBHOOK: has a value (not listed in .env.example)",
+                 "modelbox-backend: Up", _named()["modelbox-backend"], "MemAvailable: ", " free"):
+        check(line in short, f"{line!r} is not in the file:\n{short}")
+    check("could not be read" not in short, f"something could not be read:\n{short}")
+    check([p.stat().st_mode & 0o077 for p in (report, with_logs)] == [0, 0], "others can read the file")
+    check(list(tmp_path.glob("*unfinished*")) == [], "an unfinished file is left")
+
+
+# --- Removal ------------------------------------------------------------------------------------
+
+
+def test_removal_leaves_what_the_guide_says(guide: Guide, terminal: Terminal, tmp_path: Path) -> None:
+    redis = _images()["redis-cache"]
+    other = tmp_path / "other.yml"
+    other.write_text(f"name: blackbox-bystander\nservices:\n  store:\n    image: {redis}\n    volumes: [kept:/data]\n"
+                     "volumes:\n  kept:\n", encoding="utf-8")
+    _docker("compose", "-f", str(other), "up", "-d")
+    bystander = _docker("compose", "-f", str(other), "ps", "-q")
+    try:
+        backups = tmp_path / "backups"
+        _follow(guide, terminal, FOLDER, MODELBOX_DIR=str(APPLIANCE))
+        _follow(guide, terminal, "Back up", BACKUPS=str(backups))
+        removed = [*{i for i in _images().values() if i != redis}]
+        assert len(removed) == 4, f"setup: the backend's, the page's, the database's and the proxy's images: {removed}"
+
+        results = guide.follow(terminal, "Remove ModelBox")
+        check(not _report(results), f"removal does not work as printed:\n{_report(results)}")
+        listed = results[1].output.strip().splitlines()
+        check(len(listed) == 4, f"something of ModelBox is left, or a heading is not printed: {listed}")
+        check(not APPLIANCE.exists() and list(APPLIANCE.parent.iterdir()) == [],
+              f"left where it was installed: {list(APPLIANCE.parent.iterdir())}")
+        check(subprocess.run(["docker", "image", "inspect", *removed], capture_output=True, check=False).stdout.strip()
+              == b"[]", "an image of the appliance is left")
+        [kept] = backups.iterdir()
+        check((kept / "database.sql").stat().st_size > 0 and (KIT / f"{APPLIANCE.name}.tar.gz").is_file(),
+              "a backup or the kit, which the guide says remain, is gone")
+        check(_docker("inspect", "--format", "{{.State.Running}}", bystander) == "true"
+              and "blackbox-bystander_kept" in _docker("volume", "ls", "-q"), "another project was touched")
+    finally:
+        _docker("compose", "-f", str(other), "down", "--volumes")
+
+
+# --- Upgrade, and back ---------------------------------------------------------------------------
+
+
+@contextlib.contextmanager
+def _running_from(folder: Path) -> Iterator[None]:
+    """The helpers, pointed at an appliance in another folder."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(conftest, "APPLIANCE", folder)
+        patch.setattr(conftest, "BASE_COMPOSE", folder / "docker" / "docker-compose.appliance.yml")
+        patch.setattr(conftest, "ENV_FILE", folder / ".env")
+        yield
+
+
+def _head() -> str:
+    return sql_ok("SELECT version_num FROM alembic_version;")
+
+
+def test_an_upgrade_and_the_way_back_work_as_printed(client: httpx.Client, guide: Guide, terminal: Terminal,
+                                                     tmp_path: Path) -> None:
+    """From the previous release as its README installs it: its source, and here its published images."""
+    old = APPLIANCE.parent / "modelbox-ai"
+    assert not old.exists() and not APPLIANCE.exists(), "setup: the removal before this left something"
+    source = tmp_path / "source.tar"
+    subprocess.run(["git", "archive", "--output", str(source), f"v{PREVIOUS}", "modelbox-ai"], cwd=ROOT.parent,
+                   check=True, timeout=60)
+    with tarfile.open(source) as tar:
+        tar.extractall(APPLIANCE.parent, filter="data")
+    subprocess.run(["sh", str(old / "scripts" / "init-env.sh")], check=True, capture_output=True, timeout=60)
+    theirs = {"modelbox-backend": "modelbox/core-engine", "modelbox-frontend": "modelbox/web-ui"}
+    for published, local in theirs.items():
+        _docker("pull", "-q", f"ghcr.io/emkwambe/{published}:{PREVIOUS}")
+        _docker("tag", f"ghcr.io/emkwambe/{published}:{PREVIOUS}", f"{local}:v{PREVIOUS}")
+
+    with _running_from(old):
+        started = compose("up", "-d", "--no-build")
+        assert started.returncode == 0, f"setup: starting v{PREVIOUS}: {started.stderr[-800:]}"
+        assert wait_for_health()["version"] == PREVIOUS
+        assert _head() == PREVIOUS_HEAD, f"setup: v{PREVIOUS} is at {_head()}"
+        person = make_appliance_owner(client)
+        owner = bearer(token(client, person.email, person.password))
+        home = client.get("/api/v1/workspaces", headers=owner).json()[0]["workspace_id"]
+        world = World(person, person, home, home, "", "")
+        hr = import_fixture(client, world, "oracle/hr.sql", "oracle")["model_id"]
+        decision = _signed_off_decision(client, world, owner, hr)
+        mapping = _approved_mapping(client, owner, hr)
+        filled = [t for t in _KEPT_TABLES if not _rows(t).startswith("0 ")]
+        assert len(filled) >= 8, f"fixture sanity: only these tables hold rows: {filled}"
+        before = {t: _rows(t) for t in _KEPT_TABLES}
+
+    # --- Upgrade ---------------------------------------------------------------------------------
+    results = _unpack(guide, terminal)
+    check(not _report(results), f"unpacking the new kit:\n{_report(results)}")
+    _follow(guide, terminal, "Upgrade to a new release", OLD_DIR=str(old), BACKUPS=str(tmp_path / "backups"))
+    wait_for_health()
+    kit, running = _named(), _images()
+    check((running["modelbox-backend"], running["modelbox-ui"]) == (kit["modelbox-backend"], kit["modelbox-frontend"]),
+          f"after the upgrade the containers run {running}")
+    check(_head() > PREVIOUS_HEAD, f"after the upgrade the database is at {_head()}")
+    check(_differ(before, {t: _rows(t) for t in _KEPT_TABLES}) == [], "the upgrade changed what was recorded")
+    owner = bearer(token(client, person.email, person.password))
+    for path in (decision, mapping):
+        check(client.get(path, headers=owner).status_code == 200, f"after the upgrade, reading {path}")
+    listed = _follow(guide, terminal, "Look for accounts to close")
+    check("Active accounts in no shared workspace: 1." in listed, f"what it printed: {listed}")
+    since = _mapped(client, owner, hr, title="Since the upgrade")
+
+    # --- And back ----------------------------------------------------------------------------------
+    upgraded = {t: _rows(t) for t in _KEPT_TABLES}
+    _follow(guide, terminal, "Go back to the release before", OLD_DIR=str(old))
+    with _running_from(old):
+        check(wait_for_health()["version"] == PREVIOUS and _head() == PREVIOUS_HEAD, f"gone back to {_head()}")
+        running = _images()
+        check((running["modelbox-backend"], running["modelbox-ui"])
+              == (f"modelbox/core-engine:v{PREVIOUS}", f"modelbox/web-ui:v{PREVIOUS}"), f"what runs: {running}")
+        check(_differ(upgraded, {t: _rows(t) for t in _KEPT_TABLES}) == [], "going back changed what was recorded")
+        owner = bearer(token(client, person.email, person.password))
+        for path in (decision, mapping, since):
+            check(client.get(path, headers=owner).status_code == 200, f"gone back, reading {path}")
+
+
+def test_no_command_in_the_guide_was_left_unrun(guide: Guide) -> None:
+    """Last in this file, which pytest runs in order."""
+    check(guide.not_run() == [], f"commands in the guide that nothing ran: {[str(b) for b in guide.not_run()]}")

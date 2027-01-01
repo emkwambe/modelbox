@@ -240,7 +240,9 @@ or JSON (PL-031, PL-039):
   seen to fail against a test-only profile that puts the weakness back.
 - **One port is published: the web UI's (PL-015).** The API, the database, the
   cache and the local model runtime are unreachable from the host. The UI port
-  is plain HTTP, so terminate TLS in front of it.
+  is plain HTTP, so terminate TLS in front of it. The install kit, which comes with
+  releases after v1.15.1, publishes that port on the server itself only, and can serve
+  HTTPS with your own certificate (PL-048).
 - **Authentication** is JWT. A token from your identity provider is checked for
   audience and issuer as well as signature, and is refused unless you have
   configured both (register D9). A token the appliance issues itself is checked
@@ -277,8 +279,8 @@ or JSON (PL-031, PL-039):
   password and a role. The audit trail records the account, its role, the time and the
   name the operator gave. That name is not checked, because the appliance cannot know
   who is at the host. The command does not make an OWNER.
-- **When someone leaves, their account is deactivated on the server (PL-046)**, after
-  v1.15.1, or through SCIM. They cannot sign in, their open sessions end and their API
+- **When someone leaves, their account can be deactivated on the server with one command
+  (PL-046)**, after v1.15.1, or through SCIM. They cannot sign in, their open sessions end and their API
   keys are revoked, also if they sign in through an identity provider. Removing them from
   a workspace ends their access to it, and does not deactivate the account. One command
   lists the active accounts that share no workspace with another.
