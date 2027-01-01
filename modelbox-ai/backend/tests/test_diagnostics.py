@@ -8,6 +8,8 @@ live appliance, from the guide's printed lines, in
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import importlib.util
 import os
 import subprocess
@@ -20,9 +22,11 @@ import pytest
 from tests.test_init_env import _interpreter
 
 ROOT = Path(__file__).resolve().parents[2]
-SECRET = "9f1c7e52ab60d84713fe"
-SESSION = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI0MiJ9.c2lnbmF0dXJlLW9mLWl0"
-API_KEY = "mb_live_Zq3-7xK_mNp2RtVw"
+#: Made here, so that this file holds nothing that reads as a credential.
+SECRET = hashlib.sha256(b"no secret").hexdigest()[:20]
+SESSION = ".".join(base64.urlsafe_b64encode(part).decode().rstrip("=")
+                   for part in (b'{"alg":"HS256"}', b'{"sub":"42"}', b"no signature"))
+API_KEY = "mb_live_" + hashlib.sha256(b"no key").hexdigest()[:16]
 UUID = "0b8f5c52-6d1e-4c1b-9a53-2f8f6a1f0c77"
 
 DOCKER = r"""#!/bin/sh
