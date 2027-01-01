@@ -270,7 +270,16 @@ or JSON (PL-031, PL-039):
   ADMIN adds existing users, changes their roles and removes them, through the
   API and the members page. No one grants a role above their own, a workspace
   always keeps an OWNER, and a removed member's API keys stop at once. The users
-  themselves come from your identity provider, SCIM or `create-owner`.
+  themselves come from your identity provider, from SCIM, or from a command on the
+  server.
+- **Without an identity provider, accounts are created on the server (PL-044).** After
+  v1.15.1, whoever controls the host runs one command, which gives a new account a
+  password and a role. The audit trail records the account, its role, the time and the
+  name the operator gave. That name is not checked, because the appliance cannot know
+  who is at the host. The command does not make an OWNER.
+- **The audit event of a member change names the API key that made it, if one did
+  (PL-045)**, beside the person the key belongs to, after v1.15.1. Earlier events do not
+  say whether a key was used.
 - **Sign-ins are audited (PL-017).** Sign-ins, failed sign-ins, SCIM changes and,
   from v1.15.1, password resets reach the appliance owner's JSONL export. A failed audit write is logged as an
   error, and `/health` reports the appliance as degraded.

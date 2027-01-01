@@ -62,7 +62,8 @@ docker compose --env-file .env -f docker/docker-compose.appliance.yml exec model
 its own and runs with self-registration off, so `create-owner` makes the first
 one: it prompts twice for the password (12 to 64 characters), never takes it
 as an argument, and makes you OWNER of a new workspace. It refuses once any
-owner exists; from then on an owner adds people. For scripted installs,
+owner exists; from then on `create-user` makes accounts
+(`docs/OPERATOR_GUIDE.md`, "Add an account"). For scripted installs,
 `--password-stdin` reads the password from standard input instead of the
 prompt, without the byte-order mark some shells put in front of it. Set
 `MODELBOX_ALLOW_REGISTRATION=true` in `.env` only if you want open

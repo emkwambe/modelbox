@@ -124,6 +124,13 @@ async def _password_reset(c: AsyncClient, w: dict[str, Any]) -> None:
         await cli.reset_password(fresh, locked_out.email, PASSWORD)
 
 
+async def _user_created(c: AsyncClient, w: dict[str, Any]) -> None:
+    await w["session"].commit()
+    async with w["session"].info["maker"]() as fresh:
+        await cli.create_user(fresh, "made-on-the-server@example.com", PASSWORD, role="VIEWER", created_by="Dana",
+                              workspace=str(w["ws"].workspace_id))
+
+
 async def _key_created(c: AsyncClient, w: dict[str, Any]) -> None:
     r = await _ok(
         await c.post(
@@ -436,6 +443,7 @@ TRIGGERS: dict[str, Trigger] = {
     "RECORDS_EXPORTED": _records_exported,
     "PROMPT_REFUSED": _prompt_refused,
     "PASSWORD_RESET": _password_reset,
+    "USER_CREATED": _user_created,
 }
 
 

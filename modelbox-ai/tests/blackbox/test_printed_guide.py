@@ -4,6 +4,10 @@
 (`printed.py`); the only thing a test supplies is a value that the guide asks
 the reader to set. What must hold, and is asserted from outside:
 
+* a second person is given an account, by a command that asks for their password
+  at a terminal and does not show it;
+* when someone leaves, their password, their open session and their API key stop
+  working;
 * a backup is made, something changes afterwards, and the restore brings back
   every table exactly: the same rows, by count and by digest;
 * both people sign in, and a new mapping by one is approved by the other, whose
@@ -35,6 +39,7 @@ import pytest
 from conftest import (
     ENV_FILE,
     ROOT,
+    Account,
     World,
     bearer,
     check,
@@ -42,12 +47,13 @@ from conftest import (
     import_fixture,
     login,
     psql,
+    remember_secret,
     sql_ok,
     token,
     wait_for_health,
 )
 from printed import Guide, Result, Terminal
-from test_rollback import _approved_mapping, _mapped, _ok, _rows, _signed_off_decision
+from test_rollback import _approved_mapping, _mapped, _rows, _signed_off_decision
 
 GUIDE = ROOT / "docs" / "OPERATOR_GUIDE.md"
 V1_15_1 = Path(__file__).resolve().parent / "fixtures" / "backup_restore_v1.15.1.md"
@@ -144,11 +150,15 @@ def test_the_operator_guide_works_as_printed(client: httpx.Client, world: World,
     hr = import_fixture(client, world, "oracle/hr.sql", "oracle")["model_id"]
     _signed_off_decision(client, world, owner, hr)
     _approved_mapping(client, owner, hr)
-    _ok(client.patch(f"/api/v1/workspaces/{world.workspace_a}/members/{world.viewer.user_id}", headers=owner,
-                     json={"role": "APPROVER"}), "making the second person an approver", 200)
+
+    # --- A second person, in an appliance with one workspace, as it is installed ---
+    sql_ok("DELETE FROM workspaces WHERE workspace_id = :'b';", variables={"b": world.workspace_b})
+    _follow(guide, terminal, "Before you start", MODELBOX_DIR=str(ROOT))
+    second = _add_an_account(guide, terminal)
+    _someone_leaves(client, world, guide, terminal)
+    people = (world.owner, second)
 
     # --- Back up, then change something -----------------------------------------
-    _follow(guide, terminal, "Before you start", MODELBOX_DIR=str(ROOT))
     before, privileges = _tables(), _privileges()
     assert int(before["entity_columns"].split()[0]) >= 35, "fixture sanity: the database holds the HR model"
     printed = _follow(guide, terminal, "Back up", BACKUPS=str(backups))
@@ -172,8 +182,8 @@ def test_the_operator_guide_works_as_printed(client: httpx.Client, world: World,
 
     # --- Restore -------------------------------------------------------------------
     _follow(guide, terminal, "Restore", BACKUP=str(backup))
-    _is_as_it_was(client, world, before, privileges)
-    _two_people_work(client, world, hr)
+    _is_as_it_was(client, people, before, privileges)
+    _two_people_work(client, people, hr)
 
     # --- The server is lost: no volume, no .env ---------------------------------------
     env, router = ENV_FILE.read_bytes(), ROUTER.read_bytes()
@@ -187,27 +197,67 @@ def test_the_operator_guide_works_as_printed(client: httpx.Client, world: World,
         # Whatever happened, later steps find the files they started with.
         ENV_FILE.write_bytes(env)
         ROUTER.write_bytes(router)
-    _is_as_it_was(client, world, before, privileges)
-    _two_people_work(client, world, hr)
+    _is_as_it_was(client, people, before, privileges)
+    _two_people_work(client, people, hr)
 
     check(guide.not_run() == [], f"commands in the guide that nothing ran: {[str(b) for b in guide.not_run()]}")
 
 
-def _is_as_it_was(client: httpx.Client, world: World, before: dict[str, str], privileges: str) -> None:
+def _add_an_account(guide: Guide, terminal: Terminal, email: str = "approver@blackbox.test",
+                    role: str = "APPROVER") -> Account:
+    """By the guide's own lines, typing the password when it is asked for."""
+    password = remember_secret("bb-" + uuid.uuid4().hex)
+    results = guide.follow(
+        terminal, "Add an account", {"EMAIL": email, "ROLE": role, "CREATED_BY": "The guide's reader"},
+        answers=[(f"Password for {email}: ", password), ("Repeat the password: ", password)])
+    check(not _report(results), f"adding an account does not work as printed:\n{_report(results)}")
+    shown = "".join(r.output for r in results)
+    check(f"Created {email} as {role}" in shown, f"what it printed: {shown[-400:]}")
+    check(password not in shown, "the password was shown at the terminal")
+    user_id = sql_ok("SELECT resource_id FROM audit_event WHERE action = 'USER_CREATED' "
+                     "AND detail->>'created_by' = 'The guide''s reader' AND detail->>'account' = :'email';",
+                     variables={"email": email})
+    return Account(email, password, user_id)
+
+
+def _someone_leaves(client: httpx.Client, world: World, guide: Guide, terminal: Terminal) -> None:
+    """Their password, their open session and their API key each work, and then none does."""
+    leaver = _add_an_account(guide, terminal, "leaver@blackbox.test", "ADMIN")
+    session = bearer(token(client, leaver.email, leaver.password))
+    made = client.post("/api/v1/auth/api-keys", headers=session,
+                       json={"name": "a leaver's key", "workspace_id": world.workspace_a})
+    assert made.status_code == 201, f"setup: the leaver's key got HTTP {made.status_code}: {made.text[:300]}"
+    key = {"X-API-Key": remember_secret(made.json()["api_key"])}
+
+    def refused() -> dict[str, int]:
+        return {"password": login(client, leaver.email, leaver.password).status_code,
+                "session": client.get("/api/v1/auth/me", headers=session).status_code,
+                "API key": client.get("/api/v1/auth/me", headers=key).status_code}
+
+    assert refused() == {"password": 200, "session": 200, "API key": 200}, f"setup: each works first: {refused()}"
+    printed = _follow(guide, terminal, "When someone leaves", LEAVER=leaver.email)
+    check("API keys of this account that still work: 0." in printed, f"what it printed: {printed[-400:]}")
+    check(refused() == {"password": 401, "session": 401, "API key": 401}, f"after the guide's command: {refused()}")
+
+    removed = client.delete(f"/api/v1/workspaces/{world.workspace_a}/members/{leaver.user_id}",
+                            headers=bearer(token(client, world.owner.email, world.owner.password)))
+    check(removed.status_code == 204, f"removing the leaver from the workspace: HTTP {removed.status_code}")
+
+
+def _is_as_it_was(client: httpx.Client, people: tuple[Account, ...], before: dict[str, str], privileges: str) -> None:
     """Read before anyone signs in: a sign-in is itself recorded."""
     wait_for_health()
     check(_differ(before, _tables()) == [], f"tables that are not as backed up: {_differ(before, _tables())}")
     check(_privileges() == privileges, "the application's account does not have the privileges it had")
     _ledgers_hold()
-    for person in (world.owner, world.viewer):
+    for person in people:
         signed_in = login(client, person.email, person.password).status_code
         check(signed_in == 200, f"{person.email} signing in after the restore: HTTP {signed_in}")
 
 
-def _two_people_work(client: httpx.Client, world: World, model: str) -> None:
+def _two_people_work(client: httpx.Client, people: tuple[Account, Account], model: str) -> None:
     """A new mapping, which its author may not approve and the other person does."""
-    author = bearer(token(client, world.owner.email, world.owner.password))
-    approver = bearer(token(client, world.viewer.email, world.viewer.password))
+    author, approver = (bearer(token(client, p.email, p.password)) for p in people)
     path = _mapped(client, author, model, title=f"After a restore {uuid.uuid4()}")
     own = client.post(f"{path}/approve", headers=author, json={})
     check(own.status_code == 403, f"the author approving their own mapping: HTTP {own.status_code}")

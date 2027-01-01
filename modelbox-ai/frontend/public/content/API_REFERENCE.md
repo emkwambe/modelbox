@@ -107,8 +107,8 @@ The workspace's members, with their roles (VIEWER).
 ### `POST /api/v1/workspaces/{workspace_id}/members`
 
 Add an existing appliance user to the workspace (OWNER or ADMIN). **Request
-body:** `{"email": ..., "role": ...}`. Users are created by OIDC, SCIM or
-`create-owner`; an email with no user is refused.
+body:** `{"email": ..., "role": ...}`. Users are created by OIDC, SCIM or,
+on the server, `create-user`; an email with no user is refused.
 
 **Responses:** `201` Created (the member list), `403` A role above your own, or an ADMIN making an OWNER, `404` No such user, `409` Already a member
 

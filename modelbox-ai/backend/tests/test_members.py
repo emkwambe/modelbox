@@ -82,7 +82,7 @@ async def test_an_email_with_no_user_is_refused_by_name(session, world) -> None:
                          headers=bearer(world["owner"]))
     assert r.status_code == 404
     detail = r.json()["detail"]
-    assert "nobody@example.com" in detail and "OIDC" in detail and "SCIM" in detail and "create-owner" in detail
+    assert "nobody@example.com" in detail and "OIDC" in detail and "SCIM" in detail and "create-user" in detail
     count = (await session.execute(text("SELECT count(*) FROM users"))).scalar_one()
     assert count == 4, "no user is created"
 
@@ -117,6 +117,29 @@ async def test_making_an_owner_records_who_did_it_and_to_whom(session, world) ->
     assert to_id == str(world["admin"].user_id)
     [detail] = await _events(session, "MEMBER_ROLE_CHANGED")
     assert (detail["member"], detail["previous"], detail["role"]) == ("admin@example.com", "ADMIN", "OWNER")
+    assert detail["credential"] == "bearer", "the owner was signed in as a person"
+    assert "api_key_id" not in detail
+
+
+async def test_a_member_change_made_by_an_api_key_records_which_key(session, world) -> None:
+    """Each of the three changes, by one of two keys: the event names that key beside its owner."""
+    async with real_client(session) as c:
+        minted = {name: (await c.post("/api/v1/auth/api-keys", headers=bearer(world["owner"]), json={
+            "name": name, "workspace_id": str(world["ws"].workspace_id), "role_cap": "OWNER"})).json()
+            for name in ("pipeline", "another")}
+        key = {"X-API-Key": minted["pipeline"]["api_key"]}
+        added = await c.post(_url(world), json={"email": "newcomer@example.com", "role": "OWNER"}, headers=key)
+        up = await c.patch(_url(world, world["admin"]), json={"role": "OWNER"}, headers=key)
+        gone = await c.delete(_url(world, world["member"]), headers=key)
+    assert (added.status_code, up.status_code, gone.status_code) == (201, 200, 204)
+    for action in ("MEMBER_ADDED", "MEMBER_ROLE_CHANGED", "MEMBER_REMOVED"):
+        [detail] = await _events(session, action)
+        assert (detail["credential"], detail["api_key_id"], detail["api_key_name"]) == (
+            "api_key", minted["pipeline"]["api_key_id"], "pipeline"), action
+        [(by,)] = (await session.execute(text("SELECT actor_email FROM audit_event WHERE action = :a"),
+                                         {"a": action})).all()
+        assert by == "owner@example.com", "the key's owner is named too"
+        assert minted["pipeline"]["api_key"] not in str(detail), "the key itself is not recorded"
 
 
 async def test_a_member_cannot_manage_members(session, world) -> None:

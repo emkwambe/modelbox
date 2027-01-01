@@ -10,8 +10,9 @@ are also scriptable via the API (see [API_REFERENCE.md](API_REFERENCE.md)), and
 where something is done only through the API, this guide says so.
 
 **Getting in:** open the appliance (e.g. `http://localhost:13000`), sign in, and
-you land on the home page. If you have no account, ask an owner: as installed, the
-appliance has sign-up closed, and **Create account** says so. If you have forgotten
+you land on the home page. If you have no account, ask whoever runs the server: as
+installed, the appliance has sign-up closed, and **Create account** says so. They
+create one there (`docs/OPERATOR_GUIDE.md`, "Add an account"). If you have forgotten
 your password, ask whoever runs the server. They replace it there
 (`docs/AVAILABILITY.md`, "Recover an account"), and every session you have open ends.
 
@@ -569,8 +570,9 @@ so you can see which still need them.
 A workspace OWNER or ADMIN manages its members at **Members**
 (`/settings/members`): add a person who already has an account on this
 appliance, by email; change a member's role; remove a member. Accounts are
-created by OIDC sign-in, SCIM provisioning or `create-owner`, never here: an
-email with no account is refused and the message says so.
+created by OIDC sign-in, by SCIM provisioning or on the server with `create-user`
+(`docs/OPERATOR_GUIDE.md`, "Add an account"), never here: an email with no account
+is refused and the message says so.
 
 The rules, which the server enforces whatever the page offers:
 
@@ -582,9 +584,15 @@ The rules, which the server enforces whatever the page offers:
   someone else an OWNER first.
 - **A removed or demoted member's API keys lose that access at once**: a key
   acts at its creator's role as it is at the moment of each request.
+- **Removing someone from a workspace does not close their account.** When someone
+  leaves, whoever runs the server closes it there (`docs/OPERATOR_GUIDE.md`, "When
+  someone leaves").
 
 Adding a member, changing a role and removing a member are each recorded in
-the audit log (`MEMBER_ADDED`, `MEMBER_ROLE_CHANGED`, `MEMBER_REMOVED`).
+the audit log (`MEMBER_ADDED`, `MEMBER_ROLE_CHANGED`, `MEMBER_REMOVED`). The event
+names who made the change and whom it was made to. After v1.15.1 it also says whether
+the person was signed in or one of their API keys did it, and which key. An account
+created on the server with a role is `USER_CREATED`.
 
 **API:** `GET`/`POST /api/v1/workspaces/{id}/members`,
 `PATCH`/`DELETE /api/v1/workspaces/{id}/members/{user_id}`.

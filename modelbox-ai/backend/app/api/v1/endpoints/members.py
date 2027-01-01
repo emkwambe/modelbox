@@ -2,7 +2,7 @@
 
 An OWNER or ADMIN adds an **existing** appliance user to a workspace, changes a
 member's role, or removes a member. Creating users stays with OIDC, SCIM and
-``create-owner``: an email with no user is refused, naming those three.
+``create-user``: an email with no user is refused, naming those three.
 
 The rules, each enforced here and each with its own test:
 
@@ -19,7 +19,8 @@ A removed or demoted member's API keys lose that access at once: every
 request re-reads the key's creator's membership (``dependencies._authorize``).
 
 Each change is an audit event (MEMBER_ADDED, MEMBER_ROLE_CHANGED,
-MEMBER_REMOVED) written in the change's own transaction.
+MEMBER_REMOVED) written in the change's own transaction. It names the person who
+made the change, and, when an API key made it, which key.
 """
 
 from __future__ import annotations
@@ -39,7 +40,13 @@ from app.api.v1.dependencies import (
     require_membership,
     require_resource_role,
 )
-from app.models.metadata_store import AuditEvent, User, Workspace, WorkspaceMember
+from app.models.metadata_store import (
+    ApiKey,
+    AuditEvent,
+    User,
+    Workspace,
+    WorkspaceMember,
+)
 from app.schemas.data_model import MemberAddRequest, MemberInfo, MemberUpdateRequest
 
 router = APIRouter(prefix="/workspaces", tags=["members"])
@@ -47,7 +54,7 @@ router = APIRouter(prefix="/workspaces", tags=["members"])
 ViewerWorkspace = Annotated[Workspace, Depends(require_resource_role("VIEWER", Workspace, "workspace_id", "path"))]
 AdminWorkspace = Annotated[Workspace, Depends(require_resource_role("ADMIN", Workspace, "workspace_id", "path"))]
 
-CREATE_USERS_ELSEWHERE = ("Users are created by OIDC sign-in, SCIM provisioning or `create-owner`; "
+CREATE_USERS_ELSEWHERE = ("Users are created by OIDC sign-in, SCIM provisioning or, on the server, `create-user`; "
                           "this adds existing users only.")
 
 
@@ -102,12 +109,25 @@ async def _refuse_last_owner(session: SessionDep, workspace: Workspace, member: 
                             detail="The last OWNER of a workspace cannot be demoted or removed.")
 
 
-def _audit(session: SessionDep, action: str, actor: User, workspace: Workspace, target: User,
-           **detail: object) -> None:
+async def _credential(request: Request, session: SessionDep) -> dict[str, object]:
+    """How the actor was signed in: as a person, or which of their API keys acted.
+
+    The key's name is copied, like the actor's email, because a revoked key's row is gone."""
+    principal = principal_of(request)
+    if principal is None or not principal.is_api_key:
+        return {"credential": "bearer"}
+    key = await session.get(ApiKey, principal.key_id)
+    return {"credential": "api_key", "api_key_id": str(principal.key_id),
+            "api_key_name": key.name if key is not None else None}
+
+
+async def _audit(request: Request, session: SessionDep, action: str, actor: User, workspace: Workspace,
+                 target: User, **detail: object) -> None:
+    credential = await _credential(request, session)
     session.add(AuditEvent(
         action=action, outcome="SUCCESS", scope="workspace", actor_user_id=actor.user_id,
         actor_email=actor.email, workspace_id=workspace.workspace_id, resource_type="user",
-        resource_id=str(target.user_id), detail={"member": target.email, "via": "members-api", **detail},
+        resource_id=str(target.user_id), detail={"member": target.email, "via": "members-api", **credential, **detail},
     ))
 
 
@@ -146,7 +166,7 @@ async def add_member(payload: MemberAddRequest, request: Request, session: Sessi
                             detail=f"{target.email} is already a member, as {existing.role}; change the role "
                                    "instead.")
     session.add(WorkspaceMember(workspace_id=workspace.workspace_id, user_id=target.user_id, role=payload.role))
-    _audit(session, "MEMBER_ADDED", user, workspace, target, role=payload.role)
+    await _audit(request, session, "MEMBER_ADDED", user, workspace, target, role=payload.role)
     await session.flush()
     return await _info(session, workspace)
 
@@ -164,7 +184,8 @@ async def change_role(user_id: uuid.UUID, payload: MemberUpdateRequest, request:
             await _refuse_last_owner(session, workspace, member)
         target = await session.get(User, user_id)
         assert target is not None  # the membership's foreign key
-        _audit(session, "MEMBER_ROLE_CHANGED", user, workspace, target, previous=member.role, role=payload.role)
+        await _audit(request, session, "MEMBER_ROLE_CHANGED", user, workspace, target,
+                     previous=member.role, role=payload.role)
         member.role = payload.role
         await session.flush()
     return await _info(session, workspace)
@@ -182,7 +203,7 @@ async def remove_member(user_id: uuid.UUID, request: Request, session: SessionDe
     await _refuse_last_owner(session, workspace, member)
     target = await session.get(User, user_id)
     assert target is not None  # the membership's foreign key
-    _audit(session, "MEMBER_REMOVED", user, workspace, target, previous=member.role)
+    await _audit(request, session, "MEMBER_REMOVED", user, workspace, target, previous=member.role)
     await session.delete(member)
     await session.flush()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

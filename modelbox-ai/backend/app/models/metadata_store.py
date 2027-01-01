@@ -1068,6 +1068,7 @@ AUDIT_ACTIONS: tuple[str, ...] = (
     # An account's password, replaced by `python -m app.cli reset-password`
     # (v1.15.1, migration 0037). It has no actor: the host's operator ran it.
     "PASSWORD_RESET",
+    "USER_CREATED",  # An account made by `python -m app.cli create-user` (v1.15.2, migration 0038).
 )
 
 #: Outcomes. `DENIED` is separate from `FAILURE` on purpose: a refused

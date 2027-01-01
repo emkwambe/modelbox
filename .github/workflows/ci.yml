@@ -625,7 +625,7 @@ jobs:
         # This release's appliance is given a signed-off and exported decision,
         # a refused prompt, a reset password, an approved mapping and a synthesis
         # job that names its provider, taken to v1.15.0's migration head (0036;
-        # this release adds 0037), and then run by the v1.15.0 images pulled from
+        # 0037 and 0038 came after it), and then run by the v1.15.0 images pulled from
         # GHCR (tests/blackbox/test_rollback.py).
         if: ${{ !cancelled() }}
         env:
@@ -743,17 +743,12 @@ jobs:
           printf '%s\n' "$password" | $COMPOSE exec -T modelbox-backend python -m app.cli create-owner \
             --email "$E2E_EMAIL" --workspace-name "Journey" --password-stdin
 
-      - name: Make a second account
-        # Signing in through an identity provider makes accounts, and this
-        # appliance has none; the owner then adds this one in the browser.
+      - name: Make a second account with create-user
+        # As docs/OPERATOR_GUIDE.md, "Add an account", does it. In the browser the
+        # owner then removes this person and adds them back.
         run: |
-          hash=$(printf '%s\n' "$E2E_PASSWORD" | $COMPOSE exec -T modelbox-backend python -c \
-            'import sys; from app.core.security import hash_password; print(hash_password(sys.stdin.readline().strip()))')
-          export PGPASSWORD=$(sed -n 's/^POSTGRES_PASSWORD=//p' .env)
-          printf '%s\n' "INSERT INTO users (user_id, email, hashed_password, is_active, created_at)
-            VALUES (gen_random_uuid(), :'email', :'hash', true, now());" |
-            $COMPOSE exec -T -e PGPASSWORD postgres-db psql -h 127.0.0.1 -U modelbox -d modelbox_metadata \
-              -v ON_ERROR_STOP=1 -v email="$E2E_APPROVER_EMAIL" -v hash="$hash" -f -
+          printf '%s\n' "$E2E_PASSWORD" | $COMPOSE exec -T modelbox-backend python -m app.cli create-user \
+            --email "$E2E_APPROVER_EMAIL" --role MEMBER --created-by "The journey job"
 
       - name: Run the journey
         working-directory: modelbox-ai/e2e
