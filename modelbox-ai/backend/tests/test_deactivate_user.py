@@ -8,7 +8,8 @@ The gateway and its ledger are real where a draft is asked for. Only the provide
 is a fake, which records each call made to it.
 
 What sign-up being closed means for a workspace is here too: nobody is given one
-of their own, and an account in no workspace is told whom to ask.
+of their own, and an account in no workspace is told whom to ask. So is
+`list-accounts-to-review`, which finds the accounts an earlier release left open.
 """
 
 from __future__ import annotations
@@ -27,8 +28,9 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import cli
+from app.__version__ import __version__
 from app.core.config import Settings, get_settings
-from app.models.metadata_store import FederatedIdentity, User
+from app.models.metadata_store import ApiKey, FederatedIdentity, User, Workspace
 from app.services.llm_gateway import LLMGateway, get_llm_gateway
 from tests._egress_doubles import StubProviderClient
 from tests._real_auth import make_user, make_workspace, real_client
@@ -244,20 +246,61 @@ async def test_scim_ends_and_brings_back_the_same(session, monkeypatch) -> None:
         assert await _works(client, held) == {"password": 200, "session": 401, "API key": 401}
 
 
-async def test_an_identity_providers_person_can_come_back(session, monkeypatch) -> None:  # noqa: F811
-    """Their tokens carry no session version, so none may be added to the account."""
-    monkeypatch.setattr(get_settings(), "scim_token", SCIM)
+# --- Someone who signs in through an identity provider -------------------------------
+
+
+async def _idp_person(session: AsyncSession) -> User:  # noqa: F811
     person = User(email=EMAIL, hashed_password=None)
     session.add(person)
     await session.flush()
     session.add(FederatedIdentity(issuer="https://idp.example", subject="abc", user_id=person.user_id))
-    await session.commit()
+    await session.flush()
+    return person
+
+
+def _idp_token(minutes: int = 5) -> dict[str, str]:
+    """A sign-in at the identity provider: each call is a new token."""
     settings = get_settings()
     claims: dict[str, Any] = {"iss": "https://idp.example", "sub": "abc", "email": EMAIL,
-                              "exp": datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=5)}
+                              "exp": datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=minutes)}
     if settings.jwt_audience:
         claims["aud"] = settings.jwt_audience
-    theirs = {"Authorization": f"Bearer {jwt.encode(claims, settings.jwt_secret, algorithm='HS256')}"}
+    return {"Authorization": f"Bearer {jwt.encode(claims, settings.jwt_secret, algorithm='HS256')}"}
+
+
+async def test_an_identity_providers_person_is_closed_out_by_the_command(session, tmp_path, capsys) -> None:  # noqa: F811
+    """`reset-password` refuses them, for they have no password here. This does not."""
+    person, owner = await _idp_person(session), await make_user(session, OWNER)
+    workspace = await make_workspace(session, "Org", {owner: "OWNER", person: "ADMIN"})
+    await session.commit()
+    gateway, provider = _gateway(tmp_path)
+    async with real_client(session, {get_llm_gateway: lambda: gateway}) as client:
+        held = {"token": _idp_token()}
+        made = await client.post("/api/v1/auth/api-keys", headers=held["token"], json={
+            "name": "theirs", "workspace_id": str(workspace.workspace_id), "role_cap": "MEMBER"})
+        held["API key"] = {"X-API-Key": made.json()["api_key"]}
+
+        async def answers() -> dict[str, tuple[int, int]]:
+            session.expire_all()
+            return {name: ((await client.get("/api/v1/auth/me", headers=h)).status_code,
+                           (await client.post("/api/v1/model/synthesize", headers=h, json=DRAFT)).status_code)
+                    for name, h in held.items()}
+
+        assert await answers() == {"token": (200, 201), "API key": (200, 201)}, "precondition"
+        assert len(provider.calls) == 2, "precondition: each draft calls the provider"
+        assert await _run(session, "deactivated") == 0
+        assert "API keys of this account revoked: 1." in capsys.readouterr().out
+        held["a new token"] = _idp_token(minutes=6)
+        assert await answers() == dict.fromkeys(held, (401, 401))
+    assert len(provider.calls) == 2
+
+
+async def test_an_identity_providers_person_can_come_back(session, monkeypatch) -> None:  # noqa: F811
+    """Their tokens carry no session version, so none may be added to the account."""
+    monkeypatch.setattr(get_settings(), "scim_token", SCIM)
+    await _idp_person(session)
+    await session.commit()
+    theirs = _idp_token()
     async with real_client(session) as client:
         async def answers() -> int:
             session.expire_all()
@@ -290,7 +333,7 @@ async def test_a_person_in_no_workspace_is_told_whom_to_ask(
     session, monkeypatch, tmp_path, url, body, closed  # noqa: F811
 ) -> None:
     """The control: where sign-up is open, the same request makes them a workspace."""
-    workspace, leaver = await _people(session, "MEMBER")
+    workspace, leaver = await _people(session)
     if closed:
         monkeypatch.setattr(get_settings(), "environment", "production")
         monkeypatch.setattr(get_settings(), "allow_registration", False)
@@ -301,14 +344,18 @@ async def test_a_person_in_no_workspace_is_told_whom_to_ask(
     async with real_client(session, {get_llm_gateway: lambda: gateway,
                                      get_job_enqueuer: lambda: queued.append}) as client:
         _, owner = await _sign_in(client, OWNER)
+        key = (await _credentials(client, workspace))["API key"]
         removed = await client.delete(f"/api/v1/workspaces/{workspace}/members/{leaver}", headers=owner)
         assert removed.status_code == 204
         _, theirs = await _sign_in(client)
+        # A key from before the removal is no way round it: it acts as the same person.
+        by_key = await client.post(url, headers=key, json=body) if closed else None
         answer = await client.post(url, headers=theirs, json=body)
         mine = (await client.get("/api/v1/workspaces", headers=theirs)).json()
     if closed:
         assert answer.status_code == 403, answer.text
         assert answer.json()["detail"] == "You are not in any workspace. Ask an owner or admin of one to add you."
+        assert by_key is not None and by_key.status_code == 403, by_key
         assert (mine, provider.calls, queued) == ([], [], [])
     else:
         assert [w["role"] for w in mine] == ["OWNER"], answer.text
@@ -321,3 +368,89 @@ async def test_a_workspace_that_is_there_is_used_as_before(session, sign_up_clos
         made = await client.post("/api/v1/trainer/assignments", headers=theirs,
                                  json={"title": "T", "description": "D", "expected_invariants": {}})
     assert (made.status_code, made.json()["workspace_id"]) == (201, workspace)
+
+
+# --- Accounts that an earlier release left open ---------------------------------------
+
+
+async def _review(session: AsyncSession, capsys: pytest.CaptureFixture[str]) -> dict[str, dict[str, str]]:  # noqa: F811
+    """What the command prints: each account, with its lines by name."""
+    await session.commit()
+    capsys.readouterr()
+    assert await cli.run(["list-accounts-to-review"], session.info["maker"]) == 0
+    first, *accounts = capsys.readouterr().out.rstrip("\n").split("\n\n")
+    assert first == f"Active accounts in no shared workspace: {len(accounts)}."
+    found = {}
+    for block in accounts:
+        email, *lines = block.split("\n")
+        found[email] = dict(line.strip().split(": ", 1) for line in lines)
+    return found
+
+
+@pytest.mark.parametrize("own_workspace", [True, False])
+async def test_an_account_removed_before_the_upgrade_is_found_and_closed(
+    session, monkeypatch, capsys, own_workspace  # noqa: F811
+) -> None:
+    """Made, removed from its workspace and, as up to v1.15.1, given one of its own."""
+    workspace, leaver = await _people(session)
+    async with real_client(session) as client:
+        held = await _credentials(client, workspace)
+        assert await _review(session, capsys) == {}, "control: both are in one workspace"
+        _, owner = await _sign_in(client, OWNER)
+        assert (await client.delete(f"/api/v1/workspaces/{workspace}/members/{leaver}",
+                                    headers=owner)).status_code == 204
+        if own_workspace:  # the code that made one is the code that still does where sign-up is open
+            made = await client.post("/api/v1/trainer/assignments", headers=held["session"],
+                                     json={"title": "T", "description": "D", "expected_invariants": {}})
+            assert made.status_code == 201, made.text
+        found = await _review(session, capsys)
+        today = f"{datetime.datetime.now(datetime.UTC):%Y-%m-%d}"
+        # The owner is now alone in the first workspace, and is listed for it.
+        assert set(found) == {EMAIL, OWNER}
+        assert found[EMAIL]["Workspaces"] == (
+            f"{EMAIL}'s Workspace (OWNER, other members: 0)" if own_workspace else "none")
+        assert found[EMAIL]["Last sign-in"].startswith(today)
+        assert found[EMAIL]["API keys that still work"].startswith("1")
+        assert await _run(session, "deactivated") == 0
+        assert await _works(client, held) == {"password": 401, "session": 401, "API key": 401}
+        assert set(await _review(session, capsys)) == {OWNER}
+
+
+async def test_someone_else_in_a_personal_workspace_does_not_hide_its_owner(session, capsys) -> None:  # noqa: F811
+    owner, one, other = [await make_user(session, e) for e in (OWNER, EMAIL, "other@example.com")]
+    await make_workspace(session, "Org", {owner: "OWNER", other: "MEMBER"})
+    await make_workspace(session, f"{EMAIL}'s Workspace", {one: "OWNER", other: "VIEWER"})
+    found = await _review(session, capsys)
+    assert list(found) == [EMAIL]
+    assert found[EMAIL]["Workspaces"] == f"{EMAIL}'s Workspace (OWNER, other members: 1)"
+    assert found[EMAIL]["Last sign-in"] == "none recorded"
+
+
+async def test_what_the_list_counts(session, capsys) -> None:  # noqa: F811
+    """A closed colleague is no company, an expired key does not work, and a name cannot act on the terminal."""
+    person, gone, owner = await _idp_person(session), await make_user(session, "gone@example.com"), \
+        await make_user(session, OWNER)
+    gone.is_active, owner.is_appliance_owner = False, True
+    await make_workspace(session, "Team\x1b[2J", {person: "ADMIN", gone: "OWNER"})
+    now = datetime.datetime.now(datetime.UTC)
+    for number, ends in enumerate((now - datetime.timedelta(days=1), now + datetime.timedelta(days=1), None)):
+        session.add(ApiKey(workspace_id=(await session.execute(select(Workspace.workspace_id))).scalar_one(),
+                           user_id=person.user_id, name="k", key_prefix="p", key_hash=f"{number:064d}", expires_at=ends))
+    before = (await session.execute(text("SELECT count(*) FROM audit_event"))).scalar_one()
+    found = await _review(session, capsys)
+    assert set(found) == {EMAIL, f"{OWNER} (the appliance's owner)"}
+    assert found[EMAIL]["Workspaces"] == "Team?[2J (ADMIN, other members: 0)"
+    assert found[EMAIL]["Last sign-in"] == "not recorded here: they sign in through an identity provider"
+    assert found[EMAIL]["API keys that still work"] == "2"
+    assert (await session.execute(text("SELECT count(*) FROM audit_event"))).scalar_one() == before
+
+
+def test_the_release_notes_say_to_run_it() -> None:
+    """The notes of the release that brings it. Until that release they do not exist,
+    and the version is then the one before it."""
+    notes = BACKEND.parent / "docs" / "RELEASE_NOTES_v1.15.2.md"
+    if not notes.exists():
+        assert __version__ == "1.15.1", "v1.15.2 has no release notes"
+        return
+    upgrading = notes.read_text(encoding="utf-8").split("## Upgrading", 1)[1].split("\n## ", 1)[0]
+    assert "list-accounts-to-review" in upgrading and "deactivate-user" in upgrading

@@ -44,6 +44,17 @@ opens it again (`docs/OPERATOR_GUIDE.md`, "When someone leaves").
 * Reactivating brings back neither a session nor a key. A password works as before.
 * `USER_DEACTIVATED` and `USER_REACTIVATED` are committed with the change, or neither
   is. Who ran it is recorded as stated and not checked, as for `create-user`.
+* An account that signs in through an identity provider is closed in the same way.
+
+**list-accounts-to-review** prints each active account that is in no workspace it
+shares with another active account, and changes nothing (`docs/OPERATOR_GUIDE.md`,
+"Look for accounts to close"). Up to v1.15.1, removing someone from their last
+workspace left such an account.
+
+* A workspace made for one account by sign-up, or by its first request, counts as
+  that account's own, also once someone else is in it.
+* It says when the person last signed in, and how many of their API keys still work.
+  A sign-in through an identity provider is not recorded after the first.
 
 **reset-password** replaces the forgotten password of an account that exists.
 No API route and no page does this: whoever controls the host does, here
@@ -62,8 +73,10 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import datetime
 import getpass
 import sys
+import uuid
 from collections.abc import Callable, Sequence
 
 from sqlalchemy import delete, func, or_, select
@@ -351,6 +364,77 @@ async def _run_activation(args: argparse.Namespace, session_factory: Callable[[]
     return 0
 
 
+def _shown(text: str) -> str:
+    """Text that someone else chose, without what a terminal would act on."""
+    return "".join(c if c.isprintable() else "?" for c in text)
+
+
+def _utc(when: datetime.datetime) -> str:
+    if when.tzinfo is not None:  # SQLite returns naive datetimes, in UTC
+        when = when.astimezone(datetime.timezone.utc)
+    return f"{when:%Y-%m-%d %H:%M} UTC"
+
+
+def _made_for_one(workspace: str) -> bool:
+    """Whether sign-up, or an account's first request, made the workspace: both name it
+    after the account's email, and nothing renames a workspace."""
+    return "@" in workspace and workspace.endswith("'s Workspace")
+
+
+async def accounts_to_review(session: AsyncSession) -> list[list[str]]:
+    """Each active account in no workspace that it shares, as the lines to print."""
+    members: dict[uuid.UUID, tuple[str, dict[uuid.UUID, str]]] = {}
+    for workspace_id, name, user_id, role in (await session.execute(
+        select(Workspace.workspace_id, Workspace.name, WorkspaceMember.user_id, WorkspaceMember.role)
+        .join(WorkspaceMember, WorkspaceMember.workspace_id == Workspace.workspace_id)
+        .join(User, User.user_id == WorkspaceMember.user_id)
+        .where(User.is_active.is_(True))
+        .order_by(Workspace.name, Workspace.workspace_id)
+    )).all():
+        members.setdefault(workspace_id, (name, {}))[1][user_id] = role
+    signed_in = {user_id: when for user_id, when in (await session.execute(
+        select(AuditEvent.actor_user_id, func.max(AuditEvent.occurred_at))
+        .where(AuditEvent.action == "AUTH_LOGIN").group_by(AuditEvent.actor_user_id)
+    )).all()}
+    keys = {user_id: (count, used) for user_id, count, used in (await session.execute(
+        select(ApiKey.user_id, func.count(), func.max(ApiKey.last_used_at))
+        .where(or_(ApiKey.expires_at.is_(None), ApiKey.expires_at > func.current_timestamp()))
+        .group_by(ApiKey.user_id)
+    )).all()}
+
+    found = []
+    for user in (await session.execute(
+            select(User).where(User.is_active.is_(True)).order_by(User.email))).scalars():
+        theirs = [(name, who) for name, who in members.values() if user.user_id in who]
+        if any(len(who) > 1 and not _made_for_one(name) for name, who in theirs):
+            continue
+        places = "; ".join(f"{_shown(name)} ({who[user.user_id]}, other members: {len(who) - 1})"
+                           for name, who in theirs)
+        when = signed_in.get(user.user_id)
+        last = _utc(when) if when else "none recorded"
+        if user.hashed_password is None:
+            last = "not recorded here: they sign in through an identity provider"
+        count, used = keys.get(user.user_id, (0, None))
+        found.append([
+            _shown(user.email) + (" (the appliance's owner)" if user.is_appliance_owner else ""),
+            f"  Workspaces: {places or 'none'}",
+            f"  Account made: {_utc(user.created_at)}",
+            f"  Last sign-in: {last}",
+            f"  API keys that still work: {count}" + (f", last used {_utc(used)}" if used else ""),
+        ])
+    return found
+
+
+async def _run_review(session_factory: Callable[[], AsyncSession]) -> int:
+    """`list-accounts-to-review`."""
+    async with session_factory() as session:
+        found = await accounts_to_review(session)
+    print(f"Active accounts in no shared workspace: {len(found)}.")
+    for account in found:
+        print("\n" + "\n".join(account))
+    return 0
+
+
 async def resettable_account(session: AsyncSession, email: str) -> User:
     """The account a new password would open, locked until the transaction ends, or refuse."""
     user = await _account_of(session, email)
@@ -513,6 +597,10 @@ def _parser() -> argparse.ArgumentParser:
         change.add_argument(
             f"--{done}-by", required=True,
             help="Who is doing it. Recorded in the audit trail as stated, and not checked.")
+    commands.add_parser(
+        "list-accounts-to-review",
+        help="Print each active account that shares no workspace with another. Changes nothing.",
+    )
     reset = commands.add_parser(
         "reset-password",
         help="Replace an account's password, read from standard input or asked for twice, "
@@ -541,6 +629,8 @@ async def run(argv: Sequence[str] | None, session_factory: Callable[[], AsyncSes
             return await _run_create_user(args, session_factory)
         if args.command in ("deactivate-user", "reactivate-user"):
             return await _run_activation(args, session_factory)
+        if args.command == "list-accounts-to-review":
+            return await _run_review(session_factory)
         async with session_factory() as session:
             if args.command == "designate-appliance-owner":
                 user = await designate_appliance_owner(session, args.email)

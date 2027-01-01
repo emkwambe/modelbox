@@ -2155,7 +2155,8 @@ and a real key):
 deactivate an account with one command. The person can then not sign in, their open sessions
 have ended, their API keys are revoked, and a request of theirs for AI reaches no provider.
 One command reactivates the account, without the old sessions and keys. Each is in the
-audit trail, or is not done."
+audit trail, or is not done. All of this holds for a person who signs in through an identity
+provider. One more command lists the active accounts that share no workspace with another."
 
 **Evidence** (`backend/tests/test_deactivate_user.py`, which runs the real commands and uses
 the account through the real routes; the AI provider is a fake that records each call):
@@ -2169,11 +2170,17 @@ the account through the real routes; the AI provider is a fake that records each
 | It says which workspaces are left with no active owner | `test_it_names_what_is_left_without_an_owner` |
 | No API route writes either event | `test_no_route_makes_either_event` |
 | SCIM ends and brings back the same | `test_scim_ends_and_brings_back_the_same` |
-| A person who signs in through an identity provider is refused once deactivated, and can come back | `test_an_identity_providers_person_can_come_back` |
+| For a person who signs in through an identity provider: the token they hold, a new one and an API key are refused, and none causes a provider call | `test_an_identity_providers_person_is_closed_out_by_the_command` |
+| That person can come back | `test_an_identity_providers_person_can_come_back` |
+| An account that was removed from its workspace is listed, with or without a workspace of its own, and no longer once it is deactivated | `test_an_account_removed_before_the_upgrade_is_found_and_closed` |
+| Adding someone to a workspace made for one person does not take its owner off the list | `test_someone_else_in_a_personal_workspace_does_not_hide_its_owner` |
+| A deactivated colleague does not count as sharing a workspace, nor an expired key as working | `test_what_the_list_counts` |
 | Where sign-up is closed, a person in no workspace is given none, and is told whom to ask | `test_a_person_in_no_workspace_is_told_whom_to_ask` |
 
 On the running appliance, `test_the_operator_guide_works_as_printed` runs the guide's own
-lines for both, and checks the same ways in and the egress ledger.
+lines, and checks the same ways in and the egress ledger. It also closes the account of a
+person whose tokens an identity provider signs (RS256, with a key made for the test), and
+finds and closes one that was removed from its workspace and has one of its own.
 
 **Honest limits:**
 
@@ -2183,6 +2190,10 @@ lines for both, and checks the same ways in and the egress ledger.
   server.
 * **Removing a person from a workspace does not deactivate their account.** They can still
   sign in, and see no workspace they are not in.
+* **The list does not say who should be gone.** It shows accounts that share no workspace,
+  which someone not yet added also does. Someone who left and is still a member is not on it.
+* **A sign-in through an identity provider is recorded the first time only**, so the list
+  gives no last sign-in for those accounts.
 * **Reactivating brings back the roles the person had.** Someone has to check them.
 * **An identity provider's own token that has not expired works again once the account is
   reactivated.** It is refused while the account is deactivated.

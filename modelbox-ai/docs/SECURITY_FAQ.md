@@ -279,8 +279,9 @@ or JSON (PL-031, PL-039):
   who is at the host. The command does not make an OWNER.
 - **When someone leaves, their account is deactivated on the server (PL-046)**, after
   v1.15.1, or through SCIM. They cannot sign in, their open sessions end and their API
-  keys are revoked. Removing them from a workspace ends their access to it, and does
-  not deactivate the account.
+  keys are revoked, also if they sign in through an identity provider. Removing them from
+  a workspace ends their access to it, and does not deactivate the account. One command
+  lists the active accounts that share no workspace with another.
 - **Where sign-up is closed, nobody is given a workspace of their own (PL-046)**, after
   v1.15.1. Someone in no workspace is told to ask an owner or admin.
 - **The audit event of a member change names the API key that made it, if one did

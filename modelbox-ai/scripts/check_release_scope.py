@@ -47,7 +47,8 @@ ALLOWED: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"modelbox-ai/frontend/public/content/[A-Z_]+\.md"),
      "a document the app serves, a copy of the one in docs/"),
     (re.compile(r"modelbox-ai/backend/app/cli\.py"),
-     "the operator's commands, run on the server: create-user, deactivate-user and reactivate-user"),
+     "the operator's commands, run on the server: create-user, deactivate-user, reactivate-user and "
+     "list-accounts-to-review"),
     (re.compile(r"modelbox-ai/backend/app/(api/v1/endpoints/(auth|scim)|core/security)\.py"),
      "a deactivated account does not sign in, and its sessions do not come back"),
     (re.compile(r"modelbox-ai/backend/app/api/v1/dependencies\.py"),

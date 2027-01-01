@@ -97,13 +97,18 @@ docker compose --env-file .env -f docker/docker-compose.appliance.yml \
   --email "$LEAVER" --deactivated-by "$DEACTIVATED_BY"
 ```
 
-They can no longer sign in, here or through your identity provider. Every session they had
-open ends, and every API key of theirs is revoked. A draft they asked for just before may
-still finish. Their account, their workspaces and roles, what they made and what is recorded
-about them stay.
+They can no longer sign in. Every session they had open ends, and every API key of theirs
+is revoked. A draft they asked for just before may still finish. Their account, their
+workspaces and roles, what they made and what is recorded about them stay.
+
+**If they sign in through your identity provider, run the same command.** It refuses their
+sign-ins here, also while the provider still accepts them, and revokes their API keys.
+Disabling them at the provider does not revoke the keys they made here, and neither does
+removing them from every workspace. If you use SCIM, your provider can do here what the
+command does.
 
 If a workspace is left with no active owner, or the person was the appliance's owner, the
-command says so. Your identity provider can do the same through SCIM, if you use it.
+command says so.
 
 **What it records:** one audit event, `USER_DEACTIVATED`, with the account, the time, how many
 API keys were revoked and the name you gave, which is not checked. The appliance's owner reads
@@ -134,6 +139,43 @@ Their password works again, with the workspaces and roles they had: check those 
 Members page. Their old sessions and API keys do not come back. If the password may be known
 to someone else, replace it with `reset-password` (`docs/AVAILABILITY.md`, "Recover an
 account"). It records `USER_REACTIVATED` in the same way.
+
+## Look for accounts to close
+
+**Do this once after upgrading from v1.15.1 or earlier,** and whenever you check who has
+access. Removing someone on the Members page leaves their account open, and this finds
+those that were never closed.
+
+```bash
+docker compose --env-file .env -f docker/docker-compose.appliance.yml \
+  exec modelbox-backend python -m app.cli list-accounts-to-review
+```
+
+It changes nothing. It lists each active account that shares no workspace with another
+active account:
+
+<!-- example: what it prints for one account -->
+```text
+Active accounts in no shared workspace: 1.
+
+leaver@example.com
+  Workspaces: leaver@example.com's Workspace (OWNER, other members: 0)
+  Account made: 2026-11-03 08:15 UTC
+  Last sign-in: 2026-12-18 16:40 UTC
+  API keys that still work: 1, last used 2026-12-19 02:00 UTC
+```
+
+**Deactivate each one that should be gone,** as in "When someone leaves". Being listed does
+not mean that an account should be closed: someone who has not been added to a workspace yet
+is listed, and so is an owner who works alone.
+
+- A workspace that sign-up, or someone's first request, made for one person counts as their
+  own, also when others are in it.
+- A key that still works is one that has not expired or been revoked.
+- For someone who signs in through your identity provider, the last sign-in is not recorded
+  here. Ask the provider.
+- Someone who has left but is still in a shared workspace is not listed: look on the Members
+  page.
 
 ## Back up
 
