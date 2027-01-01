@@ -104,7 +104,7 @@ def test_only_a_provider_whose_key_is_set_is_configured(
     keys = {name: p["api_key_env"] for name, p in yaml.safe_load(kit[ROUTER])["providers"].items()}
     assert "local_ollama" in keys and len(keys) >= 5, "fixture sanity"
     for variable in keys.values():
-        monkeypatch.delenv(variable, raising=False)
+        monkeypatch.setenv(variable, "")  # as an empty line in .env sets it
     assert _configured(kit, tmp_path) == set()
     for name, variable in keys.items():
         with monkeypatch.context() as patch:
@@ -115,7 +115,8 @@ def test_only_a_provider_whose_key_is_set_is_configured(
 def test_negative_control_the_shipped_router_file_leaves_the_local_one_configured(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     for provider in yaml.safe_load(_ours(ROUTER))["providers"].values():
-        monkeypatch.delenv(provider.get("api_key_env", "UNUSED"), raising=False)
+        if "api_key_env" in provider:
+            monkeypatch.setenv(provider["api_key_env"], "")
     assert _configured({ROUTER: _ours(ROUTER).encode()}, tmp_path) == {"local_ollama"}
 
 
