@@ -10,6 +10,7 @@ and the per-request re-read that stops a removed member's keys.
 from __future__ import annotations
 
 import json
+import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -103,6 +104,19 @@ async def test_an_admin_changes_a_role_and_removes_a_member(session, world) -> N
     assert [(e["previous"], e["role"]) for e in await _events(session, "MEMBER_ROLE_CHANGED")] == [
         ("MEMBER", "VIEWER")]
     assert [e["previous"] for e in await _events(session, "MEMBER_REMOVED")] == ["VIEWER"]
+
+
+async def test_making_an_owner_records_who_did_it_and_to_whom(session, world) -> None:
+    async with real_client(session) as c:
+        up = await c.patch(_url(world, world["admin"]), json={"role": "OWNER"}, headers=bearer(world["owner"]))
+    assert up.status_code == 200, up.text
+    [(by_id, by, to_id)] = (await session.execute(text(
+        "SELECT actor_user_id, actor_email, resource_id FROM audit_event "
+        "WHERE action = 'MEMBER_ROLE_CHANGED'"))).all()
+    assert (uuid.UUID(str(by_id)), by) == (world["owner"].user_id, "owner@example.com")
+    assert to_id == str(world["admin"].user_id)
+    [detail] = await _events(session, "MEMBER_ROLE_CHANGED")
+    assert (detail["member"], detail["previous"], detail["role"]) == ("admin@example.com", "ADMIN", "OWNER")
 
 
 async def test_a_member_cannot_manage_members(session, world) -> None:

@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Fail if this release changes a part of the product it says it leaves alone.
+
+v1.15.2 is a delivery release: scripts, guides and their tests. It changes
+nothing in how a model is drafted, checked or mapped, or in how a request to an
+AI provider is routed. This check compares the product's own files with the
+v1.15.1 tag and names every one that differs.
+
+Every file under a protected part is protected, a new one included, unless it
+is in ``ALLOWED`` with its reason. A change that needs a place there adds it in
+the same pull request, where a reviewer sees it.
+
+Usage::
+
+    python modelbox-ai/scripts/check_release_scope.py    # exit 1 on any change
+
+Commits are compared, not the working tree: the base tag with ``HEAD``. A base
+that cannot be read is an error, never a pass. The next release that means to
+change these parts removes this check, or moves ``BASE``, in its first change.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+BASE = "v1.15.1"
+
+#: What is compared: the application, its schema, its page, the router file, and
+#: what the images and the appliance are built and started from.
+PROTECTED = (
+    "modelbox-ai/backend/app/",
+    "modelbox-ai/backend/alembic/",
+    "modelbox-ai/backend/alembic.ini",
+    "modelbox-ai/backend/requirements.txt",
+    "modelbox-ai/backend/requirements.lock",
+    "modelbox-ai/config/",
+    "modelbox-ai/docker/",
+    "modelbox-ai/frontend/",
+)
+
+#: (pattern for the whole path, why a change there is within the release).
+ALLOWED: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"modelbox-ai/frontend/public/content/[A-Z_]+\.md"),
+     "a document the app serves, a copy of the one in docs/"),
+)
+
+
+class CannotCompare(Exception):
+    """The comparison could not be made, which is not the same as no change."""
+
+
+def _git(repo: Path, *args: str) -> str:
+    done = subprocess.run(["git", *args], cwd=repo, capture_output=True, check=False)
+    if done.returncode != 0:
+        raise CannotCompare(f"git {args[0]}: {done.stderr.decode('utf-8', 'replace').strip()}")
+    return done.stdout.decode("utf-8")
+
+
+def changed_paths(repo: Path, base: str) -> list[str]:
+    """Every path that differs between ``base`` and HEAD; a rename is both paths."""
+    _git(repo, "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}")
+    return [p for p in _git(repo, "diff", "--name-only", "--no-renames", "-z", base, "HEAD").split("\0") if p]
+
+
+def missing_parts(repo: Path, base: str) -> list[str]:
+    """Protected parts the base does not hold: a misspelt one would protect nothing."""
+    return [part for part in PROTECTED if not _git(repo, "ls-tree", "--name-only", base, "--", part.rstrip("/"))]
+
+
+def out_of_scope(paths: list[str]) -> list[str]:
+    return [p for p in paths if p.startswith(PROTECTED) and not any(rule.fullmatch(p) for rule, _ in ALLOWED)]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
+    parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[2])
+    parser.add_argument("--base", default=BASE)
+    args = parser.parse_args()
+    try:
+        # From the top of the repository, so that paths are read from there.
+        repo = Path(_git(args.repo, "rev-parse", "--show-toplevel").strip())
+        missing = missing_parts(repo, args.base)
+        paths = changed_paths(repo, args.base)
+    except CannotCompare as exc:
+        print(f"RELEASE SCOPE: cannot compare with {args.base}: {exc}", file=sys.stderr)
+        return 2
+    if missing:
+        print(f"RELEASE SCOPE: {args.base} has no {', '.join(missing)}", file=sys.stderr)
+        return 2
+    found = out_of_scope(paths)
+    if found:
+        print(f"RELEASE SCOPE: {len(found)} protected file(s) differ from {args.base}:", file=sys.stderr)
+        for path in found:
+            print(f"  {path}", file=sys.stderr)
+        return 1
+    inside = [p for p in paths if p.startswith(PROTECTED)]
+    print(f"RELEASE SCOPE: {len(paths)} files differ from {args.base}; "
+          f"{len(inside)} under a protected part, each allowed by name:")
+    for path in inside:
+        print(f"  {path}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
