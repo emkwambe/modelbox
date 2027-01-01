@@ -1,7 +1,7 @@
 # Operator guide
 
-For the person who runs ModelBox AI on a server. It covers adding accounts, backing up
-and restoring. What the appliance can and cannot promise about recovery is in `docs/AVAILABILITY.md`;
+For the person who runs ModelBox AI on a server. It covers adding accounts, closing them,
+backing up and restoring. What the appliance can and cannot promise about recovery is in `docs/AVAILABILITY.md`;
 installing it is in the README.
 
 **The commands on this page are tested as they are printed.** An automated test reads
@@ -73,6 +73,39 @@ the account, its role, the time and the name you gave. **The name is recorded as
 it and is not checked**, because the appliance cannot know who is at the server: keep your
 own record of who can sign in there. The password is not recorded. If the event cannot be
 written, the account is not created.
+
+## When someone leaves
+
+**Close their account here as well as removing them on the Members page.** Removing someone
+from a workspace ends their access to what it holds, but their account can still sign in.
+
+Change the email to theirs.
+
+<!-- set: LEAVER -->
+```bash
+LEAVER=leaver@example.com
+```
+
+```bash
+od -An -tx1 -N32 /dev/urandom | tr -d ' \n' | \
+  docker compose --env-file .env -f docker/docker-compose.appliance.yml \
+  exec -T modelbox-backend python -m app.cli reset-password \
+  --email "$LEAVER" --revoke-api-keys
+```
+
+This replaces their password with a random one that is not shown or kept, ends every
+session they have open, and revokes every API key of theirs. The last line it prints must
+say that no API key still works: `API keys of this account that still work: 0.` What they
+made and what is recorded about them stay.
+
+Then an owner or admin removes them from every workspace, on the Members page.
+
+**If they sign in through your identity provider,** the command refuses, because they have
+no password here. Disable them at the identity provider, and remove them from every
+workspace: their API keys then reach nothing in it.
+
+If they come back, `reset-password` gives the account a password again
+(`docs/AVAILABILITY.md`, "Recover an account").
 
 ## Back up
 

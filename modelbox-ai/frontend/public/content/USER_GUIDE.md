@@ -584,6 +584,9 @@ The rules, which the server enforces whatever the page offers:
   someone else an OWNER first.
 - **A removed or demoted member's API keys lose that access at once**: a key
   acts at its creator's role as it is at the moment of each request.
+- **Removing someone from a workspace does not close their account.** When someone
+  leaves, whoever runs the server closes it there (`docs/OPERATOR_GUIDE.md`, "When
+  someone leaves").
 
 Adding a member, changing a role and removing a member are each recorded in
 the audit log (`MEMBER_ADDED`, `MEMBER_ROLE_CHANGED`, `MEMBER_REMOVED`). The event

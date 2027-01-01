@@ -2052,6 +2052,7 @@ anything is removed."
 | Two people sign in. One's new mapping is refused to its author, approved by the other, and exported | the same test |
 | The application's database account has the privileges it had, and cannot change or delete a row of any of the six ledgers | the same test |
 | A lost server, with no volume and no `.env`, is restored from the backup | the same test |
+| When someone leaves, the guide's command ends their password, their open session and their API key, each of which worked before it | the same test |
 | A backup that is cut off, changed, made with another key or from a later release reaches no command that removes anything | `test_a_restore_is_refused_before_anything_is_removed` |
 | Checking a backup changes nothing | `test_checking_a_backup_changes_nothing` |
 | A backup that does not finish leaves no folder | `test_a_backup_that_does_not_finish_leaves_nothing` |
