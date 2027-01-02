@@ -499,7 +499,24 @@ the kit: it has no local model server.
 This takes the v1.15.2 database back to what v1.15.1 reads, and starts v1.15.1 from its own
 folder. What people made since the upgrade stays. Back up first.
 
-Begin in the new folder. Change the path to the old one.
+Begin in the new folder.
+
+**v1.15.1 has no command to deactivate an account, or to open one again.** Do both here, before
+you go back. List the accounts that are deactivated now:
+
+```bash
+docker compose --env-file .env -f docker/docker-compose.appliance.yml \
+  exec modelbox-backend python -m app.cli list-accounts-to-review --deactivated
+```
+
+- **These stay closed on v1.15.1.** Their API keys are gone, and it refuses every request from
+  them. Its sign-in does accept their password, and records a sign-in, but it refuses the
+  session that gives.
+- **If one of them should come back,** reactivate them now, as in "When someone comes back".
+- **If someone who is not on the list should be gone,** deactivate them now, as in "When
+  someone leaves".
+
+Then go back. Change the path to the old folder.
 
 <!-- set: OLD_DIR -->
 ```bash
@@ -522,6 +539,28 @@ docker compose --env-file .env -f docker/docker-compose.appliance.yml up -d
 
 If the old folder is not from a kit, HTTPS from the kit stops, and the page is open to other
 computers over plain HTTP again.
+
+### If someone leaves while v1.15.1 runs
+
+For someone with a password, set one that nobody keeps. Begin in the old folder. Change the
+email to theirs.
+
+<!-- set: LEAVER -->
+```bash
+LEAVER=leaver@example.com
+```
+
+```bash
+docker compose --env-file .env -f docker/docker-compose.appliance.yml \
+  exec modelbox-backend python -m app.cli reset-password --email "$LEAVER" --revoke-api-keys
+```
+
+**Someone who signs in through your identity provider can only be closed at the provider.**
+v1.15.1 has no command that revokes their API keys. Remove them from every workspace on the
+Members page: their keys then reach nothing. If you use SCIM, your provider can deactivate
+them there, and that revokes their keys.
+
+After you upgrade again, deactivate each of them.
 
 ## Collect diagnostics
 

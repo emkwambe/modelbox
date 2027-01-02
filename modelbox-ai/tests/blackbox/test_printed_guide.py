@@ -34,7 +34,8 @@ from the machine. What must hold, and is asserted from outside:
   a piece of one, with and without the logs;
 * removal leaves what the guide says and nothing else, and another project runs on;
 * an appliance of the previous release, from its source and its published images, is
-  upgraded with the kit and then taken back, with every record it had;
+  upgraded with the kit and then taken back, with every record it had. Two people who
+  were deactivated, one with a password and one of an identity provider, stay out;
 * and no command in the guide was left unrun.
 
 **Negative control:** the two sections as v1.15.1 printed them, run the same way,
@@ -56,7 +57,7 @@ import subprocess
 import tarfile
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import conftest
@@ -441,49 +442,60 @@ def _key_and_assignment(client: httpx.Client, held: dict[str, str], workspace: s
 @contextlib.contextmanager
 def _configured(**settings: str) -> Iterator[None]:
     """The appliance with these lines added to its `.env`, and then as it was."""
-    env = ENV_FILE.read_bytes()
+    file = conftest.ENV_FILE  # as it is now: `_running_from` changes it
+    env = file.read_bytes()
     try:
-        ENV_FILE.write_bytes(env.rstrip(b"\n") + b"\n" + "".join(f"{k}={v}\n" for k, v in settings.items()).encode())
+        file.write_bytes(env.rstrip(b"\n") + b"\n" + "".join(f"{k}={v}\n" for k, v in settings.items()).encode())
         started = compose("up", "-d")
         assert started.returncode == 0, f"setup: starting with {sorted(settings)}: {started.stderr[-800:]}"
         wait_for_health()
         yield
     finally:
-        ENV_FILE.write_bytes(env)
+        file.write_bytes(env)
         back = compose("up", "-d")
     assert back.returncode == 0, back.stderr[-800:]
     wait_for_health()
+
+
+class _Provider:
+    """An identity provider, with a signing key made for the test."""
+
+    issuer, audience = "https://idp.blackbox.test", "modelbox-blackbox"
+
+    def __init__(self, folder: Path) -> None:
+        self._private = folder / "provider.pem"
+        self._openssl("genrsa", "-out", str(self._private), "2048")
+        public = self._openssl("rsa", "-in", str(self._private), "-pubout").decode().strip().replace("\n", "\\n")
+        #: As an operator sets the appliance up to trust it.
+        self.settings = {"JWT_ALGORITHM": "RS256", "JWT_PUBLIC_KEY": f'"{public}"', "JWT_ISSUER": self.issuer,
+                         "JWT_AUDIENCE": self.audience, "OIDC_ALLOWED_ISSUERS": f"'[\"{self.issuer}\"]'"}
+
+    @staticmethod
+    def _openssl(*args: str, given: bytes | None = None) -> bytes:
+        return subprocess.run(["openssl", *args], input=given, capture_output=True, check=True, timeout=60).stdout
+
+    def signed_in(self, email: str, minutes: int) -> dict[str, str]:
+        def part(raw: bytes) -> str:
+            return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+        claims = {"iss": self.issuer, "aud": self.audience, "sub": f"provider|{email}", "email": email,
+                  "exp": int(time.time()) + 60 * minutes}
+        body = f"{part(json.dumps({'alg': 'RS256', 'typ': 'JWT'}).encode())}.{part(json.dumps(claims).encode())}"
+        signature = self._openssl("dgst", "-sha256", "-sign", str(self._private), given=body.encode())
+        return bearer(remember_secret(f"{body}.{part(signature)}"))
 
 
 def _an_identity_providers_person_leaves(client: httpx.Client, world: World, guide: Guide, terminal: Terminal,
                                          tmp_path: Path) -> None:
     """The appliance trusts a provider's signing key, as an operator sets it up. The provider
     goes on signing tokens for the person after the command, and none is accepted."""
-    issuer, audience, email = "https://idp.blackbox.test", "modelbox-blackbox", "federated@blackbox.test"
-    private = tmp_path / "provider.pem"
-
-    def openssl(*args: str, given: bytes | None = None) -> bytes:
-        return subprocess.run(["openssl", *args], input=given, capture_output=True, check=True, timeout=60).stdout
-
-    openssl("genrsa", "-out", str(private), "2048")
-    public = openssl("rsa", "-in", str(private), "-pubout").decode().strip().replace("\n", "\\n")
-
-    def signed_in(minutes: int) -> dict[str, str]:
-        def part(raw: bytes) -> str:
-            return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
-
-        claims = {"iss": issuer, "aud": audience, "sub": "provider|42", "email": email,
-                  "exp": int(time.time()) + 60 * minutes}
-        body = f"{part(json.dumps({'alg': 'RS256', 'typ': 'JWT'}).encode())}.{part(json.dumps(claims).encode())}"
-        signature = openssl("dgst", "-sha256", "-sign", str(private), given=body.encode())
-        return bearer(remember_secret(f"{body}.{part(signature)}"))
+    provider, email = _Provider(tmp_path), "federated@blackbox.test"
 
     def answers(*held: dict[str, str]) -> list[int]:
         return [client.get("/api/v1/auth/me", headers=h).status_code for h in held]
 
-    with _configured(**LOCAL_MODEL, JWT_ALGORITHM="RS256", JWT_PUBLIC_KEY=f'"{public}"', JWT_ISSUER=issuer, JWT_AUDIENCE=audience,
-                     OIDC_ALLOWED_ISSUERS=f"'[\"{issuer}\"]'"):
-        token_held = signed_in(30)
+    with _configured(**LOCAL_MODEL, **provider.settings):
+        token_held = provider.signed_in(email, 30)
         me = client.get("/api/v1/auth/me", headers=token_held)
         assert me.status_code == 200, f"setup: the first sign-in makes the account: HTTP {me.status_code}"
         # As an admin adds them on the Members page; no password signs in while the provider does.
@@ -497,7 +509,7 @@ def _an_identity_providers_person_leaves(client: httpx.Client, world: World, gui
 
         printed = _follow(guide, terminal, "When someone leaves", LEAVER=email, DEACTIVATED_BY="The guide's reader")
         check("API keys of this account revoked: 1." in printed, f"what it printed: {printed[-400:]}")
-        again = signed_in(31)
+        again = provider.signed_in(email, 31)
         check(answers(token_held, again, key) == [401, 401, 401],
               f"the token held, a new sign-in and the API key once deactivated: {answers(token_held, again, key)}")
         asked = [_ask_the_tutor(client, h, assignment) for h in (token_held, again, key)]
@@ -829,9 +841,38 @@ def test_an_upgrade_and_the_way_back_work_as_printed(client: httpx.Client, guide
     check("Active accounts in no shared workspace: 1." in listed, f"what it printed: {listed}")
     since = _mapped(client, owner, hr, title="Since the upgrade")
 
+    # --- Two people are deactivated, and two others are not: one of each signs in with a password ---
+    provider = _Provider(tmp_path)
+    left, stays = (_add_an_account(guide, terminal, f"{who}@blackbox.test", "ADMIN") for who in ("left", "stays"))
+    sessions = {a.email: bearer(token(client, a.email, a.password)) for a in (left, stays)}
+    keys = {a.email: _key_and_assignment(client, sessions[a.email], home)[0] for a in (left, stays)}
+    idp_left, idp_stays = "idp-left@blackbox.test", "idp-stays@blackbox.test"
+    with _configured(**provider.settings):
+        for email in (idp_left, idp_stays):
+            sessions[email] = provider.signed_in(email, 120)
+            me = client.get("/api/v1/auth/me", headers=sessions[email])
+            assert me.status_code == 200, f"setup: the first sign-in makes the account: HTTP {me.status_code}"
+            sql_ok("INSERT INTO workspace_members (membership_id, workspace_id, user_id, role) "
+                   "VALUES (gen_random_uuid(), :'w', :'u', 'ADMIN');", variables={"w": home, "u": me.json()["user_id"]})
+            keys[email] = _key_and_assignment(client, sessions[email], home)[0]
+        for email in (left.email, idp_left):
+            _follow(guide, terminal, "When someone leaves", LEAVER=email, DEACTIVATED_BY="The guide's reader")
+
+    def me(held: dict[str, str]) -> int:
+        return client.get("/api/v1/auth/me", headers=held).status_code
+
+    def by_password(person: Account) -> tuple[int, int]:
+        """What the sign-in answers, and what a request with the session it gives does."""
+        answer = login(client, person.email, person.password)
+        return answer.status_code, me(bearer(answer.json().get("access_token", "none")))
+
     # --- And back ----------------------------------------------------------------------------------
     upgraded = {t: _rows(t) for t in _KEPT_TABLES}
-    _follow(guide, terminal, "Go back to the release before", OLD_DIR=str(old))
+    printed = _follow(guide, terminal, "Go back to the release before", OLD_DIR=str(old))
+    for line in ("Deactivated accounts: 2.", f"{left.email}: signs in with a password",
+                 f"{idp_left}: signs in through an identity provider"):
+        check(line in printed, f"{line!r} is not in what it printed: {printed}")
+    check(stays.email not in printed and idp_stays not in printed, f"an open account is listed: {printed}")
     with _running_from(old):
         check(wait_for_health()["version"] == PREVIOUS and _head() == PREVIOUS_HEAD, f"gone back to {_head()}")
         running = _images()
@@ -841,6 +882,59 @@ def test_an_upgrade_and_the_way_back_work_as_printed(client: httpx.Client, guide
         owner = bearer(token(client, person.email, person.password))
         for path in (decision, mapping, since):
             check(client.get(path, headers=owner).status_code == 200, f"gone back, reading {path}")
+        _deactivated_people_stay_out(client, guide, terminal, provider, (left, stays), (idp_left, idp_stays),
+                                     sessions, keys, me, by_password)
+
+        # --- What v1.15.1 can do about someone who leaves while it runs ---------------------------
+        unkept = remember_secret("nobody-keeps-" + uuid.uuid4().hex)
+        results = guide.follow(terminal, "If someone leaves while v1.15.1 runs", {"LEAVER": stays.email},
+                               answers=[(f"New password for {stays.email}: ", unkept),
+                                        ("Repeat the password: ", unkept)])
+        check(not _report(results), f"locking an account on v{PREVIOUS}:\n{_report(results)}")
+        ways = (login(client, stays.email, stays.password).status_code, me(sessions[stays.email]), me(keys[stays.email]))
+        check(ways == (401, 401, 401), f"their password, session and API key once locked: {ways}")
+
+        # It refuses someone of a provider, whose key stops when they are in no workspace.
+        refused = compose("exec", "-T", "modelbox-backend", "python", "-m", "app.cli", "reset-password", "--email",
+                          idp_stays, "--revoke-api-keys", input_text=unkept + "\n")
+        check(refused.returncode != 0 and "signs in through an identity provider" in refused.stderr, refused.stderr[-300:])
+        reads = [client.get(f"/api/v1/model/{hr}", headers=keys[idp_stays]).status_code]
+        user_id = sql_ok("SELECT user_id FROM users WHERE email = :'e';", variables={"e": idp_stays})
+        removed = client.delete(f"/api/v1/workspaces/{home}/members/{user_id}", headers=owner)
+        assert removed.status_code == 204, f"setup: removing them: HTTP {removed.status_code}"
+        reads.append(client.get(f"/api/v1/model/{hr}", headers=keys[idp_stays]).status_code)
+        check(reads[0] == 200 and reads[1] in (403, 404), f"their API key, in the workspace and removed from it: {reads}")
+
+
+def _deactivated_people_stay_out(
+    client: httpx.Client, guide: Guide, terminal: Terminal, provider: _Provider, people: tuple[Account, Account],
+    federated: tuple[str, str], sessions: dict[str, dict[str, str]], keys: dict[str, dict[str, str]],
+    me: Callable[[dict[str, str]], int], by_password: Callable[[Account], tuple[int, int]],
+) -> None:
+    """On the previous release, gone back to by the printed lines. Each pair is someone who was
+    deactivated and someone who was not: what is refused to the first works for the second."""
+    (left, stays), (idp_left, idp_stays) = people, federated
+    # The guide says so: that release answers the password, and refuses the session it gives.
+    check(by_password(left) == (200, 401), f"a deactivated person's password: {by_password(left)}")
+    check((me(sessions[left.email]), me(keys[left.email])) == (401, 401), "their session or their API key works")
+    check(me(keys[idp_left]) == 401, "the API key of a deactivated person of a provider works")
+    open_ones = (by_password(stays), me(sessions[stays.email]), me(keys[stays.email]), me(keys[idp_stays]))
+    assert open_ones == ((200, 200), 200, 200, 200), f"control: an open account is refused too: {open_ones}"
+    locked = compose("exec", "-T", "modelbox-backend", "python", "-m", "app.cli", "reset-password", "--email",
+                     left.email, "--revoke-api-keys", input_text="a-password-that-is-long\n")
+    check(locked.returncode != 0 and "is deactivated. Nothing was changed." in locked.stderr, locked.stderr[-300:])
+
+    reopened = "UPDATE users SET is_active = :'on' WHERE email IN (:'a', :'b');"
+    who = {"a": left.email, "b": idp_left}
+    with _configured(**provider.settings):
+        tokens = (me(sessions[idp_left]), me(provider.signed_in(idp_left, 121)))
+        check(tokens == (401, 401), f"a deactivated person's token from the provider, held and new: {tokens}")
+        assert me(sessions[idp_stays]) == 200, "control: an open account of the provider is refused too"
+        # Negative control: had going back reopened the accounts, these checks would see it.
+        sql_ok(reopened, variables={**who, "on": "true"})
+        assert me(provider.signed_in(idp_left, 122)) == 200, "control: a reopened account is not seen"
+    assert by_password(left) == (200, 200), "control: a reopened account is not seen"
+    sql_ok(reopened, variables={**who, "on": "false"})
 
 
 def test_no_command_in_the_guide_was_left_unrun(guide: Guide) -> None:

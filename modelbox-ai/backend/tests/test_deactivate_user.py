@@ -426,6 +426,17 @@ async def test_someone_else_in_a_personal_workspace_does_not_hide_its_owner(sess
     assert found[EMAIL]["Last sign-in"] == "none recorded"
 
 
+async def test_the_deactivated_accounts_are_listed_when_asked(session, capsys) -> None:  # noqa: F811
+    await _people(session)
+    assert await _run(session, "deactivated") == 0
+    session.add(User(email="idp@example.com", hashed_password=None, is_active=False))
+    await session.commit()
+    capsys.readouterr()
+    assert await cli.run(["list-accounts-to-review", "--deactivated"], session.info["maker"]) == 0
+    assert capsys.readouterr().out == (f"Deactivated accounts: 2.\nidp@example.com: signs in through an identity provider\n"
+                                       f"{EMAIL}: signs in with a password\n")
+
+
 async def test_what_the_list_counts(session, capsys) -> None:  # noqa: F811
     """A closed colleague is no company, an expired key does not work, and a name cannot act on the terminal."""
     person, gone, owner = await _idp_person(session), await make_user(session, "gone@example.com"), \

@@ -2176,6 +2176,7 @@ the account through the real routes; the AI provider is a fake that records each
 | Adding someone to a workspace made for one person does not take its owner off the list | `test_someone_else_in_a_personal_workspace_does_not_hide_its_owner` |
 | A deactivated colleague does not count as sharing a workspace, nor an expired key as working | `test_what_the_list_counts` |
 | Where sign-up is closed, a person in no workspace is given none, and is told whom to ask | `test_a_person_in_no_workspace_is_told_whom_to_ask` |
+| After going back to v1.15.1 by the printed lines, two deactivated people stay out, one with a password and one of an identity provider: session, API key and provider token are refused, and so is the session that the password gives | `test_an_upgrade_and_the_way_back_work_as_printed` |
 
 On the running appliance, `test_the_operator_guide_works_as_printed` runs the guide's own
 lines, and checks the same ways in and the egress ledger. It also closes the account of a
@@ -2194,6 +2195,10 @@ finds and closes one that was removed from its workspace and has one of its own.
   which someone not yet added also does. Someone who left and is still a member is not on it.
 * **A sign-in through an identity provider is recorded the first time only**, so the list
   gives no last sign-in for those accounts.
+* **v1.15.1 cannot deactivate or reactivate an account.** After going back to it, a deactivated
+  account stays closed. Its sign-in accepts the password, records a sign-in, and gives a
+  session that every request refuses. Someone who leaves while it runs can be locked there only
+  if they have a password.
 * **Reactivating brings back the roles the person had.** Someone has to check them.
 * **An identity provider's own token that has not expired works again once the account is
   reactivated.** It is refused while the account is deactivated.
