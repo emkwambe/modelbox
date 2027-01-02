@@ -606,11 +606,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: docker compose -p modelbox-ai down -v --remove-orphans
 
-      - name: "Rollback: return to v1.15.0 and run its published images"
+      - name: "Rollback: return to v1.15.1 and run its published images"
         # This release's appliance is given a signed-off and exported decision,
         # a refused prompt, a reset password, an approved mapping and a synthesis
-        # job that names its provider, taken to v1.15.0's migration head (0036;
-        # 0037 and 0038 came after it), and then run by the v1.15.0 images pulled from
+        # job that names its provider, taken to v1.15.1's migration head (0037;
+        # 0038 and 0039 came after it), and then run by the v1.15.1 images pulled from
         # GHCR (tests/blackbox/test_rollback.py).
         if: ${{ !cancelled() }}
         env:
@@ -700,6 +700,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r tests/blackbox/requirements.txt pyyaml==6.0.3
 
+      - name: Put every container under one limit
+        run: sh tests/blackbox/one_slice.sh
+
+      - name: "Hosts: a download asks only those that the guide lists"
+        run: python -m pytest tests/blackbox -m registry -v --no-header -rA
+
       - name: Publish the images to a registry of this job's own
         run: |
           docker run -d --name registry -p 127.0.0.1:5000:5000 \
@@ -726,6 +732,10 @@ jobs:
         env:
           BLACKBOX_PROFILE: hardened
         run: python -m pytest tests/blackbox -m printed -v --no-header -rA
+
+      - name: What was measured
+        if: ${{ !cancelled() }}
+        run: cat "$RUNNER_TEMP/measured.md" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Appliance logs
         if: ${{ failure() }}

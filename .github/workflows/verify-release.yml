@@ -268,6 +268,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r tests/blackbox/requirements.txt pyyaml==6.0.3
 
+      - name: Put every container under one limit
+        run: sh tests/blackbox/one_slice.sh
+
+      - name: "Hosts: a download asks only those that the guide lists"
+        run: python -m pytest tests/blackbox -m registry -v --no-header -rA
+
       - name: Build the kit with the published images' digests
         env:
           GH_TOKEN: ${{ github.token }}

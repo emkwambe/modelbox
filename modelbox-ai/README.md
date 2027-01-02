@@ -267,7 +267,7 @@ never used.
 
 ## Known limitations
 
-**Four settings in `config/model_router.yaml` have no effect**, in v1.15.1 and
+**Four settings in `config/model_router.yaml` have no effect**, in v1.15.2 and
 earlier. No code reads them:
 
 - `default_fallback_enabled` does not turn fallback on or off.

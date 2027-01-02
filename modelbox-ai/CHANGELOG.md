@@ -3,6 +3,26 @@
 One entry per version. Each release's full notes, breaking changes and upgrade
 steps are in `docs/RELEASE_NOTES_v<version>.md`; this file is the index.
 
+## v1.15.2 — 2027-01-02
+
+Full notes: [`docs/RELEASE_NOTES_v1.15.2.md`](docs/RELEASE_NOTES_v1.15.2.md).
+Two migrations, `0038` and `0039`, which each admit audit actions. No configuration
+change. Supersedes v1.15.1. Drafting, checking, mapping and AI routing are unchanged.
+
+- **An install kit:** one archive, with every image named by its digest and nothing to
+  build. As installed it has no AI provider (PL-047). HTTPS with your own certificate is
+  one section of the guide (PL-048).
+- **An operator guide whose commands are tested as printed**, from installing to removing,
+  with what the server needs, the hosts to allow, and how to turn on AI with one provider
+  (PL-050).
+- **Backup and restore scripts** in place of printed commands that did not work (PL-043).
+- **Accounts on the server:** `create-user` (PL-044), `deactivate-user`, `reactivate-user`
+  and `list-accounts-to-review` (PL-046). **After upgrading, run the last one**, and
+  deactivate anyone who should be gone.
+- **A diagnostics file** that holds no value of a setting (PL-049).
+- **The audit event of a member change** names the API key that made it (PL-045).
+- **The Trainer** is in the side navigation again.
+
 ## v1.15.1 — 2026-12-30
 
 Full notes: [`docs/RELEASE_NOTES_v1.15.1.md`](docs/RELEASE_NOTES_v1.15.1.md).

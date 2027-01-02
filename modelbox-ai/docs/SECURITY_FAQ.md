@@ -108,6 +108,11 @@ model, error class, HTTP status, the provider's error type or code, and
 retry-after seconds, as validated fields, never as the model's output or free
 text (PL-008).
 
+**The database does keep requirement text.** What a person types to draft a model is
+stored unencrypted with the drafting job, whether or not the draft succeeds, so it is
+in every backup. **It can't be deleted on its own:** no page, API route or command
+does that, and deleting the drafted model leaves it in place (PL-043).
+
 ---
 
 ## 2. Where does it go?
@@ -375,7 +380,7 @@ claim as withdrawn.
 ## 8. Known limitations
 
 **Four settings in `config/model_router.yaml` have no effect.** No code reads them,
-in v1.15.1 and earlier, so changing one changes nothing:
+in v1.15.2 and earlier, so changing one changes nothing:
 
 - `default_fallback_enabled` does not turn fallback on or off.
 - `cost_optimization_mode` does not change routing, and `air_gapped` there does

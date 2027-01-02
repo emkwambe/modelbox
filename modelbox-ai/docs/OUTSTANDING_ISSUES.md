@@ -1,7 +1,7 @@
 # Outstanding issues
 
-**As of 2026-12-30, on `main` at `826803c` (pull request #65).** The latest release
-is v1.15.1, tagged at that commit, published by the gated release run 52796181192
+**As of 2027-01-01, for v1.15.2, which is not released yet.** The latest release
+is v1.15.1, tagged at `826803c`, published by the gated release run 52796181192
 and verified on the published images by Verify Release run 52797028837. "Releases
 after v1.14.2" below means v1.15.0 and later. Companion to
 `BUILD_EVIDENCE_REVIEW.md`, which argues the evidence; this one is the list.
@@ -121,6 +121,7 @@ an answer. Unchanged since 2026-09-03 except where marked.
 | **A provider that never answers can hold a job for 12 minutes**: four requests of 180 seconds. The page that asked stops waiting after 5. | The job goes on, and its page or the API shows how it ended. |
 | **A person cannot change their own password in the product.** From v1.15.1 an operator replaces a forgotten one on the server (`reset-password`, PL-042); up to v1.15.0 nothing does. | Someone who knows their password and wants another has to ask the operator. |
 | **A password reset's audit event does not say who ran it**, only the account and the time (PL-042). | The appliance cannot know who is at the host. The operator keeps that record. |
+| **v1.15.1 and earlier cannot deactivate an account, or open one again.** After going back to v1.15.1, an account that was deactivated stays closed: every request from it is refused. Its password is still accepted at sign-in, and the session that gives is refused (PL-046). | Before going back, run `list-accounts-to-review --deactivated`, then close or reopen accounts there. On v1.15.1, `reset-password` with a password that nobody keeps and `--revoke-api-keys` locks someone who has a password. Someone who signs in through an identity provider is closed at the provider; no command there revokes their API keys, so remove them from every workspace. |
 | **Up to v1.15.1, removing a person from a workspace does not close their account.** They can still sign in, and can work in a workspace of their own. They no longer reach what the workspace they left holds. | Later releases deactivate an account with one command, list the accounts that were left open, and give nobody a workspace of their own where sign-up is closed (PL-046). On v1.15.1, run `reset-password` with a password that nobody keeps and `--revoke-api-keys`, and remove the person from every workspace. That command refuses someone who signs in through an identity provider: upgrade to deactivate them. On v1.15.0 and earlier there is no such command: upgrade first. |
 | **Who created an account on the server is recorded as typed, and not checked** (PL-044). The event says so. | The same: the operator keeps that record. |
 | **Up to v1.15.1, the audit event of a member change does not say whether an API key made it.** It names the person the key belongs to. Later releases also name the key (PL-045); events already written are not changed. | To tell a person's change from a key's in an earlier event, compare it with the keys that person had, in `API_KEY_CREATED` and `API_KEY_REVOKED`. |

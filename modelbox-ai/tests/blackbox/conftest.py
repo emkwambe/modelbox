@@ -92,6 +92,7 @@ def pytest_configure(config: pytest.Config) -> None:
         "rollback_control: the rollback check, given a downgrade that loses history, must fail",
         "config_c: configuration C (AIRGAPPED, egress-deny network)",
         "printed: the install kit, by the operator guide's own printed lines; installs and removes it",
+        "registry: the hosts that a download of the images asks; needs no appliance",
     ):
         config.addinivalue_line("markers", marker)
     if PROFILE not in _OVERRIDES:

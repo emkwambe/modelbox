@@ -10,6 +10,10 @@ from the machine. What must hold, and is asserted from outside:
   changed archive, a changed file and a changed digest are each refused;
 * as installed, no AI provider is configured, each AI feature says so, and no call
   is attempted. Without the line that the kit adds to the router file, one is;
+* AI is turned on by the printed lines, with the one provider that was chosen and no
+  other, and off again. No request is made;
+* ModelBox's containers are held, in total, to the processors and memory that the guide
+  states, in every test here. In one, what it uses is measured without that limit too;
 * a second person is given an account, by a command that asks for their password
   at a terminal and does not show it;
 * when someone leaves, their password, their open session and their API key stop
@@ -34,7 +38,8 @@ from the machine. What must hold, and is asserted from outside:
   a piece of one, with and without the logs;
 * removal leaves what the guide says and nothing else, and another project runs on;
 * an appliance of the previous release, from its source and its published images, is
-  upgraded with the kit and then taken back, with every record it had;
+  upgraded with the kit and then taken back, with every record it had. Two people who
+  were deactivated, one with a password and one of an identity provider, stay out;
 * and no command in the guide was left unrun.
 
 **Negative control:** the two sections as v1.15.1 printed them, run the same way,
@@ -51,12 +56,14 @@ import base64
 import contextlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import tarfile
+import threading
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import conftest
@@ -107,6 +114,35 @@ pytestmark = pytest.mark.printed
 def _only_where_it_may_destroy() -> None:
     if not (os.environ.get("CI") or os.environ.get("BLACKBOX_MAY_DESTROY")):
         pytest.fail("this removes the appliance's database and .env: set BLACKBOX_MAY_DESTROY to allow it")
+
+
+#: The group that every container of this machine is in (`one_slice.sh`).
+SLICE, GROUP = "modelbox.slice", Path("/sys/fs/cgroup/modelbox.slice")
+
+
+def _stated() -> tuple[int, int]:
+    """The processors, and the memory for ModelBox in GB, that the guide gives as the minimum."""
+    text = GUIDE.read_text(encoding="utf-8")
+    processors = re.search(r"^\| Processor \| (\d+), ", text, re.MULTILINE)
+    memory = re.search(r"^\| Memory \| (\d+) GB for ModelBox alone", text, re.MULTILINE)
+    assert processors and memory, "the guide states no minimum where it is expected"
+    return int(processors[1]), int(memory[1])
+
+
+def _limit(stated: bool) -> None:
+    """All containers together: to what the guide states, or to nothing."""
+    processors, memory = _stated()
+    limits = ((f"CPUQuota={processors * 100}%", f"MemoryMax={memory}G", "MemorySwapMax=0") if stated
+              else ("CPUQuota=", "MemoryMax=infinity", "MemorySwapMax=infinity"))
+    subprocess.run(["sudo", "systemctl", "set-property", "--runtime", SLICE, *limits], check=True, timeout=60)
+    held = (GROUP / "memory.max").read_text().strip(), (GROUP / "cpu.max").read_text().split()[0]
+    assert (held != ("max", "max")) == stated and (not stated or held[0] == str(memory * 1024**3)), f"the limit: {held}"
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _within_the_stated_minimum() -> None:
+    assert GROUP.is_dir(), f"{GROUP} is not there, so nothing would be limited: run one_slice.sh first"
+    _limit(stated=True)
 
 
 @pytest.fixture(scope="session")
@@ -316,6 +352,46 @@ def test_the_default_setup_has_no_provider_and_calls_none(client: httpx.Client, 
     wait_for_health()
 
 
+def test_ai_is_turned_on_as_printed(client: httpx.Client, guide: Guide, terminal: Terminal) -> None:
+    """With a made-up key. The gateway of the running appliance says what is set up; nothing is sent."""
+    key, env = remember_secret("made-up-" + uuid.uuid4().hex), ENV_FILE.read_bytes()
+    _follow(guide, terminal, FOLDER, MODELBOX_DIR=str(APPLIANCE))
+
+    def after_setting(variable: str, value: str) -> tuple[str, set[str]]:
+        results = guide.follow(terminal, "Turn on AI", {"PROVIDER_KEY": variable},
+                               answers=[(f"Key for {variable}: ", value)])
+        check(not _report(results), f"setting a key does not work as printed:\n{_report(results)}")
+        check(key not in "".join(r.output for r in results), "the key was shown at the terminal")
+        _follow(guide, terminal, "Apply a change to the settings")
+        tasks = wait_for_health()["providers"]["tasks"]
+        printed = _follow(guide, terminal, "See which providers are set up")
+        return printed.strip(), {p for entry in tasks.values() for p in entry["providers"]}
+
+    before = _attempts()
+    try:
+        for variable, name in (("MISTRAL_API_KEY", "mistral_cloud"), ("ANTHROPIC_API_KEY", "anthropic_cloud")):
+            found = after_setting(variable, key)
+            check(found == (f"Set up: {name}", {name}), f"with {variable} set: {found}")
+            check(ENV_FILE.stat().st_mode & 0o077 == 0, "others can read .env")
+            text = ENV_FILE.read_text(encoding="utf-8")
+            check(text.count(f"{variable}=") == 1 and f"\n{variable}={key}\n" in text, f"{variable} in .env")
+            check(after_setting(variable, "") == ("Set up: none", set()), "AI is not off again")
+        without = [line for line in env.decode().splitlines() if not line.startswith(("MISTRAL_", "ANTHROPIC_API"))]
+        left = [n for n in ENV_FILE.read_text(encoding="utf-8").splitlines()
+                if not n.startswith(("MISTRAL_", "ANTHROPIC_API"))]
+        check(left == without, "another line of .env was changed")
+        # Negative control: a second key is seen.
+        after_setting("MISTRAL_API_KEY", key)
+        both = after_setting("OPENAI_API_KEY", key)
+        assert both[1] == {"openai_cloud", "mistral_cloud"} and both[0].count("_cloud") == 2, f"two keys: {both}"
+    finally:
+        ENV_FILE.write_bytes(env)
+        back = compose("up", "-d")
+    assert back.returncode == 0, back.stderr[-800:]
+    wait_for_health()
+    check(_attempts() == before, "turning AI on asked a provider for something")
+
+
 def test_negative_control_the_commands_v1_15_1_printed_do_not_work(client: httpx.Client, terminal: Terminal) -> None:
     """They stop at a missing setting and at a volume that does not exist."""
     guide, before = Guide(V1_15_1), set(APPLIANCE.glob("modelbox-*.sql"))
@@ -358,6 +434,7 @@ def test_the_operator_guide_works_as_printed(client: httpx.Client, world: World,
     _an_identity_providers_person_leaves(client, world, guide, terminal, tmp_path)
     _someone_removed_earlier_is_found(client, world, guide, terminal, second)
     people = (world.owner, second)
+    typed = _requirement_text_for(client, owner, world.workspace_a, hr)
 
     # --- Back up, then change something -----------------------------------------
     before, privileges = _tables(), _privileges()
@@ -366,8 +443,14 @@ def test_the_operator_guide_works_as_printed(client: httpx.Client, world: World,
     [backup] = backups.iterdir()
     check(f"Backup written to {backup}" in printed, f"the backup's path is not what was printed: {printed}")
 
+    # The documents say so: what a person typed is in the backup, as they typed it.
+    check(typed in (backup / "database.sql").read_text(encoding="utf-8"), "requirement text is not in the backup")
+
     deleted = client.delete(f"/api/v1/model/{hr}", headers=owner)
     assert deleted.status_code == 204, f"setup: deleting the model got HTTP {deleted.status_code}"
+    kept = sql_ok("SELECT count(*) FROM synthesis_jobs WHERE prompt = :'t' AND result_model_id IS NULL;",
+                  variables={"t": typed})
+    check(kept == "1", "deleting the model deleted the requirement text, and the documents say it does not")
     changed = _tables()
     assert "data_models" in _differ(before, changed), "fixture sanity: the database changed after the backup"
 
@@ -400,6 +483,19 @@ def test_the_operator_guide_works_as_printed(client: httpx.Client, world: World,
         ROUTER.write_bytes(router)
     _is_as_it_was(client, people, before, privileges)
     _two_people_work(client, people, hr)
+
+
+def _requirement_text_for(client: httpx.Client, held: dict[str, str], workspace: str, model: str) -> str:
+    """Typed to draft a model. No provider is set up, so which model it drafted is written by SQL."""
+    typed = f"Record each delivery and who signed for it, case {uuid.uuid4()}."
+    asked = client.post("/api/v1/jobs/synthesize", headers=held, json={"workspace_id": workspace, "content": typed})
+    assert asked.status_code == 202, f"setup: a drafting job: HTTP {asked.status_code}: {asked.text[:300]}"
+    job, deadline = asked.json()["job_id"], time.time() + 120
+    while client.get(f"/api/v1/jobs/{job}", headers=held).json()["status"] != "FAILED":
+        assert time.time() < deadline, "setup: the drafting job did not end"
+        time.sleep(1)
+    sql_ok("UPDATE synthesis_jobs SET result_model_id = :'m' WHERE job_id = :'j';", variables={"m": model, "j": job})
+    return typed
 
 
 def _add_an_account(guide: Guide, terminal: Terminal, email: str = "approver@blackbox.test",
@@ -441,49 +537,60 @@ def _key_and_assignment(client: httpx.Client, held: dict[str, str], workspace: s
 @contextlib.contextmanager
 def _configured(**settings: str) -> Iterator[None]:
     """The appliance with these lines added to its `.env`, and then as it was."""
-    env = ENV_FILE.read_bytes()
+    file = conftest.ENV_FILE  # as it is now: `_running_from` changes it
+    env = file.read_bytes()
     try:
-        ENV_FILE.write_bytes(env.rstrip(b"\n") + b"\n" + "".join(f"{k}={v}\n" for k, v in settings.items()).encode())
+        file.write_bytes(env.rstrip(b"\n") + b"\n" + "".join(f"{k}={v}\n" for k, v in settings.items()).encode())
         started = compose("up", "-d")
         assert started.returncode == 0, f"setup: starting with {sorted(settings)}: {started.stderr[-800:]}"
         wait_for_health()
         yield
     finally:
-        ENV_FILE.write_bytes(env)
+        file.write_bytes(env)
         back = compose("up", "-d")
     assert back.returncode == 0, back.stderr[-800:]
     wait_for_health()
+
+
+class _Provider:
+    """An identity provider, with a signing key made for the test."""
+
+    issuer, audience = "https://idp.blackbox.test", "modelbox-blackbox"
+
+    def __init__(self, folder: Path) -> None:
+        self._private = folder / "provider.pem"
+        self._openssl("genrsa", "-out", str(self._private), "2048")
+        public = self._openssl("rsa", "-in", str(self._private), "-pubout").decode().strip().replace("\n", "\\n")
+        #: As an operator sets the appliance up to trust it.
+        self.settings = {"JWT_ALGORITHM": "RS256", "JWT_PUBLIC_KEY": f'"{public}"', "JWT_ISSUER": self.issuer,
+                         "JWT_AUDIENCE": self.audience, "OIDC_ALLOWED_ISSUERS": f"'[\"{self.issuer}\"]'"}
+
+    @staticmethod
+    def _openssl(*args: str, given: bytes | None = None) -> bytes:
+        return subprocess.run(["openssl", *args], input=given, capture_output=True, check=True, timeout=60).stdout
+
+    def signed_in(self, email: str, minutes: int) -> dict[str, str]:
+        def part(raw: bytes) -> str:
+            return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+        claims = {"iss": self.issuer, "aud": self.audience, "sub": f"provider|{email}", "email": email,
+                  "exp": int(time.time()) + 60 * minutes}
+        body = f"{part(json.dumps({'alg': 'RS256', 'typ': 'JWT'}).encode())}.{part(json.dumps(claims).encode())}"
+        signature = self._openssl("dgst", "-sha256", "-sign", str(self._private), given=body.encode())
+        return bearer(remember_secret(f"{body}.{part(signature)}"))
 
 
 def _an_identity_providers_person_leaves(client: httpx.Client, world: World, guide: Guide, terminal: Terminal,
                                          tmp_path: Path) -> None:
     """The appliance trusts a provider's signing key, as an operator sets it up. The provider
     goes on signing tokens for the person after the command, and none is accepted."""
-    issuer, audience, email = "https://idp.blackbox.test", "modelbox-blackbox", "federated@blackbox.test"
-    private = tmp_path / "provider.pem"
-
-    def openssl(*args: str, given: bytes | None = None) -> bytes:
-        return subprocess.run(["openssl", *args], input=given, capture_output=True, check=True, timeout=60).stdout
-
-    openssl("genrsa", "-out", str(private), "2048")
-    public = openssl("rsa", "-in", str(private), "-pubout").decode().strip().replace("\n", "\\n")
-
-    def signed_in(minutes: int) -> dict[str, str]:
-        def part(raw: bytes) -> str:
-            return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
-
-        claims = {"iss": issuer, "aud": audience, "sub": "provider|42", "email": email,
-                  "exp": int(time.time()) + 60 * minutes}
-        body = f"{part(json.dumps({'alg': 'RS256', 'typ': 'JWT'}).encode())}.{part(json.dumps(claims).encode())}"
-        signature = openssl("dgst", "-sha256", "-sign", str(private), given=body.encode())
-        return bearer(remember_secret(f"{body}.{part(signature)}"))
+    provider, email = _Provider(tmp_path), "federated@blackbox.test"
 
     def answers(*held: dict[str, str]) -> list[int]:
         return [client.get("/api/v1/auth/me", headers=h).status_code for h in held]
 
-    with _configured(**LOCAL_MODEL, JWT_ALGORITHM="RS256", JWT_PUBLIC_KEY=f'"{public}"', JWT_ISSUER=issuer, JWT_AUDIENCE=audience,
-                     OIDC_ALLOWED_ISSUERS=f"'[\"{issuer}\"]'"):
-        token_held = signed_in(30)
+    with _configured(**LOCAL_MODEL, **provider.settings):
+        token_held = provider.signed_in(email, 30)
         me = client.get("/api/v1/auth/me", headers=token_held)
         assert me.status_code == 200, f"setup: the first sign-in makes the account: HTTP {me.status_code}"
         # As an admin adds them on the Members page; no password signs in while the provider does.
@@ -497,7 +604,7 @@ def _an_identity_providers_person_leaves(client: httpx.Client, world: World, gui
 
         printed = _follow(guide, terminal, "When someone leaves", LEAVER=email, DEACTIVATED_BY="The guide's reader")
         check("API keys of this account revoked: 1." in printed, f"what it printed: {printed[-400:]}")
-        again = signed_in(31)
+        again = provider.signed_in(email, 31)
         check(answers(token_held, again, key) == [401, 401, 401],
               f"the token held, a new sign-in and the API key once deactivated: {answers(token_held, again, key)}")
         asked = [_ask_the_tutor(client, h, assignment) for h in (token_held, again, key)]
@@ -729,6 +836,98 @@ def test_diagnostics_hold_no_secret(client: httpx.Client, world: World, guide: G
     check(list(tmp_path.glob("*unfinished*")) == [], "an unfinished file is left")
 
 
+# --- What it needs ------------------------------------------------------------------------------
+
+
+class _Use:
+    """Processor and memory of all containers together, sampled while something runs."""
+
+    def __init__(self) -> None:
+        self.rows: list[str] = []
+
+    @staticmethod
+    def _memory() -> int:
+        """In use, without the file cache that the kernel gives back when asked."""
+        cached = re.search(r"^inactive_file (\d+)$", (GROUP / "memory.stat").read_text(), re.MULTILINE)
+        assert cached is not None
+        return int((GROUP / "memory.current").read_text()) - int(cached[1])
+
+    @staticmethod
+    def _processor() -> int:
+        used = re.search(r"^usage_usec (\d+)$", (GROUP / "cpu.stat").read_text(), re.MULTILINE)
+        assert used is not None
+        return int(used[1])
+
+    @contextlib.contextmanager
+    def during(self, limit: str, what: str) -> Iterator[None]:
+        most, done = [self._memory()], threading.Event()
+
+        def sample() -> None:
+            while not done.wait(0.2):
+                most.append(self._memory())
+
+        sampler, began, used = threading.Thread(target=sample), time.time(), self._processor()
+        sampler.start()
+        try:
+            yield
+        finally:
+            done.set()
+            sampler.join()
+        took = time.time() - began
+        processors = (self._processor() - used) / 1e6 / took
+        self.rows.append(f"| {limit} | {what} | {took:.1f} s | {max(most) / 1e9:.2f} GB | {processors:.2f} |")
+
+
+def _stopped_for_memory() -> int:
+    found = re.search(r"^oom_kill (\d+)$", (GROUP / "memory.events").read_text(), re.MULTILINE)
+    assert found is not None
+    return int(found[1])
+
+
+def test_it_works_within_what_the_guide_states(client: httpx.Client, world: World, guide: Guide, terminal: Terminal,
+                                               tmp_path: Path) -> None:
+    """The largest schema of the import tests, without the limit and within it."""
+    for pid in _docker("inspect", "--format", "{{.State.Pid}}", *_docker("ps", "-q").split()).split():
+        assert SLICE in Path(f"/proc/{pid}/cgroup").read_text(), "a container is outside the limit"
+    _follow(guide, terminal, FOLDER, MODELBOX_DIR=str(APPLIANCE))
+    owner, use, tables = bearer(token(client, world.owner.email, world.owner.password)), _Use(), 0
+    for limit in ("none", "as stated"):
+        _limit(stated=limit == "as stated")
+        assert compose("restart").returncode == 0
+        wait_for_health()
+        time.sleep(20)
+        with use.during(limit, "Nobody is working"):
+            time.sleep(20)
+        with use.during(limit, "Import the largest test schema"):
+            made = import_fixture(client, world, "tsql/adventureworks.sql", "tsql")["model_id"]
+        tables = len(client.get(f"/api/v1/model/{made}", headers=owner).json()["entities"])
+        with use.during(limit, "Export it as DDL and as a dbt project"):
+            for path, wanted in (("export", {"format": "ddl", "dialect": "postgres"}),
+                                 ("export/zip", {"format": "dbt", "dialect": "postgres"})):
+                answer = client.get(f"/api/v1/model/{made}/{path}", headers=owner, params=wanted, timeout=300)
+                check(answer.status_code == 200, f"limit {limit}: {path}: HTTP {answer.status_code}: {answer.text[:300]}")
+        backups = tmp_path / f"backups {limit}"
+        with use.during(limit, "Back up"):
+            _follow(guide, terminal, "Back up", BACKUPS=str(backups))
+        [backup] = backups.iterdir()
+        with use.during(limit, "Restore"):
+            _follow(guide, terminal, "Restore", BACKUP=str(backup))
+            wait_for_health()
+        check(client.get(f"/api/v1/model/{made}", headers=owner).status_code == 200, f"limit {limit}: not restored")
+
+    images = sum(int(s) for s in _docker("image", "inspect", "--format", "{{.Size}}", *set(_images().values())).split())
+    processors = sum(line.startswith("processor") for line in Path("/proc/cpuinfo").read_text().splitlines())
+    docker = _docker("version", "--format", "{{.Server.Version}}")
+    written = "\n".join([
+        "| Limit | What ran | Time | Most memory in use | Processors used, on average |", "| :-- | :-- | :-- | :-- | :-- |",
+        *use.rows, "", (f"{tables} tables in the schema. The machine has {processors} processors. Docker {docker}, Compose "
+        f"{_docker('compose', 'version', '--short')}. The images take {images / 1e9:.2f} GB. Containers stopped for want "
+        f"of memory: {_stopped_for_memory()}."), ""])
+    print(written)
+    (Path(os.environ.get("RUNNER_TEMP", str(tmp_path))) / "measured.md").write_text(written, encoding="utf-8")
+    check(_stopped_for_memory() == 0, "a process was stopped for want of memory")
+
+
 # --- Removal ------------------------------------------------------------------------------------
 
 
@@ -829,9 +1028,38 @@ def test_an_upgrade_and_the_way_back_work_as_printed(client: httpx.Client, guide
     check("Active accounts in no shared workspace: 1." in listed, f"what it printed: {listed}")
     since = _mapped(client, owner, hr, title="Since the upgrade")
 
+    # --- Two people are deactivated, and two others are not: one of each signs in with a password ---
+    provider = _Provider(tmp_path)
+    left, stays = (_add_an_account(guide, terminal, f"{who}@blackbox.test", "ADMIN") for who in ("left", "stays"))
+    sessions = {a.email: bearer(token(client, a.email, a.password)) for a in (left, stays)}
+    keys = {a.email: _key_and_assignment(client, sessions[a.email], home)[0] for a in (left, stays)}
+    idp_left, idp_stays = "idp-left@blackbox.test", "idp-stays@blackbox.test"
+    with _configured(**provider.settings):
+        for email in (idp_left, idp_stays):
+            sessions[email] = provider.signed_in(email, 120)
+            me = client.get("/api/v1/auth/me", headers=sessions[email])
+            assert me.status_code == 200, f"setup: the first sign-in makes the account: HTTP {me.status_code}"
+            sql_ok("INSERT INTO workspace_members (membership_id, workspace_id, user_id, role) "
+                   "VALUES (gen_random_uuid(), :'w', :'u', 'ADMIN');", variables={"w": home, "u": me.json()["user_id"]})
+            keys[email] = _key_and_assignment(client, sessions[email], home)[0]
+        for email in (left.email, idp_left):
+            _follow(guide, terminal, "When someone leaves", LEAVER=email, DEACTIVATED_BY="The guide's reader")
+
+    def me(held: dict[str, str]) -> int:
+        return client.get("/api/v1/auth/me", headers=held).status_code
+
+    def by_password(person: Account) -> tuple[int, int]:
+        """What the sign-in answers, and what a request with the session it gives does."""
+        answer = login(client, person.email, person.password)
+        return answer.status_code, me(bearer(answer.json().get("access_token", "none")))
+
     # --- And back ----------------------------------------------------------------------------------
     upgraded = {t: _rows(t) for t in _KEPT_TABLES}
-    _follow(guide, terminal, "Go back to the release before", OLD_DIR=str(old))
+    printed = _follow(guide, terminal, "Go back to the release before", OLD_DIR=str(old))
+    for line in ("Deactivated accounts: 2.", f"{left.email}: signs in with a password",
+                 f"{idp_left}: signs in through an identity provider"):
+        check(line in printed, f"{line!r} is not in what it printed: {printed}")
+    check(stays.email not in printed and idp_stays not in printed, f"an open account is listed: {printed}")
     with _running_from(old):
         check(wait_for_health()["version"] == PREVIOUS and _head() == PREVIOUS_HEAD, f"gone back to {_head()}")
         running = _images()
@@ -841,8 +1069,62 @@ def test_an_upgrade_and_the_way_back_work_as_printed(client: httpx.Client, guide
         owner = bearer(token(client, person.email, person.password))
         for path in (decision, mapping, since):
             check(client.get(path, headers=owner).status_code == 200, f"gone back, reading {path}")
+        _deactivated_people_stay_out(client, guide, terminal, provider, (left, stays), (idp_left, idp_stays),
+                                     sessions, keys, me, by_password)
+
+        # --- What v1.15.1 can do about someone who leaves while it runs ---------------------------
+        unkept = remember_secret("nobody-keeps-" + uuid.uuid4().hex)
+        results = guide.follow(terminal, "If someone leaves while v1.15.1 runs", {"LEAVER": stays.email},
+                               answers=[(f"New password for {stays.email}: ", unkept),
+                                        ("Repeat the password: ", unkept)])
+        check(not _report(results), f"locking an account on v{PREVIOUS}:\n{_report(results)}")
+        ways = (login(client, stays.email, stays.password).status_code, me(sessions[stays.email]), me(keys[stays.email]))
+        check(ways == (401, 401, 401), f"their password, session and API key once locked: {ways}")
+
+        # It refuses someone of a provider, whose key stops when they are in no workspace.
+        refused = compose("exec", "-T", "modelbox-backend", "python", "-m", "app.cli", "reset-password", "--email",
+                          idp_stays, "--revoke-api-keys", input_text=unkept + "\n")
+        check(refused.returncode != 0 and "signs in through an identity provider" in refused.stderr, refused.stderr[-300:])
+        reads = [client.get(f"/api/v1/model/{hr}", headers=keys[idp_stays]).status_code]
+        user_id = sql_ok("SELECT user_id FROM users WHERE email = :'e';", variables={"e": idp_stays})
+        removed = client.delete(f"/api/v1/workspaces/{home}/members/{user_id}", headers=owner)
+        assert removed.status_code == 204, f"setup: removing them: HTTP {removed.status_code}"
+        reads.append(client.get(f"/api/v1/model/{hr}", headers=keys[idp_stays]).status_code)
+        check(reads[0] == 200 and reads[1] in (403, 404), f"their API key, in the workspace and removed from it: {reads}")
+
+
+def _deactivated_people_stay_out(
+    client: httpx.Client, guide: Guide, terminal: Terminal, provider: _Provider, people: tuple[Account, Account],
+    federated: tuple[str, str], sessions: dict[str, dict[str, str]], keys: dict[str, dict[str, str]],
+    me: Callable[[dict[str, str]], int], by_password: Callable[[Account], tuple[int, int]],
+) -> None:
+    """On the previous release, gone back to by the printed lines. Each pair is someone who was
+    deactivated and someone who was not: what is refused to the first works for the second."""
+    (left, stays), (idp_left, idp_stays) = people, federated
+    # The guide says so: that release answers the password, and refuses the session it gives.
+    check(by_password(left) == (200, 401), f"a deactivated person's password: {by_password(left)}")
+    check((me(sessions[left.email]), me(keys[left.email])) == (401, 401), "their session or their API key works")
+    check(me(keys[idp_left]) == 401, "the API key of a deactivated person of a provider works")
+    open_ones = (by_password(stays), me(sessions[stays.email]), me(keys[stays.email]), me(keys[idp_stays]))
+    assert open_ones == ((200, 200), 200, 200, 200), f"control: an open account is refused too: {open_ones}"
+    locked = compose("exec", "-T", "modelbox-backend", "python", "-m", "app.cli", "reset-password", "--email",
+                     left.email, "--revoke-api-keys", input_text="a-password-that-is-long\n")
+    check(locked.returncode != 0 and "is deactivated. Nothing was changed." in locked.stderr, locked.stderr[-300:])
+
+    reopened = "UPDATE users SET is_active = :'on' WHERE email IN (:'a', :'b');"
+    who = {"a": left.email, "b": idp_left}
+    with _configured(**provider.settings):
+        tokens = (me(sessions[idp_left]), me(provider.signed_in(idp_left, 121)))
+        check(tokens == (401, 401), f"a deactivated person's token from the provider, held and new: {tokens}")
+        assert me(sessions[idp_stays]) == 200, "control: an open account of the provider is refused too"
+        # Negative control: had going back reopened the accounts, these checks would see it.
+        sql_ok(reopened, variables={**who, "on": "true"})
+        assert me(provider.signed_in(idp_left, 122)) == 200, "control: a reopened account is not seen"
+    assert by_password(left) == (200, 200), "control: a reopened account is not seen"
+    sql_ok(reopened, variables={**who, "on": "false"})
 
 
 def test_no_command_in_the_guide_was_left_unrun(guide: Guide) -> None:
     """Last in this file, which pytest runs in order."""
+    check(_stopped_for_memory() == 0, "a process was stopped for want of memory in one of the tests above")
     check(guide.not_run() == [], f"commands in the guide that nothing ran: {[str(b) for b in guide.not_run()]}")

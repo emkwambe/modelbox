@@ -49,7 +49,13 @@ describe('the pages', () => {
         expect(existsSync(join(__dirname, '../../app', href, 'page.tsx')), href).toBe(true);
       }
     }
-    expect(Object.keys(NAVIGATION)).toEqual(['Work', 'Evidence', 'Admin', 'Docs']);
+    expect(Object.keys(NAVIGATION)).toEqual(['Work', 'Evidence', 'Admin', 'Learn', 'Docs']);
+  });
+
+  it('lead to the Trainer, from a group named Learn', () => {
+    render(<SideNavigation />);
+    const learn = within(screen.getByRole('navigation', { name: 'Pages' })).getByRole('group', { name: 'Learn' });
+    expect(within(learn).getByRole('link', { name: 'Trainer' })).toHaveAttribute('href', '/trainer');
   });
 
   it.each([

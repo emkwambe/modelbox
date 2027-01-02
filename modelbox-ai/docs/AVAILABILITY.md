@@ -1,7 +1,7 @@
 # Availability, backup and restore
 
 *The appliance's honest availability position (register G12). Written
-2026-09-02; restore last tested 2026-12-31. Every number here is either a measurement or a stated limitation —
+2026-09-02; restore last tested 2027-01-01. Every number here is either a measurement or a stated limitation —
 there are no targets in this document that nothing has been tested against.*
 
 **This is not a high-availability claim, and it is deliberately not written as
@@ -72,21 +72,21 @@ failure: a database restored at the wrong revision accepts connections, serves
 reads, and then fails the *next* deployment — so the damage surfaces days later
 and looks like a release problem.
 
-### Result, 2026-12-30, for v1.15.1
+### Result, 2027-01-01, for v1.15.2
 
-Schema head `0037_password_reset`, the migrations v1.15.1 ships.
+Schema head `0039_user_deactivated_actions`, the migrations v1.15.2 ships.
 
 ```
 1. starting a database
 2. migrating to head
-   at revision 0037_password_reset
+   at revision 0039_user_deactivated_actions
 3. writing a known row
 4. pg_dump
-   2431 lines, 89008 bytes
+   2431 lines, 89131 bytes
 5. destroying the database AND its volume
 6. restoring into a new database
    marker rows: 1 (want 1)
-   revision:    0037_password_reset (want 0037_password_reset)
+   revision:    0039_user_deactivated_actions (want 0039_user_deactivated_actions)
 RESTORE VERIFIED
 ```
 
@@ -101,8 +101,8 @@ guide on a running appliance. It backs up, restores, and compares every table; t
 people sign in, and one approves the other's new mapping and exports it. It does the same
 for a lost server, with the database's volume and `.env` both gone (PL-043).
 
-Earlier results, each `RESTORE VERIFIED`: 2026-12-26 at revision
-`0034_synthesis_job_provider`, and 2026-09-02 at `0017_extend_roles`.
+Earlier results, each `RESTORE VERIFIED`: 2026-12-30 at revision `0037_password_reset`,
+2026-12-26 at `0034_synthesis_job_provider`, and 2026-09-02 at `0017_extend_roles`.
 
 ---
 
@@ -123,8 +123,8 @@ its two scripts come with releases after v1.15.1.
 Nightly is the recommended cadence. **Store every backup off the host**: one on the
 volume you are protecting against is not a backup.
 
-A backup does not hold Ollama's model weights. In an air-gapped install, keep your own
-copy: they cannot be downloaded again on the host that most needs them.
+A backup does not hold Ollama's model weights. If you run a local model, keep your own copy
+of its weights: a host without internet access can't download them again.
 
 ### Recover an account
 

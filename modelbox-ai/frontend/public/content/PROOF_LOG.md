@@ -2058,6 +2058,7 @@ anything is removed."
 | A backup that does not finish leaves no folder | `test_a_backup_that_does_not_finish_leaves_nothing` |
 | A command that fails in the middle of a block is reported, and a block that cannot be accounted for is refused | `test_a_failure_in_the_middle_of_a_block_is_reported`, `test_a_block_the_runner_cannot_account_for_is_refused` |
 | The checks find what they look for | negative control `test_negative_control_the_commands_v1_15_1_printed_do_not_work` |
+| Requirement text that a person typed is read back from a backup's file, and is still in the database after its model is deleted | `test_the_operator_guide_works_as_printed` |
 
 **Honest limits:**
 
@@ -2067,11 +2068,14 @@ anything is removed."
 * **Tested on Linux only**, with Docker and its Compose plugin.
 * **A restore replaces the whole database.** One workspace or one model cannot be
   restored alone, and what was recorded since the backup is lost.
+* **The lost-server restore was tested on the same machine after it was wiped, not on a
+  second machine.**
 * **The backup folder holds the appliance's secrets, unencrypted.** Only file permissions
-  protect it.
+  protect it. It also holds the requirement text that people typed, which can't be deleted
+  on its own.
 * **It does not hold model weights**, or synthesis jobs still waiting to run.
 
-**Verified:** 2026-12-31 · **Version:** after 1.15.1
+**Verified:** 2026-12-31 · **Version:** 1.15.2
 **Expires:** if a command in the guide is not run by the test, if a restored table differs
 from the one backed up, or if a refused restore changes anything.
 **Usable in:** security review, operator documentation.
@@ -2116,7 +2120,7 @@ the guide's own lines at a terminal, and the person they create then approves a 
   duties compares people by account. Model sign-off is not subject to separation of
   duties, and a single-operator exception exists.
 
-**Verified:** 2027-01-01 · **Version:** after 1.15.1
+**Verified:** 2027-01-01 · **Version:** 1.15.2
 **Expires:** if an account can be created by this command without its event, if an API
 route can do it, or if the password is found in a log, an output or the audit trail.
 **Usable in:** security review, operator documentation.
@@ -2143,7 +2147,7 @@ and a real key):
   changed.
 * **A key acts for its owner.** The event does not say who held the key.
 
-**Verified:** 2027-01-01 · **Version:** after 1.15.1
+**Verified:** 2027-01-01 · **Version:** 1.15.2
 **Expires:** if a member change made with a key has an event that does not name it.
 **Usable in:** security review.
 
@@ -2176,6 +2180,7 @@ the account through the real routes; the AI provider is a fake that records each
 | Adding someone to a workspace made for one person does not take its owner off the list | `test_someone_else_in_a_personal_workspace_does_not_hide_its_owner` |
 | A deactivated colleague does not count as sharing a workspace, nor an expired key as working | `test_what_the_list_counts` |
 | Where sign-up is closed, a person in no workspace is given none, and is told whom to ask | `test_a_person_in_no_workspace_is_told_whom_to_ask` |
+| After going back to v1.15.1 by the printed lines, two deactivated people stay out, one with a password and one of an identity provider: session, API key and provider token are refused, and so is the session that the password gives | `test_an_upgrade_and_the_way_back_work_as_printed` |
 
 On the running appliance, `test_the_operator_guide_works_as_printed` runs the guide's own
 lines, and checks the same ways in and the egress ledger. It also closes the account of a
@@ -2194,11 +2199,15 @@ finds and closes one that was removed from its workspace and has one of its own.
   which someone not yet added also does. Someone who left and is still a member is not on it.
 * **A sign-in through an identity provider is recorded the first time only**, so the list
   gives no last sign-in for those accounts.
+* **v1.15.1 cannot deactivate or reactivate an account.** After going back to it, a deactivated
+  account stays closed. Its sign-in accepts the password, records a sign-in, and gives a
+  session that every request refuses. Someone who leaves while it runs can be locked there only
+  if they have a password.
 * **Reactivating brings back the roles the person had.** Someone has to check them.
 * **An identity provider's own token that has not expired works again once the account is
   reactivated.** It is refused while the account is deactivated.
 
-**Verified:** 2027-01-01 · **Version:** after 1.15.1
+**Verified:** 2027-01-01 · **Version:** 1.15.2
 **Expires:** if a deactivated account can sign in, use a key or reach a provider, or if
 either command changes an account without its event.
 **Usable in:** security review, operator documentation.
@@ -2238,7 +2247,7 @@ way (`test_negative_control_the_commands_v1_15_1_printed_do_not_work`).
 * **Going back is tested to the release before, and no further.**
 * **Tested on one Linux system**, Ubuntu 24.04, with Docker and its Compose plugin.
 
-**Verified:** 2027-01-01 · **Version:** after 1.15.1
+**Verified:** 2027-01-01 · **Version:** 1.15.2
 **Expires:** if a container runs an image that the kit does not name, if the kit as installed
 attempts a call to a provider, or if a command in the guide is not run by the test.
 **Usable in:** security review, operator documentation.
@@ -2269,7 +2278,7 @@ certificate from a test authority, and a client in a container outside the appli
 * **The TLS versions and ciphers are the defaults of Caddy 2.11.9.** They are not tested here.
 * **The status of the certificate is not looked up or stapled.**
 
-**Verified:** 2027-01-01 · **Version:** after 1.15.1
+**Verified:** 2027-01-01 · **Version:** 1.15.2
 **Expires:** if the plain port answers another computer, or if the service starts with a key
 that does not belong to its certificate.
 **Usable in:** security review, operator documentation.
@@ -2305,8 +2314,41 @@ that both hold them. It then finds none of them in either file, nor any eight ch
 * **A secret of fewer than four characters in `.env` is not looked for in the logs.**
 * **The name of a setting is shown**, including one the operator added.
 
-**Verified:** 2027-01-01 · **Version:** after 1.15.1
+**Verified:** 2027-01-01 · **Version:** 1.15.2
 **Expires:** if a planted secret, or eight characters of one, is found in the file.
+**Usable in:** security review, operator documentation.
+
+---
+
+## PL-050 — What the appliance needs, whom it connects to, and how AI is turned on
+
+**Claim** (2027-01-01, for releases after v1.15.1): "The operator guide states what the
+server needs, and marks each figure as measured or estimated. It lists the hosts that the
+images and each AI provider are reached at. Its commands for turning on AI set up the one
+provider you choose and no other."
+
+**Evidence:**
+
+| Property | Test |
+| :-- | :-- |
+| Every command in the guide works with the containers limited to the stated processors and memory in total, without swap | every test of `tests/blackbox/test_printed_guide.py`, which reads the limit from the guide |
+| The largest test schema is imported and exported, and the database backed up and restored, without the limit and within it. Nothing is stopped for want of memory | `test_it_works_within_what_the_guide_states` |
+| A real download of each image asks only hosts on the list | `test_registry_hosts.py::test_a_download_asks_only_the_hosts_that_the_guide_lists` |
+| With a made-up key and no way out, each provider is asked for at the host listed, and at no other | `test_a_provider_is_asked_at_the_host_that_the_guide_lists` |
+| The printed commands, applied to a running appliance, leave its gateway with the chosen provider and no other. The key is not shown | `test_ai_is_turned_on_as_printed` |
+
+**Negative controls:** with a second key in `.env`, the same printed check names two providers
+(`test_ai_is_turned_on_as_printed`).
+
+**Honest limits:**
+
+* **One person at a time was measured**, on a virtual machine of our CI service.
+* **No key was tried against a provider.** The key in the test is made up.
+* **Docker Hub and GitHub can change the hosts that they send files from.**
+
+**Verified:** 2027-01-01 · **Version:** 1.15.2
+**Expires:** if a container is stopped for want of memory within the limit, if a host that is
+not listed is asked, or if the printed commands set up a provider that was not chosen.
 **Usable in:** security review, operator documentation.
 
 ---

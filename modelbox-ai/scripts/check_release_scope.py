@@ -59,6 +59,8 @@ ALLOWED: tuple[tuple[re.Pattern[str], str], ...] = (
      "admits the audit action of create-user"),
     (re.compile(r"modelbox-ai/backend/alembic/versions/0039_user_deactivated_actions\.py"),
      "admits the audit actions of deactivate-user and reactivate-user"),
+    (re.compile(r"modelbox-ai/frontend/src/components/nav/SideNavigation(\.test)?\.tsx"),
+     "the Trainer is in the side navigation again, where it was until v1.15.0"),
 )
 
 #: A file in which only these lines may be added, and none removed.
@@ -69,6 +71,17 @@ ALLOWED_LINES = {
         '    "USER_REACTIVATED",  # Opened again by `reactivate-user` (v1.15.2, migration 0039).',
     ],
 }
+
+
+_VERSION = re.compile(r"(?<=[\"v])\d+\.\d+\.\d+(?=\"|$)")
+
+#: Files in which only the version may change, line for line.
+VERSION_ONLY = (
+    "modelbox-ai/backend/app/__version__.py",
+    "modelbox-ai/docker/docker-compose.appliance.yml",
+    "modelbox-ai/frontend/package.json",
+    "modelbox-ai/frontend/package-lock.json",
+)
 
 
 class CannotCompare(Exception):
@@ -94,14 +107,18 @@ def missing_parts(repo: Path, base: str) -> list[str]:
 
 
 def _only_allowed_lines(repo: Path, base: str, path: str) -> bool:
-    """Whether the allowed lines are the whole difference, which is then an addition."""
-    if path not in ALLOWED_LINES:
+    """Whether the allowed lines, or the version in a line, are the whole difference."""
+    if path not in ALLOWED_LINES and path not in VERSION_ONLY:
         return False
     diff = _git(repo, "diff", "--unified=0", "--no-color", "--no-ext-diff", base, "HEAD", "--", path).splitlines()
     # After the first hunk's header, every line but a header is an added or a removed one.
     first = next((i for i, line in enumerate(diff) if line.startswith("@@")), len(diff))
     changed = [line for line in diff[first:] if not line.startswith("@@")]
-    return changed == [f"+{line}" for line in ALLOWED_LINES[path]]
+    if path in ALLOWED_LINES:
+        return changed == [f"+{line}" for line in ALLOWED_LINES[path]]
+    was, now = ([line[1:] for line in changed if line.startswith(sign)] for sign in "-+")
+    return bool(was) and len(was) == len(now) and all(
+        old != new and _VERSION.sub("", old) == _VERSION.sub("", new) for old, new in zip(was, now, strict=True))
 
 
 def out_of_scope(repo: Path, base: str, paths: list[str]) -> list[str]:

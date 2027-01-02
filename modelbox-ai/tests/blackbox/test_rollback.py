@@ -1,10 +1,8 @@
 """Rollback to the previous release: downgrade, then run its published images.
 
 The CI job starts this release's appliance (hardened) and runs this alone.
-Three migrations came after it. 0037 adds a column on ``users``, which its downgrade
-drops, and the audit action ``PASSWORD_RESET``; 0038 adds the action
-``USER_CREATED``, and 0039 ``USER_DEACTIVATED`` and ``USER_REACTIVATED``. Every action stays
-admitted with every event. The test gives the database what a person would have
+Two migrations came after it: 0038 adds the audit action ``USER_CREATED``, and 0039
+``USER_DEACTIVATED`` and ``USER_REACTIVATED``. Every action stays admitted with every event. The test gives the database what a person would have
 made, and what a rollback must not touch:
 
 * a blocking decision on an imported model, proposed, decided, cited evidence
@@ -14,8 +12,8 @@ made, and what a rollback must not touch:
 * a request to draft a model, refused because its text holds a row, which
   writes another;
 * an account whose password an operator reset, one that an operator created, and
-  one deactivated, reactivated and deactivated again, which each write events that
-  the previous release does not write;
+  one deactivated, reactivated and deactivated again. The previous release does not
+  write the events of the last two;
 * a source-to-target mapping with every target column mapped, approved under
   the same exception;
 * a finished synthesis job that names its provider and the other it contacted.
@@ -64,8 +62,8 @@ from conftest import (
 
 pytestmark = pytest.mark.rollback
 
-PREVIOUS = "1.15.0"
-PREVIOUS_HEAD = "0036_prompt_refused_action"
+PREVIOUS = "1.15.1"
+PREVIOUS_HEAD = "0037_password_reset"
 PUBLISHED = str(ROOT / "tests" / "blackbox" / "compose" / "published.yml")
 RELEASE = {"MODELBOX_RELEASE": PREVIOUS}
 
@@ -78,8 +76,8 @@ _KEPT_TABLES = ("decisions", "decision_elements", *_LEDGERS, "mapping_documents"
 _AUDITED = ("DECISION_OPENED", "DECISION_PROPOSED", "DECISION_RECORDED", "DECISION_CHANGED", "DECISION_SIGNED_OFF",
             "SEPARATION_EXCEPTION_RECORDED", "RECORDS_EXPORTED", "PROMPT_REFUSED", "PASSWORD_RESET",
             "USER_CREATED", "USER_DEACTIVATED", "USER_REACTIVATED")
-#: Two of them that the owner reads in the workspace's trail. PASSWORD_RESET,
-#: which the previous release never writes, is in the appliance's.
+#: Two of them that the owner reads in the workspace's trail. PASSWORD_RESET is
+#: in the appliance's.
 _READ_IN_THE_WORKSPACE = ("RECORDS_EXPORTED", "PROMPT_REFUSED")
 
 #: An account that the previous release has no command to make.
@@ -258,7 +256,6 @@ def roll_back(client: httpx.Client, world: World, *, downgrade_options: tuple[st
                  for name, password in (("before", world.viewer.password), ("after", new_password))}
     check(signed_in == {"before": 401, "after": 200}, f"v{PREVIOUS}, signing in with the passwords from before and "
                                                       f"after the reset: {signed_in}")
-    # The previous release never writes this action. It must still read it.
     resets = client.get("/api/v1/audit/appliance-events", headers=owner, params={"action": "PASSWORD_RESET"})
     check(resets.status_code == 200, f"v{PREVIOUS} reading the appliance's audit trail: HTTP {resets.status_code}")
     read = [e["resource_id"] for e in resets.json()["events"]]

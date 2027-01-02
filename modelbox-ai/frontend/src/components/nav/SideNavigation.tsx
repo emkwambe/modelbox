@@ -41,6 +41,7 @@ export const NAVIGATION = {
     ['Connectors', '/settings/connectors'],
     ['API keys', '/settings/api-keys'],
   ],
+  Learn: [['Trainer', '/trainer']],
   Docs: [['Docs', '/docs']],
 } as const;
 
@@ -79,7 +80,7 @@ export default function SideNavigation() {
           <nav aria-label="Pages" className="mb-nav__groups">
             {Object.entries(NAVIGATION).map(([group, pages]) => (
               <div key={group} role="group" aria-label={group}>
-                {/* The one-page group is its own heading. */}
+                {/* A group of one page has no heading of its own. */}
                 {pages.length > 1 && (
                   <span aria-hidden="true" className="mb-nav__heading">
                     {group}

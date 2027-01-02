@@ -55,6 +55,7 @@ workspace left such an account.
   that account's own, also once someone else is in it.
 * It says when the person last signed in, and how many of their API keys still work.
   A sign-in through an identity provider is not recorded after the first.
+* `--deactivated` lists the accounts that are closed instead.
 
 **reset-password** replaces the forgotten password of an account that exists.
 No API route and no page does this: whoever controls the host does, here
@@ -425,8 +426,17 @@ async def accounts_to_review(session: AsyncSession) -> list[list[str]]:
     return found
 
 
-async def _run_review(session_factory: Callable[[], AsyncSession]) -> int:
+async def _run_review(deactivated: bool, session_factory: Callable[[], AsyncSession]) -> int:
     """`list-accounts-to-review`."""
+    if deactivated:
+        async with session_factory() as session:
+            closed = (await session.execute(
+                select(User).where(User.is_active.is_(False)).order_by(User.email))).scalars().all()
+        print(f"Deactivated accounts: {len(closed)}.")
+        for user in closed:
+            how = "through an identity provider" if user.hashed_password is None else "with a password"
+            print(f"{_shown(user.email)}: signs in {how}")
+        return 0
     async with session_factory() as session:
         found = await accounts_to_review(session)
     print(f"Active accounts in no shared workspace: {len(found)}.")
@@ -597,10 +607,11 @@ def _parser() -> argparse.ArgumentParser:
         change.add_argument(
             f"--{done}-by", required=True,
             help="Who is doing it. Recorded in the audit trail as stated, and not checked.")
-    commands.add_parser(
+    review = commands.add_parser(
         "list-accounts-to-review",
         help="Print each active account that shares no workspace with another. Changes nothing.",
     )
+    review.add_argument("--deactivated", action="store_true", help="List the deactivated accounts instead.")
     reset = commands.add_parser(
         "reset-password",
         help="Replace an account's password, read from standard input or asked for twice, "
@@ -630,7 +641,7 @@ async def run(argv: Sequence[str] | None, session_factory: Callable[[], AsyncSes
         if args.command in ("deactivate-user", "reactivate-user"):
             return await _run_activation(args, session_factory)
         if args.command == "list-accounts-to-review":
-            return await _run_review(session_factory)
+            return await _run_review(args.deactivated, session_factory)
         async with session_factory() as session:
             if args.command == "designate-appliance-owner":
                 user = await designate_appliance_owner(session, args.email)

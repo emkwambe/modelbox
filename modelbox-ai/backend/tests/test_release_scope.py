@@ -120,6 +120,21 @@ def test_three_lines_are_allowed_in_the_models_and_nothing_else(repo: Path, chan
     assert code == 0 or done.stderr.splitlines()[1:] == [f"  {MODELS}"]
 
 
+@pytest.mark.parametrize(("old", "new", "code"), [
+    ('"version": "1.', '"version": "91.', 0),
+    ('"name": "', '"name": "x', 1),
+    ('"version": "1.', '"added": 1, "version": "91.', 1)])
+def test_a_version_may_change_and_nothing_beside_it(repo: Path, old: str, new: str, code: int) -> None:
+    name = "modelbox-ai/frontend/package.json"
+    text = (repo / name).read_text(encoding="utf-8")
+    assert text.count(old) == 1, "precondition: one place to change"
+    (repo / name).write_text(text.replace(old, new), encoding="utf-8", newline="\n")
+    _commit(repo)
+    done = _scope(repo)
+    assert done.returncode == code, done.stdout + done.stderr
+    assert code == 0 or done.stderr.splitlines()[1:] == [f"  {name}"]
+
+
 def test_a_new_a_removed_and_a_moved_file_are_named(repo: Path) -> None:
     services = "modelbox-ai/backend/app/services"
     (repo / services / "new_rules.py").write_text("RULES = ()\n", encoding="utf-8")
