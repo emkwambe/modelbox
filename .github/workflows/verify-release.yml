@@ -300,6 +300,11 @@ jobs:
           echo "BLACKBOX_APPLIANCE=$RUNNER_TEMP/server/modelbox-$MODELBOX_RELEASE" >> "$GITHUB_ENV"
           cat "$RUNNER_TEMP/kit/"*.sha256 | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # The guide uses ports 13000 and 443. If the machine holds one, say who does.
+      - name: What listens on this machine already
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: sudo ss -ltnp
+
       - name: "Printed lines: the operator guide works as it is printed"
         id: printed
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -319,6 +324,7 @@ jobs:
       - name: Appliance logs
         if: ${{ failure() }}
         run: |
+          sudo ss -ltnp
           docker ps -a
           docker compose -p modelbox-ai logs --no-color --tail 200
 
