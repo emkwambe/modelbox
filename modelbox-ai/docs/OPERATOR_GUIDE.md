@@ -18,15 +18,17 @@ You need a Linux server with Docker and its Compose plugin, and a user who may r
 | :-- | :-- | :-- |
 | Processor | 2, of type x86-64 (amd64) | Measured |
 | Memory | 4 GB for ModelBox alone, so a server with 8 GB | The 4 GB are measured. The 8 GB are an estimate: they leave room for the system and Docker |
-| Disk | 20 GB free, and room for your backups | Estimated |
+| Disk | 20 GB free, and room for your backups | Estimated. The images take 1.84 GB, measured |
 | System | Ubuntu 24.04 | Measured |
-| Docker | Docker Engine with the Compose plugin, version 2 or later | Measured with the versions below |
+| Docker | Docker Engine 28 with the Compose plugin 2.38 | Measured with 28.0.4 and 2.38.2. Older versions are not tested |
 | Ports | 13000 on the server itself, and 443 if you turn on HTTPS | Measured |
 
 **Measured** means that an automated test ran every command on this page with ModelBox's
-containers limited to 2 processors and 4 GB in total, without swap. It imported and
-exported our largest test schema, backed up and restored. One person worked at a time. We
-have not measured many people at once, or how the database grows.
+containers limited to 2 processors and 4 GB in total, without swap. It ran on 1 January 2027,
+on a virtual machine of our CI service with 4 processors. The test imported and exported our
+largest test schema, 71 tables, backed up and restored. ModelBox used 0.54 GB when nobody was
+working, and 0.63 GB at most. One person worked at a time. We have not measured many people at
+once, or how the database grows.
 
 **Not tested:** Red Hat Enterprise Linux and other systems, Podman, and ARM processors. The
 ModelBox images are for amd64 only.
