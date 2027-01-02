@@ -2058,6 +2058,7 @@ anything is removed."
 | A backup that does not finish leaves no folder | `test_a_backup_that_does_not_finish_leaves_nothing` |
 | A command that fails in the middle of a block is reported, and a block that cannot be accounted for is refused | `test_a_failure_in_the_middle_of_a_block_is_reported`, `test_a_block_the_runner_cannot_account_for_is_refused` |
 | The checks find what they look for | negative control `test_negative_control_the_commands_v1_15_1_printed_do_not_work` |
+| Requirement text that a person typed is read back from a backup's file, and is still in the database after its model is deleted | `test_the_operator_guide_works_as_printed` |
 
 **Honest limits:**
 
@@ -2067,8 +2068,11 @@ anything is removed."
 * **Tested on Linux only**, with Docker and its Compose plugin.
 * **A restore replaces the whole database.** One workspace or one model cannot be
   restored alone, and what was recorded since the backup is lost.
+* **The lost-server restore was tested on the same machine after it was wiped, not on a
+  second machine.**
 * **The backup folder holds the appliance's secrets, unencrypted.** Only file permissions
-  protect it.
+  protect it. It also holds the requirement text that people typed, which can't be deleted
+  on its own.
 * **It does not hold model weights**, or synthesis jobs still waiting to run.
 
 **Verified:** 2026-12-31 · **Version:** after 1.15.1
@@ -2312,6 +2316,39 @@ that both hold them. It then finds none of them in either file, nor any eight ch
 
 **Verified:** 2027-01-01 · **Version:** after 1.15.1
 **Expires:** if a planted secret, or eight characters of one, is found in the file.
+**Usable in:** security review, operator documentation.
+
+---
+
+## PL-050 — What the appliance needs, whom it connects to, and how AI is turned on
+
+**Claim** (2027-01-01, for releases after v1.15.1): "The operator guide states what the
+server needs, and marks each figure as measured or estimated. It lists the hosts that the
+images and each AI provider are reached at. Its commands for turning on AI set up the one
+provider you choose and no other."
+
+**Evidence:**
+
+| Property | Test |
+| :-- | :-- |
+| Every command in the guide works with the containers limited to the stated processors and memory in total, without swap | every test of `tests/blackbox/test_printed_guide.py`, which reads the limit from the guide |
+| The largest test schema is imported and exported, and the database backed up and restored, without the limit and within it. Nothing is stopped for want of memory | `test_it_works_within_what_the_guide_states` |
+| A real download of each image asks only hosts on the list | `test_registry_hosts.py::test_a_download_asks_only_the_hosts_that_the_guide_lists` |
+| With a made-up key and no way out, each provider is asked for at the host listed, and at no other | `test_a_provider_is_asked_at_the_host_that_the_guide_lists` |
+| The printed commands, applied to a running appliance, leave its gateway with the chosen provider and no other. The key is not shown | `test_ai_is_turned_on_as_printed` |
+
+**Negative controls:** with a second key in `.env`, the same printed check names two providers
+(`test_ai_is_turned_on_as_printed`).
+
+**Honest limits:**
+
+* **One person at a time was measured**, on a virtual machine of our CI service.
+* **No key was tried against a provider.** The key in the test is made up.
+* **Docker Hub and GitHub can change the hosts that they send files from.**
+
+**Verified:** 2027-01-01 · **Version:** after 1.15.1
+**Expires:** if a container is stopped for want of memory within the limit, if a host that is
+not listed is asked, or if the printed commands set up a provider that was not chosen.
 **Usable in:** security review, operator documentation.
 
 ---

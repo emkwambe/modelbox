@@ -108,6 +108,11 @@ model, error class, HTTP status, the provider's error type or code, and
 retry-after seconds, as validated fields, never as the model's output or free
 text (PL-008).
 
+**The database does keep requirement text.** What a person types to draft a model is
+stored unencrypted with the drafting job, whether or not the draft succeeds, so it is
+in every backup. **It can't be deleted on its own:** no page, API route or command
+does that, and deleting the drafted model leaves it in place (PL-043).
+
 ---
 
 ## 2. Where does it go?

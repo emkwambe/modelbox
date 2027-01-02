@@ -21,8 +21,8 @@ your password, ask whoever runs the server. They replace it there
 full, a list to switch workspace if you have more than one, your account and
 **Sign out**, and a link to each page: **Work** (Overview, Models, Import,
 Decisions, Mappings, Drift, Canvas), **Evidence** (Egress ledger, Audit),
-**Admin** (Members, Connectors, API keys) and **Docs**. The classification scale
-is linked from Members, and the Trainer from Docs.
+**Admin** (Members, Connectors, API keys), **Learn** (Trainer) and **Docs**. The
+classification scale is linked from Members.
 
 **The home page**, Overview, shows every model, decision and mapping in the
 workspace, with what still stands between it and a final export. Its counts and
@@ -60,7 +60,9 @@ reasons come from the records themselves:
    and keeps none of the file's rows.
 2. Choose a **paradigm** (3NF, Kimball, Data Vault, OBT) and a **dialect**.
 3. Click **Synthesize model**. Synthesis runs as an async job and streams to
-   completion, then opens the **Canvas**.
+   completion, then opens the **Canvas**. **The text you typed is kept:** it is stored
+   unencrypted in the database, so it is in every backup, and it can't be deleted on
+   its own, also not by deleting the model. Leave out what should not be kept.
 4. On the canvas: drag entities, edit columns, add relationships, and use
    **Auto-layout**. **Save** persists the graph and re-validates; **Rename** and
    **Delete** manage the model.

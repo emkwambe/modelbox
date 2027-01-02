@@ -123,8 +123,8 @@ its two scripts come with releases after v1.15.1.
 Nightly is the recommended cadence. **Store every backup off the host**: one on the
 volume you are protecting against is not a backup.
 
-A backup does not hold Ollama's model weights. In an air-gapped install, keep your own
-copy: they cannot be downloaded again on the host that most needs them.
+A backup does not hold Ollama's model weights. If you run a local model, keep your own copy
+of its weights: a host without internet access can't download them again.
 
 ### Recover an account
 

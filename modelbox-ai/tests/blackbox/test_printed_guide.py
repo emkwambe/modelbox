@@ -10,6 +10,10 @@ from the machine. What must hold, and is asserted from outside:
   changed archive, a changed file and a changed digest are each refused;
 * as installed, no AI provider is configured, each AI feature says so, and no call
   is attempted. Without the line that the kit adds to the router file, one is;
+* AI is turned on by the printed lines, with the one provider that was chosen and no
+  other, and off again. No request is made;
+* ModelBox's containers are held, in total, to the processors and memory that the guide
+  states, in every test here. In one, what it uses is measured without that limit too;
 * a second person is given an account, by a command that asks for their password
   at a terminal and does not show it;
 * when someone leaves, their password, their open session and their API key stop
@@ -52,9 +56,11 @@ import base64
 import contextlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import tarfile
+import threading
 import time
 import uuid
 from collections.abc import Callable, Iterator
@@ -108,6 +114,35 @@ pytestmark = pytest.mark.printed
 def _only_where_it_may_destroy() -> None:
     if not (os.environ.get("CI") or os.environ.get("BLACKBOX_MAY_DESTROY")):
         pytest.fail("this removes the appliance's database and .env: set BLACKBOX_MAY_DESTROY to allow it")
+
+
+#: The group that every container of this machine is in (`one_slice.sh`).
+SLICE, GROUP = "modelbox.slice", Path("/sys/fs/cgroup/modelbox.slice")
+
+
+def _stated() -> tuple[int, int]:
+    """The processors, and the memory for ModelBox in GB, that the guide gives as the minimum."""
+    text = GUIDE.read_text(encoding="utf-8")
+    processors = re.search(r"^\| Processor \| (\d+), ", text, re.MULTILINE)
+    memory = re.search(r"^\| Memory \| (\d+) GB for ModelBox alone", text, re.MULTILINE)
+    assert processors and memory, "the guide states no minimum where it is expected"
+    return int(processors[1]), int(memory[1])
+
+
+def _limit(stated: bool) -> None:
+    """All containers together: to what the guide states, or to nothing."""
+    processors, memory = _stated()
+    limits = ((f"CPUQuota={processors * 100}%", f"MemoryMax={memory}G", "MemorySwapMax=0") if stated
+              else ("CPUQuota=", "MemoryMax=infinity", "MemorySwapMax=infinity"))
+    subprocess.run(["sudo", "systemctl", "set-property", "--runtime", SLICE, *limits], check=True, timeout=60)
+    held = (GROUP / "memory.max").read_text().strip(), (GROUP / "cpu.max").read_text().split()[0]
+    assert (held != ("max", "max")) == stated and (not stated or held[0] == str(memory * 1024**3)), f"the limit: {held}"
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _within_the_stated_minimum() -> None:
+    assert GROUP.is_dir(), f"{GROUP} is not there, so nothing would be limited: run one_slice.sh first"
+    _limit(stated=True)
 
 
 @pytest.fixture(scope="session")
@@ -317,6 +352,46 @@ def test_the_default_setup_has_no_provider_and_calls_none(client: httpx.Client, 
     wait_for_health()
 
 
+def test_ai_is_turned_on_as_printed(client: httpx.Client, guide: Guide, terminal: Terminal) -> None:
+    """With a made-up key. The gateway of the running appliance says what is set up; nothing is sent."""
+    key, env = remember_secret("made-up-" + uuid.uuid4().hex), ENV_FILE.read_bytes()
+    _follow(guide, terminal, FOLDER, MODELBOX_DIR=str(APPLIANCE))
+
+    def after_setting(variable: str, value: str) -> tuple[str, set[str]]:
+        results = guide.follow(terminal, "Turn on AI", {"PROVIDER_KEY": variable},
+                               answers=[(f"Key for {variable}: ", value)])
+        check(not _report(results), f"setting a key does not work as printed:\n{_report(results)}")
+        check(key not in "".join(r.output for r in results), "the key was shown at the terminal")
+        _follow(guide, terminal, "Apply a change to the settings")
+        tasks = wait_for_health()["providers"]["tasks"]
+        printed = _follow(guide, terminal, "See which providers are set up")
+        return printed.strip(), {p for entry in tasks.values() for p in entry["providers"]}
+
+    before = _attempts()
+    try:
+        for variable, name in (("MISTRAL_API_KEY", "mistral_cloud"), ("ANTHROPIC_API_KEY", "anthropic_cloud")):
+            found = after_setting(variable, key)
+            check(found == (f"Set up: {name}", {name}), f"with {variable} set: {found}")
+            check(ENV_FILE.stat().st_mode & 0o077 == 0, "others can read .env")
+            text = ENV_FILE.read_text(encoding="utf-8")
+            check(text.count(f"{variable}=") == 1 and f"\n{variable}={key}\n" in text, f"{variable} in .env")
+            check(after_setting(variable, "") == ("Set up: none", set()), "AI is not off again")
+        without = [line for line in env.decode().splitlines() if not line.startswith(("MISTRAL_", "ANTHROPIC_API"))]
+        left = [n for n in ENV_FILE.read_text(encoding="utf-8").splitlines()
+                if not n.startswith(("MISTRAL_", "ANTHROPIC_API"))]
+        check(left == without, "another line of .env was changed")
+        # Negative control: a second key is seen.
+        after_setting("MISTRAL_API_KEY", key)
+        both = after_setting("OPENAI_API_KEY", key)
+        assert both[1] == {"openai_cloud", "mistral_cloud"} and both[0].count("_cloud") == 2, f"two keys: {both}"
+    finally:
+        ENV_FILE.write_bytes(env)
+        back = compose("up", "-d")
+    assert back.returncode == 0, back.stderr[-800:]
+    wait_for_health()
+    check(_attempts() == before, "turning AI on asked a provider for something")
+
+
 def test_negative_control_the_commands_v1_15_1_printed_do_not_work(client: httpx.Client, terminal: Terminal) -> None:
     """They stop at a missing setting and at a volume that does not exist."""
     guide, before = Guide(V1_15_1), set(APPLIANCE.glob("modelbox-*.sql"))
@@ -359,6 +434,7 @@ def test_the_operator_guide_works_as_printed(client: httpx.Client, world: World,
     _an_identity_providers_person_leaves(client, world, guide, terminal, tmp_path)
     _someone_removed_earlier_is_found(client, world, guide, terminal, second)
     people = (world.owner, second)
+    typed = _requirement_text_for(client, owner, world.workspace_a, hr)
 
     # --- Back up, then change something -----------------------------------------
     before, privileges = _tables(), _privileges()
@@ -367,8 +443,14 @@ def test_the_operator_guide_works_as_printed(client: httpx.Client, world: World,
     [backup] = backups.iterdir()
     check(f"Backup written to {backup}" in printed, f"the backup's path is not what was printed: {printed}")
 
+    # The documents say so: what a person typed is in the backup, as they typed it.
+    check(typed in (backup / "database.sql").read_text(encoding="utf-8"), "requirement text is not in the backup")
+
     deleted = client.delete(f"/api/v1/model/{hr}", headers=owner)
     assert deleted.status_code == 204, f"setup: deleting the model got HTTP {deleted.status_code}"
+    kept = sql_ok("SELECT count(*) FROM synthesis_jobs WHERE prompt = :'t' AND result_model_id IS NULL;",
+                  variables={"t": typed})
+    check(kept == "1", "deleting the model deleted the requirement text, and the documents say it does not")
     changed = _tables()
     assert "data_models" in _differ(before, changed), "fixture sanity: the database changed after the backup"
 
@@ -401,6 +483,19 @@ def test_the_operator_guide_works_as_printed(client: httpx.Client, world: World,
         ROUTER.write_bytes(router)
     _is_as_it_was(client, people, before, privileges)
     _two_people_work(client, people, hr)
+
+
+def _requirement_text_for(client: httpx.Client, held: dict[str, str], workspace: str, model: str) -> str:
+    """Typed to draft a model. No provider is set up, so which model it drafted is written by SQL."""
+    typed = f"Record each delivery and who signed for it, case {uuid.uuid4()}."
+    asked = client.post("/api/v1/jobs/synthesize", headers=held, json={"workspace_id": workspace, "content": typed})
+    assert asked.status_code == 202, f"setup: a drafting job: HTTP {asked.status_code}: {asked.text[:300]}"
+    job, deadline = asked.json()["job_id"], time.time() + 120
+    while client.get(f"/api/v1/jobs/{job}", headers=held).json()["status"] != "FAILED":
+        assert time.time() < deadline, "setup: the drafting job did not end"
+        time.sleep(1)
+    sql_ok("UPDATE synthesis_jobs SET result_model_id = :'m' WHERE job_id = :'j';", variables={"m": model, "j": job})
+    return typed
 
 
 def _add_an_account(guide: Guide, terminal: Terminal, email: str = "approver@blackbox.test",
@@ -741,6 +836,98 @@ def test_diagnostics_hold_no_secret(client: httpx.Client, world: World, guide: G
     check(list(tmp_path.glob("*unfinished*")) == [], "an unfinished file is left")
 
 
+# --- What it needs ------------------------------------------------------------------------------
+
+
+class _Use:
+    """Processor and memory of all containers together, sampled while something runs."""
+
+    def __init__(self) -> None:
+        self.rows: list[str] = []
+
+    @staticmethod
+    def _memory() -> int:
+        """In use, without the file cache that the kernel gives back when asked."""
+        cached = re.search(r"^inactive_file (\d+)$", (GROUP / "memory.stat").read_text(), re.MULTILINE)
+        assert cached is not None
+        return int((GROUP / "memory.current").read_text()) - int(cached[1])
+
+    @staticmethod
+    def _processor() -> int:
+        used = re.search(r"^usage_usec (\d+)$", (GROUP / "cpu.stat").read_text(), re.MULTILINE)
+        assert used is not None
+        return int(used[1])
+
+    @contextlib.contextmanager
+    def during(self, limit: str, what: str) -> Iterator[None]:
+        most, done = [self._memory()], threading.Event()
+
+        def sample() -> None:
+            while not done.wait(0.2):
+                most.append(self._memory())
+
+        sampler, began, used = threading.Thread(target=sample), time.time(), self._processor()
+        sampler.start()
+        try:
+            yield
+        finally:
+            done.set()
+            sampler.join()
+        took = time.time() - began
+        processors = (self._processor() - used) / 1e6 / took
+        self.rows.append(f"| {limit} | {what} | {took:.1f} s | {max(most) / 1e9:.2f} GB | {processors:.2f} |")
+
+
+def _stopped_for_memory() -> int:
+    found = re.search(r"^oom_kill (\d+)$", (GROUP / "memory.events").read_text(), re.MULTILINE)
+    assert found is not None
+    return int(found[1])
+
+
+def test_it_works_within_what_the_guide_states(client: httpx.Client, world: World, guide: Guide, terminal: Terminal,
+                                               tmp_path: Path) -> None:
+    """The largest schema of the import tests, without the limit and within it."""
+    for pid in _docker("inspect", "--format", "{{.State.Pid}}", *_docker("ps", "-q").split()).split():
+        assert SLICE in Path(f"/proc/{pid}/cgroup").read_text(), "a container is outside the limit"
+    _follow(guide, terminal, FOLDER, MODELBOX_DIR=str(APPLIANCE))
+    owner, use, tables = bearer(token(client, world.owner.email, world.owner.password)), _Use(), 0
+    for limit in ("none", "as stated"):
+        _limit(stated=limit == "as stated")
+        assert compose("restart").returncode == 0
+        wait_for_health()
+        time.sleep(20)
+        with use.during(limit, "Nobody is working"):
+            time.sleep(20)
+        with use.during(limit, "Import the largest test schema"):
+            made = import_fixture(client, world, "tsql/adventureworks.sql", "tsql")["model_id"]
+        tables = len(client.get(f"/api/v1/model/{made}", headers=owner).json()["entities"])
+        with use.during(limit, "Export it as DDL and as a dbt project"):
+            for path, wanted in (("export", {"format": "ddl", "dialect": "postgres"}),
+                                 ("export/zip", {"format": "dbt", "dialect": "postgres"})):
+                answer = client.get(f"/api/v1/model/{made}/{path}", headers=owner, params=wanted, timeout=300)
+                check(answer.status_code == 200, f"limit {limit}: {path}: HTTP {answer.status_code}: {answer.text[:300]}")
+        backups = tmp_path / f"backups {limit}"
+        with use.during(limit, "Back up"):
+            _follow(guide, terminal, "Back up", BACKUPS=str(backups))
+        [backup] = backups.iterdir()
+        with use.during(limit, "Restore"):
+            _follow(guide, terminal, "Restore", BACKUP=str(backup))
+            wait_for_health()
+        check(client.get(f"/api/v1/model/{made}", headers=owner).status_code == 200, f"limit {limit}: not restored")
+
+    images = sum(int(s) for s in _docker("image", "inspect", "--format", "{{.Size}}", *set(_images().values())).split())
+    processors = sum(line.startswith("processor") for line in Path("/proc/cpuinfo").read_text().splitlines())
+    docker = _docker("version", "--format", "{{.Server.Version}}")
+    written = "\n".join([
+        "| Limit | What ran | Time | Most memory in use | Processors used, on average |", "| :-- | :-- | :-- | :-- | :-- |",
+        *use.rows, "", (f"{tables} tables in the schema. The machine has {processors} processors. Docker {docker}, Compose "
+        f"{_docker('compose', 'version', '--short')}. The images take {images / 1e9:.2f} GB. Containers stopped for want "
+        f"of memory: {_stopped_for_memory()}."), ""])
+    print(written)
+    (Path(os.environ.get("RUNNER_TEMP", str(tmp_path))) / "measured.md").write_text(written, encoding="utf-8")
+    check(_stopped_for_memory() == 0, "a process was stopped for want of memory")
+
+
 # --- Removal ------------------------------------------------------------------------------------
 
 
@@ -939,4 +1126,5 @@ def _deactivated_people_stay_out(
 
 def test_no_command_in_the_guide_was_left_unrun(guide: Guide) -> None:
     """Last in this file, which pytest runs in order."""
+    check(_stopped_for_memory() == 0, "a process was stopped for want of memory in one of the tests above")
     check(guide.not_run() == [], f"commands in the guide that nothing ran: {[str(b) for b in guide.not_run()]}")

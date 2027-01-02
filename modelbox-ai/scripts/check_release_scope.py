@@ -59,6 +59,8 @@ ALLOWED: tuple[tuple[re.Pattern[str], str], ...] = (
      "admits the audit action of create-user"),
     (re.compile(r"modelbox-ai/backend/alembic/versions/0039_user_deactivated_actions\.py"),
      "admits the audit actions of deactivate-user and reactivate-user"),
+    (re.compile(r"modelbox-ai/frontend/src/components/nav/SideNavigation(\.test)?\.tsx"),
+     "the Trainer is in the side navigation again, where it was until v1.15.0"),
 )
 
 #: A file in which only these lines may be added, and none removed.

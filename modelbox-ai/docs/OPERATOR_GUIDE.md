@@ -12,6 +12,59 @@ above it says so.
 You need a Linux server with Docker and its Compose plugin, and a user who may run
 `docker`. Run the commands of a section in one terminal.
 
+## What the server needs
+
+| | Minimum | How we know |
+| :-- | :-- | :-- |
+| Processor | 2, of type x86-64 (amd64) | Measured |
+| Memory | 4 GB for ModelBox alone, so a server with 8 GB | The 4 GB are measured. The 8 GB are an estimate: they leave room for the system and Docker |
+| Disk | 20 GB free, and room for your backups | Estimated |
+| System | Ubuntu 24.04 | Measured |
+| Docker | Docker Engine with the Compose plugin, version 2 or later | Measured with the versions below |
+| Ports | 13000 on the server itself, and 443 if you turn on HTTPS | Measured |
+
+**Measured** means that an automated test ran every command on this page with ModelBox's
+containers limited to 2 processors and 4 GB in total, without swap. It imported and
+exported our largest test schema, backed up and restored. One person worked at a time. We
+have not measured many people at once, or how the database grows.
+
+**Not tested:** Red Hat Enterprise Linux and other systems, Podman, and ARM processors. The
+ModelBox images are for amd64 only.
+
+**With more processors, plan for more memory.** The background worker starts one process for
+each processor of the server.
+
+## Hosts to allow
+
+If a firewall limits what the server can reach, allow these, each on port 443.
+
+To download the images, when you install and when you upgrade:
+
+| Host | What comes from it |
+| :-- | :-- |
+| `ghcr.io` | The two ModelBox images |
+| `pkg-containers.githubusercontent.com` | The same |
+| `registry-1.docker.io` | The database, the cache and the HTTPS service |
+| `auth.docker.io` | The same |
+| `production.cloudflare.docker.com` | The same |
+
+To use AI, while it runs: only the provider whose key you set.
+
+| Provider | Key | Host |
+| :-- | :-- | :-- |
+| Anthropic | `ANTHROPIC_API_KEY` | `api.anthropic.com` |
+| OpenAI | `OPENAI_API_KEY` | `api.openai.com` |
+| Google Gemini | `GEMINI_API_KEY` | `generativelanguage.googleapis.com` |
+| Mistral | `MISTRAL_API_KEY` | `api.mistral.ai` |
+
+ModelBox also connects to a database that you register, to read its schema, and to your
+identity provider, if you set one up. Those hosts are yours.
+
+**How we know.** The download hosts were recorded during a real download. Docker Hub and
+GitHub choose the hosts that they send files from, and can change them. The provider hosts
+were recorded by asking each provider with a made-up key, where no request can leave. That
+the last two connections are made was read in the code.
+
 ## Check and unpack the kit
 
 The kit is one archive, `modelbox-` and the version, with a file beside it that ends in
@@ -176,6 +229,49 @@ MODELBOX_DIR=/opt/modelbox/modelbox-1.15.2
 ```bash
 cd "$MODELBOX_DIR"
 ```
+
+## Turn on AI
+
+As installed, no AI provider is set up. Before you set one up, read "What leaves the
+network?" in `docs/SECURITY_FAQ.md`: it says what each AI feature sends. If a firewall limits
+the server, allow the provider's host ("Hosts to allow", above).
+
+**Set the key of one provider only.** If two are set, a request that fails at one can go to
+the other. Leave `config/model_router.yaml` as it is: the kit's own line in it already keeps
+ModelBox from trying a local model server.
+
+Change the name to your provider's, from the table in "Hosts to allow".
+
+<!-- set: PROVIDER_KEY -->
+```bash
+PROVIDER_KEY=ANTHROPIC_API_KEY
+```
+
+This asks for the key, does not show it, and writes it to `.env`:
+
+```bash
+read -rsp "Key for $PROVIDER_KEY: " VALUE && echo &&
+  (umask 077 && grep -v "^$PROVIDER_KEY=" .env > .env.new &&
+   printf '%s=%s\n' "$PROVIDER_KEY" "$VALUE" >> .env.new && mv .env.new .env)
+unset VALUE
+```
+
+Then run "Apply a change to the settings", above.
+
+To turn AI off, run both again and press Enter when it asks for the key.
+
+### See which providers are set up
+
+```bash
+docker compose --env-file .env -f docker/docker-compose.appliance.yml \
+  exec modelbox-backend python -c "from app.services.llm_gateway import LLMGateway
+gateway = LLMGateway()
+print('Set up:', ', '.join(n for n in gateway.providers if gateway.is_configured(n)) or 'none')"
+```
+
+It must name your provider and no other. This sends nothing, so it does not show that the key
+works. To find that out, choose **Test provider** on the page that drafts a model: it sends
+the provider one fixed sentence.
 
 ## Add an account
 
@@ -357,6 +453,10 @@ no folder.
 
 **The folder holds the appliance's secrets.** Only the user who ran the command can
 read it. Protect every copy as you protect `.env`.
+
+**Keep backups on encrypted storage with restricted access.** The folder holds `.env`, and
+with it any provider key. It also holds, unencrypted, the requirement text that people typed
+to draft models.
 
 **Copy it to another machine.** A backup on the server it protects is lost with the
 server.
