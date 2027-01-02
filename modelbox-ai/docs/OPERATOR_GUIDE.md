@@ -46,7 +46,7 @@ To download the images, when you install and when you upgrade:
 | `pkg-containers.githubusercontent.com` | The same |
 | `registry-1.docker.io` | The database, the cache and the HTTPS service |
 | `auth.docker.io` | The same |
-| `production.cloudflare.docker.com` | The same |
+| `production.cloudfront.docker.com` | The same |
 
 To use AI, while it runs: only the provider whose key you set.
 

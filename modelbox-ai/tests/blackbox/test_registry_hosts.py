@@ -129,4 +129,4 @@ def test_a_download_asks_only_the_hosts_that_the_guide_lists(proxy: _Proxy) -> N
     asked = {target.removesuffix(":443") for target in proxy.asked}
     assert {"ghcr.io", "registry-1.docker.io"} <= asked, f"the record is not complete: {sorted(asked)}"
     check(asked <= _listed(), f"asked and not in the guide: {sorted(asked - _listed())}")
-    print(f"listed and not asked this time: {sorted(_listed() - asked)}")
+    check(_listed() <= asked, f"in the guide and not asked: {sorted(_listed() - asked)}")
