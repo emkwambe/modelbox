@@ -2075,7 +2075,7 @@ anything is removed."
   on its own.
 * **It does not hold model weights**, or synthesis jobs still waiting to run.
 
-**Verified:** 2026-12-31 · **Version:** after 1.15.1
+**Verified:** 2026-12-31 · **Version:** 1.15.2
 **Expires:** if a command in the guide is not run by the test, if a restored table differs
 from the one backed up, or if a refused restore changes anything.
 **Usable in:** security review, operator documentation.
@@ -2120,7 +2120,7 @@ the guide's own lines at a terminal, and the person they create then approves a 
   duties compares people by account. Model sign-off is not subject to separation of
   duties, and a single-operator exception exists.
 
-**Verified:** 2027-01-01 · **Version:** after 1.15.1
+**Verified:** 2027-01-01 · **Version:** 1.15.2
 **Expires:** if an account can be created by this command without its event, if an API
 route can do it, or if the password is found in a log, an output or the audit trail.
 **Usable in:** security review, operator documentation.
@@ -2147,7 +2147,7 @@ and a real key):
   changed.
 * **A key acts for its owner.** The event does not say who held the key.
 
-**Verified:** 2027-01-01 · **Version:** after 1.15.1
+**Verified:** 2027-01-01 · **Version:** 1.15.2
 **Expires:** if a member change made with a key has an event that does not name it.
 **Usable in:** security review.
 
@@ -2207,7 +2207,7 @@ finds and closes one that was removed from its workspace and has one of its own.
 * **An identity provider's own token that has not expired works again once the account is
   reactivated.** It is refused while the account is deactivated.
 
-**Verified:** 2027-01-01 · **Version:** after 1.15.1
+**Verified:** 2027-01-01 · **Version:** 1.15.2
 **Expires:** if a deactivated account can sign in, use a key or reach a provider, or if
 either command changes an account without its event.
 **Usable in:** security review, operator documentation.
@@ -2247,7 +2247,7 @@ way (`test_negative_control_the_commands_v1_15_1_printed_do_not_work`).
 * **Going back is tested to the release before, and no further.**
 * **Tested on one Linux system**, Ubuntu 24.04, with Docker and its Compose plugin.
 
-**Verified:** 2027-01-01 · **Version:** after 1.15.1
+**Verified:** 2027-01-01 · **Version:** 1.15.2
 **Expires:** if a container runs an image that the kit does not name, if the kit as installed
 attempts a call to a provider, or if a command in the guide is not run by the test.
 **Usable in:** security review, operator documentation.
@@ -2278,7 +2278,7 @@ certificate from a test authority, and a client in a container outside the appli
 * **The TLS versions and ciphers are the defaults of Caddy 2.11.9.** They are not tested here.
 * **The status of the certificate is not looked up or stapled.**
 
-**Verified:** 2027-01-01 · **Version:** after 1.15.1
+**Verified:** 2027-01-01 · **Version:** 1.15.2
 **Expires:** if the plain port answers another computer, or if the service starts with a key
 that does not belong to its certificate.
 **Usable in:** security review, operator documentation.
@@ -2314,7 +2314,7 @@ that both hold them. It then finds none of them in either file, nor any eight ch
 * **A secret of fewer than four characters in `.env` is not looked for in the logs.**
 * **The name of a setting is shown**, including one the operator added.
 
-**Verified:** 2027-01-01 · **Version:** after 1.15.1
+**Verified:** 2027-01-01 · **Version:** 1.15.2
 **Expires:** if a planted secret, or eight characters of one, is found in the file.
 **Usable in:** security review, operator documentation.
 
@@ -2346,7 +2346,7 @@ provider you choose and no other."
 * **No key was tried against a provider.** The key in the test is made up.
 * **Docker Hub and GitHub can change the hosts that they send files from.**
 
-**Verified:** 2027-01-01 · **Version:** after 1.15.1
+**Verified:** 2027-01-01 · **Version:** 1.15.2
 **Expires:** if a container is stopped for want of memory within the limit, if a host that is
 not listed is asked, or if the printed commands set up a provider that was not chosen.
 **Usable in:** security review, operator documentation.

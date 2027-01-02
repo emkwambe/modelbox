@@ -120,7 +120,11 @@ def _listed() -> set[str]:
 def test_a_download_asks_only_the_hosts_that_the_guide_lists(proxy: _Proxy) -> None:
     for image in _images():
         before = set(proxy.asked)
-        _docker("exec", NAME, "docker", "pull", "-q", image)
+        # A registry can fail for a moment. Each try is recorded like the first.
+        tries = 1
+        while _docker("exec", NAME, "docker", "pull", "-q", image, ok=tries == 4).returncode != 0:
+            time.sleep(10 * tries)
+            tries += 1
         print(f"{image.split('@')[0]}: {sorted(proxy.asked - before)}")
     asked = {target.removesuffix(":443") for target in proxy.asked}
     assert {"ghcr.io", "registry-1.docker.io"} <= asked, f"the record is not complete: {sorted(asked)}"

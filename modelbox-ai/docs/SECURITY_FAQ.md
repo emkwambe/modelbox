@@ -380,7 +380,7 @@ claim as withdrawn.
 ## 8. Known limitations
 
 **Four settings in `config/model_router.yaml` have no effect.** No code reads them,
-in v1.15.1 and earlier, so changing one changes nothing:
+in v1.15.2 and earlier, so changing one changes nothing:
 
 - `default_fallback_enabled` does not turn fallback on or off.
 - `cost_optimization_mode` does not change routing, and `air_gapped` there does

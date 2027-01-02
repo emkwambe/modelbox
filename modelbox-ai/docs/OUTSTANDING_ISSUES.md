@@ -1,7 +1,7 @@
 # Outstanding issues
 
-**As of 2026-12-30, on `main` at `826803c` (pull request #65).** The latest release
-is v1.15.1, tagged at that commit, published by the gated release run 52796181192
+**As of 2027-01-01, for v1.15.2, which is not released yet.** The latest release
+is v1.15.1, tagged at `826803c`, published by the gated release run 52796181192
 and verified on the published images by Verify Release run 52797028837. "Releases
 after v1.14.2" below means v1.15.0 and later. Companion to
 `BUILD_EVIDENCE_REVIEW.md`, which argues the evidence; this one is the list.
