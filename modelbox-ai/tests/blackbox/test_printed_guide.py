@@ -37,6 +37,8 @@ from the machine. What must hold, and is asserted from outside:
 * a diagnostics file holds no secret that was planted in `.env` or in the logs, nor
   a piece of one, with and without the logs;
 * removal leaves what the guide says and nothing else, and another project runs on;
+* the kit is installed again from a registry of the operator's own, by the same digests,
+  and asks no other registry for an image;
 * an appliance of the previous release, from its source and its published images, is
   upgraded with the kit and then taken back, with every record it had. Two people who
   were deactivated, one with a password and one of an identity provider, stay out;
@@ -960,6 +962,64 @@ def test_removal_leaves_what_the_guide_says(guide: Guide, terminal: Terminal, tm
               and "blackbox-bystander_kept" in _docker("volume", "ls", "-q"), "another project was touched")
     finally:
         _docker("compose", "-f", str(other), "down", "--volumes")
+
+
+# --- From a registry of the operator's own --------------------------------------------------------
+
+#: `registry:2.8.3`, as in the Install Kit job.
+REGISTRY_IMAGE = "registry:2.8.3@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373"
+
+
+def test_it_installs_from_a_registry_of_ones_own_as_printed(guide: Guide, terminal: Terminal) -> None:
+    assert not APPLIANCE.exists(), "setup: the removal before this left something"
+    name, registry = "blackbox-own-registry", "localhost:5001/modelbox"
+    _docker("run", "-d", "--name", name, "-p", "127.0.0.1:5001:5000", REGISTRY_IMAGE)
+    try:
+        results = _unpack(guide, terminal)
+        check(not _report(results), f"unpacking the kit:\n{_report(results)}")
+        named = re.findall(r"^ *image: (\S+)$", BASE_COMPOSE.read_text(encoding="utf-8"), re.MULTILINE)
+        digests = {image.rsplit("/", 1)[-1]: image.split("@")[1] for image in named}
+        assert len(digests) == 5, f"fixture sanity: the images that the kit names: {named}"
+        # Nothing may be here already, or Docker would have nothing to ask for.
+        for image in {*named}:
+            subprocess.run(["docker", "image", "rm", "-f", image], capture_output=True, check=False, timeout=60)
+        held = _docker("image", "ls", "-a", "--digests", "--format", "{{.Digest}}").split()
+        assert not {*digests.values()} & {*held}, f"setup: an image of the kit is on the machine: {held}"
+        ours = [f"{registry}/{image}" for image in digests]
+        # Control: before the copy, the registry has none of them.
+        for image in ours:
+            early = subprocess.run(["docker", "pull", "-q", image], capture_output=True, text=True, check=False,
+                                   timeout=60)
+            assert early.returncode != 0, f"control: {image} is there before it was copied"
+
+        printed = _follow(guide, terminal, "Install from your own registry", REGISTRY=registry)
+        for image in ours:
+            check(image in printed, f"{image} is not in what it printed: {printed[-1500:]}")
+        now = re.findall(r"^ *image: (\S+)$", BASE_COMPOSE.read_text(encoding="utf-8"), re.MULTILINE)
+        check(now == [f"{registry}/{image.rsplit('/', 1)[-1]}" for image in named], f"the compose file names {now}")
+
+        copied = len(_registry_log(name))
+        _follow(guide, terminal, "Install")
+        wait_for_health()
+        running = _images()
+        check(len(running) == 6 and {*running.values()} <= {*ours}, f"what runs, and from where: {running}")
+        pulled = compose("--profile", "tls", "pull", "modelbox-tls")
+        check(pulled.returncode == 0, f"the HTTPS service's image: {pulled.stderr[-500:]}")
+        asked = "\n".join(_registry_log(name)[copied:])
+        for image, digest in digests.items():
+            path = f"/v2/modelbox/{re.split('[:@]', image)[0]}/manifests/{digest}"
+            check(path in asked, f"the registry was not asked for {path}")
+
+        _follow(guide, terminal, FOLDER, MODELBOX_DIR=str(APPLIANCE))
+        results = guide.follow(terminal, "Remove ModelBox")
+        check(not _report(results) and not APPLIANCE.exists(), f"removing it again:\n{_report(results)}")
+    finally:
+        _docker("rm", "-f", "-v", name)
+
+
+def _registry_log(name: str) -> list[str]:
+    done = subprocess.run(["docker", "logs", name], capture_output=True, text=True, check=True, timeout=60)
+    return (done.stdout + done.stderr).splitlines()
 
 
 # --- Upgrade, and back ---------------------------------------------------------------------------

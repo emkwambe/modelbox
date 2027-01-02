@@ -42,13 +42,18 @@ If a firewall limits what the server can reach, allow these, each on port 443.
 
 To download the images, when you install and when you upgrade:
 
-| Host | What comes from it |
-| :-- | :-- |
-| `ghcr.io` | The two ModelBox images |
-| `pkg-containers.githubusercontent.com` | The same |
-| `registry-1.docker.io` | The database, the cache and the HTTPS service |
-| `auth.docker.io` | The same |
-| `production.cloudfront.docker.com` | The same |
+| Host | What comes from it | Who names it |
+| :-- | :-- | :-- |
+| `ghcr.io` | The two ModelBox images | GitHub |
+| `pkg-containers.githubusercontent.com` | The same | GitHub |
+| `registry-1.docker.io` | The database, the cache and the HTTPS service | Docker |
+| `auth.docker.io` | The same | Docker |
+| `production.cloudfront.docker.com` | The same | Docker |
+| `docker-images-prod.s3.dualstack.us-east-1.amazonaws.com` | The same | Recorded by our test. Docker's list does not have it |
+
+**This list can become incomplete without notice.** Docker Hub chooses, at each download,
+which host sends the files. If a download stops, its error names the host it could not reach.
+To depend on none of these hosts, use "Install from your own registry".
 
 To use AI, while it runs: only the provider whose key you set.
 
@@ -62,10 +67,16 @@ To use AI, while it runs: only the provider whose key you set.
 ModelBox also connects to a database that you register, to read its schema, and to your
 identity provider, if you set one up. Those hosts are yours.
 
-**How we know.** The download hosts were recorded during a real download. Docker Hub and
-GitHub choose the hosts that they send files from, and can change them. The provider hosts
+**How we know.** The download hosts are those that [GitHub][github-hosts] and
+[Docker][docker-hosts] publish for firewalls, as read on 2 January 2027, and one more that a
+real download used. Docker's documentation has [an open report][docker-report] that its list
+lacks that one. A test downloads each image and fails if a host is not in the table. The provider hosts
 were recorded by asking each provider with a made-up key, where no request can leave. That
 the last two connections are made was read in the code.
+
+[github-hosts]: https://docs.github.com/en/actions/reference/runners/self-hosted-runners
+[docker-hosts]: https://docs.docker.com/desktop/setup/allow-list/
+[docker-report]: https://github.com/docker/docs/issues/26649
 
 ## Check and unpack the kit
 
@@ -102,6 +113,49 @@ The last line prints the two ModelBox images, each named by its digest. Compare 
 the digests in the release notes. **If any line reports an error, stop:** the kit is not
 complete, or was changed. These checks find a changed file. They do not prove who made the
 kit.
+
+## Install from your own registry
+
+**Leave this section out if the server may reach the hosts above.** If it may reach only a
+registry of your own, copy the images there first. Each keeps its digest, so the server
+still runs exactly the images that the kit names.
+
+Do this each time you unpack a kit, before you go on to "Install", "Upgrade to a new
+release" or "Restore on a new server".
+
+Begin in the folder you unpacked. Change the value to your registry and a path in it.
+
+<!-- set: REGISTRY -->
+```bash
+REGISTRY=registry.example.com/modelbox
+```
+
+Copy the images. Run this on a computer that reaches both the hosts above and your registry.
+It needs the unpacked kit, and Docker with its Buildx plugin. If your registry asks who you
+are, run `docker login` with its name first.
+
+```bash
+for image in $(sed -nE 's/^ *image: *//p' docker/docker-compose.appliance.yml | sort -u); do
+  name=${image##*/}
+  docker buildx imagetools create --prefer-index=false \
+    --tag "$REGISTRY/${name%%[:@]*}:sha256-${image##*:}" "$image"
+done
+```
+
+**Go on only if no line reports an error.** It copies five images, for every type of
+processor they are made for, so it takes longer and more space than an installation does.
+
+Then, on the server, in the kit's folder there and with `REGISTRY` set to the same value,
+name your registry in the compose file, and look at the result:
+
+```bash
+sed -i -E "s#^( *image: )(.*/)?#\1$REGISTRY/#" docker/docker-compose.appliance.yml
+grep 'image:' docker/docker-compose.appliance.yml
+```
+
+Each line names your registry and ends with the digest it had. From now on, the kit's own
+check, `sha256sum --check SHA256SUMS`, reports that this one file was changed. Docker still
+refuses an image that does not match its digest, whichever registry sends it.
 
 ## Install
 
@@ -545,7 +599,8 @@ page answers on the server itself only.
 Read the release notes first. Nobody can use the appliance while it upgrades.
 
 Follow "Check and unpack the kit" with the new kit. It makes a new folder beside the old
-one. Do not go on to "Install". Begin in the new folder.
+one. Do not go on to "Install". Begin in the new folder. If the images come from a registry of
+your own, follow "Install from your own registry" there first.
 
 Change the two paths to yours: the folder the appliance runs from now, and the folder you
 keep backups in.
