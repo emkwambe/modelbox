@@ -3,11 +3,16 @@
 A Docker of its own, in a container, is given no name server and a proxy that
 records each host and passes the bytes on. Anything that it reaches, it reaches
 through the proxy, so the record is complete. It then pulls the two ModelBox
-images of the last release, and the three others that the kit names.
+images of a published release, and the three others that the kit names.
+
+A registry chooses, at each download, which of its hosts sends the files. So one
+run need not ask every host on the list, and a pass shows only that this download
+asked no other.
 """
 
 from __future__ import annotations
 
+import os
 import re
 import socket
 import subprocess
@@ -23,8 +28,9 @@ pytestmark = pytest.mark.registry
 #: `docker:29-dind`, read from registry-1.docker.io on 2027-01-01.
 DOCKER = "docker@sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c"
 NAME = "blackbox-registry-hosts"
-#: The newest published release: this one has no images yet.
-PUBLISHED = "1.15.1"
+#: The release under test, where it is published: Verify Release names it. In CI
+#: this version has no images yet, so the newest published release stands in.
+PUBLISHED = os.environ.get("MODELBOX_RELEASE") or "1.15.2"
 
 
 class _Proxy:
@@ -117,6 +123,10 @@ def _listed() -> set[str]:
     return set(re.findall(r"^\| `([a-z0-9.-]+)` \|", downloads, re.MULTILINE))
 
 
+def _not_listed(asked: set[str], listed: set[str]) -> list[str]:
+    return sorted(asked - listed)
+
+
 def test_a_download_asks_only_the_hosts_that_the_guide_lists(proxy: _Proxy) -> None:
     for image in _images():
         before = set(proxy.asked)
@@ -128,5 +138,9 @@ def test_a_download_asks_only_the_hosts_that_the_guide_lists(proxy: _Proxy) -> N
         print(f"{image.split('@')[0]}: {sorted(proxy.asked - before)}")
     asked = {target.removesuffix(":443") for target in proxy.asked}
     assert {"ghcr.io", "registry-1.docker.io"} <= asked, f"the record is not complete: {sorted(asked)}"
-    check(asked <= _listed(), f"asked and not in the guide: {sorted(asked - _listed())}")
-    check(_listed() <= asked, f"in the guide and not asked: {sorted(_listed() - asked)}")
+    listed = _listed()
+    print(f"in the guide, and not asked this time: {sorted(listed - asked)}")
+    # Negative control: for each host that was asked, a guide without it is refused.
+    for host in asked & listed:
+        assert host in _not_listed(asked, listed - {host}), f"control: {host} is not missed"
+    check(_not_listed(asked, listed) == [], f"asked and not in the guide: {_not_listed(asked, listed)}")

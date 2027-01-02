@@ -2241,8 +2241,8 @@ way (`test_negative_control_the_commands_v1_15_1_printed_do_not_work`).
 **Honest limits:**
 
 * **The checksums find a changed file. They do not prove who made the kit.**
-* **The server must reach the registry that holds the images**, or be given them in another
-  way, which the kit does not describe.
+* **The server must reach a registry that holds the images:** the public ones, or one of your
+  own (PL-051).
 * **It has no local model server.**
 * **Going back is tested to the release before, and no further.**
 * **Tested on one Linux system**, Ubuntu 24.04, with Docker and its Compose plugin.
@@ -2333,22 +2333,56 @@ provider you choose and no other."
 | :-- | :-- |
 | Every command in the guide works with the containers limited to the stated processors and memory in total, without swap | every test of `tests/blackbox/test_printed_guide.py`, which reads the limit from the guide |
 | The largest test schema is imported and exported, and the database backed up and restored, without the limit and within it. Nothing is stopped for want of memory | `test_it_works_within_what_the_guide_states` |
-| A real download of each image asks only hosts on the list | `test_registry_hosts.py::test_a_download_asks_only_the_hosts_that_the_guide_lists` |
+| A real download of each image asks no host that is not on the list | `test_registry_hosts.py::test_a_download_asks_only_the_hosts_that_the_guide_lists` |
 | With a made-up key and no way out, each provider is asked for at the host listed, and at no other | `test_a_provider_is_asked_at_the_host_that_the_guide_lists` |
 | The printed commands, applied to a running appliance, leave its gateway with the chosen provider and no other. The key is not shown | `test_ai_is_turned_on_as_printed` |
 
 **Negative controls:** with a second key in `.env`, the same printed check names two providers
-(`test_ai_is_turned_on_as_printed`).
+(`test_ai_is_turned_on_as_printed`). For each host that a download asked, a list without it is
+refused, in the same test.
 
 **Honest limits:**
 
 * **One person at a time was measured**, on a virtual machine of our CI service.
 * **No key was tried against a provider.** The key in the test is made up.
-* **Docker Hub and GitHub can change the hosts that they send files from.**
+* **The list of download hosts can become incomplete without notice.** Docker Hub chooses the
+  host at each download, and one that it uses is not in the list Docker publishes. The guide in
+  v1.15.2's kit lacks that host: `docker-images-prod.s3.dualstack.us-east-1.amazonaws.com`.
+* **A passing test shows that one download asked no other host**, not that none ever will.
 
-**Verified:** 2027-01-01 · **Version:** 1.15.2
+**Verified:** 2027-01-02 · **Version:** after 1.15.2
 **Expires:** if a container is stopped for want of memory within the limit, if a host that is
 not listed is asked, or if the printed commands set up a provider that was not chosen.
+**Usable in:** security review, operator documentation.
+
+---
+
+## PL-051 — The appliance installs from a registry of the operator's own, by the same digests
+
+**Claim** (2027-01-02, for releases after v1.15.2): "You can copy the images to a registry of
+your own and install from there. The guide's commands for it are tested as printed, and the
+server runs the same digests that the kit names."
+
+**Evidence** (`tests/blackbox/test_printed_guide.py`, with a registry in a container):
+
+| Property | Test |
+| :-- | :-- |
+| The printed commands copy the five images, and each is then found there by the digest it had | `test_it_installs_from_a_registry_of_ones_own_as_printed` |
+| The appliance is installed with none of the images on the machine. Every container runs an image named in that registry, and the registry was asked for each digest | the same test |
+
+**Negative control:** before the copy, each of the five is refused by that registry, in the same
+test.
+
+**Honest limits:**
+
+* **Tested with one registry**, the open-source `registry` 2.8.3, without a sign-in and over
+  plain HTTP on the same machine. Products such as Harbor and Artifactory are not tested.
+* **The copy needs a computer that reaches both** the public registries and yours.
+* **Not for a place with no registry at all.** The kit does not hold the images.
+
+**Verified:** 2027-01-02 · **Version:** after 1.15.2
+**Expires:** if an image in the operator's registry has another digest than the kit names, or if a
+container runs an image from elsewhere.
 **Usable in:** security review, operator documentation.
 
 ---
