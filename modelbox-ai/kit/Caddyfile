@@ -1,0 +1,17 @@
+# HTTPS in front of ModelBox, with your own certificate (docs/OPERATOR_GUIDE.md,
+# "Turn on HTTPS").
+#
+# Nothing here calls out: no certificate is requested, and no status of one is
+# looked up. The admin interface is off, so the configuration changes only when
+# this file does and the service is started again.
+{
+	auto_https off
+	ocsp_stapling off
+	admin off
+	persist_config off
+}
+
+:443 {
+	tls /certs/certificate.pem /certs/key.pem
+	reverse_proxy modelbox-ui:3000
+}

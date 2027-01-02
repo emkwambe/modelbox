@@ -225,3 +225,89 @@ jobs:
           path: ${{ runner.temp }}/film/
           if-no-files-found: error
           retention-days: 90
+
+  kit:
+    name: The install kit, from the published images
+    # Built from the release's own tag, with the digests it published, and then
+    # taken through the operator guide's printed lines. The kit that is kept is
+    # the one that was tested: it is what goes on the GitHub Release.
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: modelbox-ai
+
+    steps:
+      - name: Resolve the version
+        working-directory: .
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          RELEASED_REF: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          version="${INPUT_VERSION:-${RELEASED_REF#v}}"
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::no published version: '$version'"
+            exit 1
+          fi
+          echo "MODELBOX_RELEASE=$version" >> "$GITHUB_ENV"
+
+      - name: Checkout the release's tag
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/v${{ env.MODELBOX_RELEASE }}
+          fetch-depth: 0
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Install the suite's dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r tests/blackbox/requirements.txt pyyaml==6.0.3
+
+      - name: Build the kit with the published images' digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          digest_of() {
+            docker pull -q "ghcr.io/emkwambe/$1:$MODELBOX_RELEASE" > /dev/null
+            docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' \
+              "ghcr.io/emkwambe/$1:$MODELBOX_RELEASE" | grep "^ghcr.io/emkwambe/$1@sha256:"
+          }
+          backend=$(digest_of modelbox-backend)
+          frontend=$(digest_of modelbox-frontend)
+          # Removed, so that the kit's own commands pull them.
+          docker image rm -f "ghcr.io/emkwambe/modelbox-backend:$MODELBOX_RELEASE" "$backend" \
+            "ghcr.io/emkwambe/modelbox-frontend:$MODELBOX_RELEASE" "$frontend" || true
+          python scripts/build_kit.py --backend "$backend" --frontend "$frontend" --out "$RUNNER_TEMP/kit"
+          test -f "$RUNNER_TEMP/kit/modelbox-$MODELBOX_RELEASE.tar.gz"
+          echo "BLACKBOX_KIT=$RUNNER_TEMP/kit" >> "$GITHUB_ENV"
+          echo "BLACKBOX_APPLIANCE=$RUNNER_TEMP/server/modelbox-$MODELBOX_RELEASE" >> "$GITHUB_ENV"
+          cat "$RUNNER_TEMP/kit/"*.sha256 | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: "Printed lines: the operator guide works as it is printed"
+        env:
+          BLACKBOX_PROFILE: hardened
+        run: python -m pytest tests/blackbox -m printed -v --no-header -rA
+
+      - name: Keep the kit that was tested
+        uses: actions/upload-artifact@v7
+        with:
+          name: install-kit-v${{ env.MODELBOX_RELEASE }}
+          path: ${{ runner.temp }}/kit/
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Appliance logs
+        if: ${{ failure() }}
+        run: |
+          docker ps -a
+          docker compose -p modelbox-ai logs --no-color --tail 200
+
+      - name: Stop the appliance
+        if: ${{ always() }}
+        run: docker compose -p modelbox-ai down -v --remove-orphans

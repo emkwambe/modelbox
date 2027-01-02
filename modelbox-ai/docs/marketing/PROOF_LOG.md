@@ -2047,7 +2047,7 @@ anything is removed."
 
 | Property | Test |
 | :-- | :-- |
-| Every command in the guide runs as printed, and none is left unrun | `test_the_operator_guide_works_as_printed` |
+| The guide's commands for accounts, backing up and restoring run as printed | `test_the_operator_guide_works_as_printed` |
 | After a change, a restore brings back every table: the same rows, by count and by digest | the same test |
 | Two people sign in. One's new mapping is refused to its author, approved by the other, and exported | the same test |
 | The application's database account has the privileges it had, and cannot change or delete a row of any of the six ledgers | the same test |
@@ -2201,6 +2201,112 @@ finds and closes one that was removed from its workspace and has one of its own.
 **Verified:** 2027-01-01 · **Version:** after 1.15.1
 **Expires:** if a deactivated account can sign in, use a key or reach a provider, or if
 either command changes an account without its event.
+**Usable in:** security review, operator documentation.
+
+---
+
+## PL-047 — The install kit installs, upgrades, goes back and is removed by the commands it prints
+
+**Claim** (2027-01-01, for releases after v1.15.1): "The install kit needs no source code and
+builds nothing. It runs the published images by digest. Its guide's commands for installing,
+upgrading from v1.15.1, going back and removing are tested as printed. As installed, it has no
+AI provider, each AI feature says so, and no call is attempted."
+
+**Evidence** (`tests/blackbox/test_printed_guide.py`, which takes the kit from its archive to
+its removal, and `backend/tests/test_install_kit.py`):
+
+| Property | Test |
+| :-- | :-- |
+| From the archive to a running appliance. Each container runs the image that the kit names by digest. A changed archive, a changed file and a changed digest are each refused | `test_the_kit_installs_as_printed` |
+| As installed, no provider is configured. The tutor, a draft and a drafting job each say so, and the egress ledger holds nothing | `test_the_default_setup_has_no_provider_and_calls_none` |
+| Setting one provider's key configures that provider and no other | `test_only_a_provider_whose_key_is_set_is_configured` |
+| An appliance of v1.15.1, with a signed-off decision and an approved mapping, is upgraded and then taken back. Each of those records is the same row, and a mapping made in between is kept | `test_an_upgrade_and_the_way_back_work_as_printed` |
+| Removal leaves no container, volume, network, image or folder of ModelBox. The backup and the kit's archive remain, and another Compose project runs on | `test_removal_leaves_what_the_guide_says` |
+| The kit's compose file is this repository's but for the differences it states | `test_the_compose_file_differs_from_the_appliances_only_as_stated` |
+| No command in the guide is left unrun | `test_no_command_in_the_guide_was_left_unrun` |
+
+**Negative controls:** without the line that the kit adds to the router file, the tutor does
+attempt a call, in the same test. The commands v1.15.1 printed fail when they are run the same
+way (`test_negative_control_the_commands_v1_15_1_printed_do_not_work`).
+
+**Honest limits:**
+
+* **The checksums find a changed file. They do not prove who made the kit.**
+* **The server must reach the registry that holds the images**, or be given them in another
+  way, which the kit does not describe.
+* **It has no local model server.**
+* **Going back is tested to the release before, and no further.**
+* **Tested on one Linux system**, Ubuntu 24.04, with Docker and its Compose plugin.
+
+**Verified:** 2027-01-01 · **Version:** after 1.15.1
+**Expires:** if a container runs an image that the kit does not name, if the kit as installed
+attempts a call to a provider, or if a command in the guide is not run by the test.
+**Usable in:** security review, operator documentation.
+
+---
+
+## PL-048 — The install kit serves HTTPS with the operator's own certificate
+
+**Claim** (2027-01-01, for releases after v1.15.1): "The install kit can serve HTTPS with your
+own certificate. The plain port answers on the server itself only."
+
+**Evidence** (`tests/blackbox/test_printed_guide.py`, `test_https_works_as_printed`, with a
+certificate from a test authority, and a client in a container outside the appliance's network):
+
+| Property | Test |
+| :-- | :-- |
+| The client signs in, imports a schema and exports it over HTTPS | `test_https_works_as_printed` |
+| The client cannot connect to the plain port | the same test |
+| A client that does not trust the authority is refused | the same test |
+| A missing certificate, and a key of another certificate, are each named, and the service does not start | the same test |
+| After the section is run again with a renewed certificate, that one is served | the same test |
+
+**Honest limits:**
+
+* **HTTPS is off until the operator turns it on.**
+* **Nothing warns before the certificate expires**, and nothing renews it.
+* **Between the HTTPS service and the page, inside the server, requests are plain HTTP.**
+* **The TLS versions and ciphers are the defaults of Caddy 2.11.9.** They are not tested here.
+* **The status of the certificate is not looked up or stapled.**
+
+**Verified:** 2027-01-01 · **Version:** after 1.15.1
+**Expires:** if the plain port answers another computer, or if the service starts with a key
+that does not belong to its certificate.
+**Usable in:** security review, operator documentation.
+
+---
+
+## PL-049 — A diagnostics file holds a fixed list, and no value of a setting
+
+**Claim** (2027-01-01, for releases after v1.15.1): "One command writes a diagnostics file that
+you read before you send it. It names each setting and whether it has a value, never the
+value. Logs are left out unless you ask, and then secrets, email addresses and session tokens
+are removed."
+
+**Evidence:** on a running appliance, `test_diagnostics_hold_no_secret` in
+`tests/blackbox/test_printed_guide.py` plants secrets in `.env` and in the logs, and first shows
+that both hold them. It then finds none of them in either file, nor any eight characters of one.
+
+| Property | Test |
+| :-- | :-- |
+| Planted provider keys, generated secrets, a password, a session token, an API key and an email address: none is found, nor a piece of one, with and without logs | `test_diagnostics_hold_no_secret` |
+| A setting that this release does not know is named as not listed, without its value | `test_it_says_whether_a_setting_has_a_value_and_never_the_value` |
+| An error from Docker or the database is not copied | the same test |
+| If secrets cannot be removed from the logs, no file is left | `test_no_file_is_left_when_secrets_cannot_be_removed` |
+| What is removed from a line of a log, and what stays | `test_what_is_removed_from_a_line` |
+
+**Negative control:** with the patterns taken out, an email address remains
+(`test_negative_control_without_the_patterns_an_email_remains`).
+
+**Honest limits:**
+
+* **Logs can still hold names of tables and columns, and other text that people entered.** A
+  password typed where a name belongs is not recognised.
+* **A secret of fewer than four characters in `.env` is not looked for in the logs.**
+* **The name of a setting is shown**, including one the operator added.
+
+**Verified:** 2027-01-01 · **Version:** after 1.15.1
+**Expires:** if a planted secret, or eight characters of one, is found in the file.
 **Usable in:** security review, operator documentation.
 
 ---

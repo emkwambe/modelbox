@@ -42,8 +42,11 @@ import pytest
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]  # modelbox-ai/
-BASE_COMPOSE = ROOT / "docker" / "docker-compose.appliance.yml"
-ENV_FILE = ROOT / ".env"
+#: The folder the appliance runs from: this one, or the one an install kit is
+#: unpacked to (`BLACKBOX_APPLIANCE`, the Install Kit job).
+APPLIANCE = Path(os.environ.get("BLACKBOX_APPLIANCE") or ROOT)
+BASE_COMPOSE = APPLIANCE / "docker" / "docker-compose.appliance.yml"
+ENV_FILE = APPLIANCE / ".env"
 
 PROFILE = os.environ.get("BLACKBOX_PROFILE", "hardened")
 _OVERRIDES = {
@@ -88,7 +91,7 @@ def pytest_configure(config: pytest.Config) -> None:
         "rollback: a database downgraded to the previous release, run by its published images",
         "rollback_control: the rollback check, given a downgrade that loses history, must fail",
         "config_c: configuration C (AIRGAPPED, egress-deny network)",
-        "printed: the operator guide, run by its own printed lines; replaces the database",
+        "printed: the install kit, by the operator guide's own printed lines; installs and removes it",
     ):
         config.addinivalue_line("markers", marker)
     if PROFILE not in _OVERRIDES:
@@ -209,7 +212,7 @@ def compose(
     """Run `docker compose ...` for this profile. The caller reads the result."""
     return subprocess.run(
         compose_command(*args),
-        cwd=ROOT,
+        cwd=APPLIANCE,
         input=input_text,
         capture_output=True,
         text=True,
@@ -367,7 +370,13 @@ INSERT INTO users (user_id, email, hashed_password, is_active, created_at)
 
 
 @pytest.fixture(scope="session")
-def world(client: httpx.Client) -> World:
+def appliance_owner(client: httpx.Client) -> Account:
+    """A test file that makes the owner in its own way replaces this."""
+    return make_appliance_owner(client)
+
+
+@pytest.fixture(scope="session")
+def world(client: httpx.Client, appliance_owner: Account) -> World:
     """An owner of workspaces A and B, a VIEWER of A, and a model in each.
 
     **The VIEWER joins A through the members API**, as the owner, over HTTP
@@ -379,7 +388,7 @@ def world(client: httpx.Client) -> World:
     not rest on it), and the two models. Every check
     then runs over HTTP.
     """
-    owner = make_appliance_owner(client)
+    owner = appliance_owner
     workspaces = client.get(
         "/api/v1/workspaces", headers=bearer(token(client, owner.email, owner.password))
     ).json()
