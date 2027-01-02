@@ -269,12 +269,17 @@ jobs:
           pip install -r tests/blackbox/requirements.txt pyyaml==6.0.3
 
       - name: Put every container under one limit
+        id: limit
         run: sh tests/blackbox/one_slice.sh
 
+      # If this fails, the job fails, and the steps below still run: a host that
+      # the guide lacks says nothing about the kit or its images.
       - name: "Hosts: a download asks only those that the guide lists"
         run: python -m pytest tests/blackbox -m registry -v --no-header -rA
 
       - name: Build the kit with the published images' digests
+        id: build
+        if: ${{ !cancelled() && steps.limit.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -296,11 +301,14 @@ jobs:
           cat "$RUNNER_TEMP/kit/"*.sha256 | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: "Printed lines: the operator guide works as it is printed"
+        id: printed
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           BLACKBOX_PROFILE: hardened
         run: python -m pytest tests/blackbox -m printed -v --no-header -rA
 
       - name: Keep the kit that was tested
+        if: ${{ !cancelled() && steps.printed.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
           name: install-kit-v${{ env.MODELBOX_RELEASE }}
